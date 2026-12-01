@@ -1,0 +1,333 @@
+package lexer
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"unicode"
+)
+
+const (
+	TokenType_Undefined = iota
+	TokenType_Label
+	TokenType_String
+	TokenType_Number
+	TokenType_BoolTrue
+	TokenType_BoolFalse
+	TokenType_Plus
+	TokenType_Hyphen
+	TokenType_Asterisk
+	TokenType_ForwardSlash
+	TokenType_OpenParan
+	TokenType_CloseParan
+	TokenType_OpenBracket
+	TokenType_CloseBracket
+	TokenType_OpenBrace
+	TokenType_CloseBrace
+	TokenType_Comma
+	TokenType_Period
+	TokenType_Colon
+	TokenType_Equal
+	TokenType_DoubleEqual
+	TokenType_NotEqual
+	TokenType_GreaterThan
+	TokenType_GreaterThanEqual
+	TokenType_LessThan
+	TokenType_LessThanEqual
+)
+
+type Token struct {
+	Type  int
+	Value string
+}
+
+func (t Token) String() string {
+	s, ok := TokenTypeStringMap[t.Type]
+
+	if !ok {
+		return TokenTypeStringMap[TokenType_Undefined]
+	}
+
+	return s
+}
+
+var (
+	TokenTypeStringMap map[int]string = map[int]string{
+		TokenType_Undefined:        "Undefined",
+		TokenType_Label:            "Label",
+		TokenType_String:           "String",
+		TokenType_Number:           "Number",
+		TokenType_BoolTrue:         "BoolTrue",
+		TokenType_BoolFalse:        "BoolFalse",
+		TokenType_Plus:             "Plus",
+		TokenType_Hyphen:           "Hyphen",
+		TokenType_Asterisk:         "Asterisk",
+		TokenType_ForwardSlash:     "ForwardSlash",
+		TokenType_OpenParan:        "OpenParan",
+		TokenType_CloseParan:       "CloseParan",
+		TokenType_OpenBracket:      "OpenBracket",
+		TokenType_CloseBracket:     "CloseBracket",
+		TokenType_OpenBrace:        "OpenBrace",
+		TokenType_CloseBrace:       "CloseBrace",
+		TokenType_Comma:            "Comma",
+		TokenType_Period:           "Period",
+		TokenType_Colon:            "Colon",
+		TokenType_Equal:            "Equal",
+		TokenType_DoubleEqual:      "DoubleEqual",
+		TokenType_NotEqual:         "NotEqual",
+		TokenType_GreaterThan:      "GreaterThan",
+		TokenType_GreaterThanEqual: "GreaterThanEqual",
+		TokenType_LessThan:         "LessThan",
+		TokenType_LessThanEqual:    "LessThanEqual",
+	}
+
+	TokenTypeSymbolMap map[string]Token = map[string]Token{
+		"+":  {Type: TokenType_Plus},
+		"-":  {Type: TokenType_Hyphen},
+		"*":  {Type: TokenType_Asterisk},
+		"/":  {Type: TokenType_ForwardSlash},
+		"(":  {Type: TokenType_OpenParan},
+		")":  {Type: TokenType_CloseParan},
+		"[":  {Type: TokenType_OpenBracket},
+		"]":  {Type: TokenType_CloseBracket},
+		"{":  {Type: TokenType_OpenBrace},
+		"}":  {Type: TokenType_CloseBrace},
+		",":  {Type: TokenType_Comma},
+		".":  {Type: TokenType_Period},
+		":":  {Type: TokenType_Colon},
+		"=":  {Type: TokenType_Equal},
+		"==": {Type: TokenType_DoubleEqual},
+		"!=": {Type: TokenType_NotEqual},
+		">":  {Type: TokenType_GreaterThan},
+		">=": {Type: TokenType_GreaterThanEqual},
+		"<":  {Type: TokenType_LessThan},
+		"<=": {Type: TokenType_LessThanEqual},
+	}
+
+	errUnexpectedEOF    = errors.New("unexpected EOF")
+	errInvalidRune      = errors.New("invalid rune")
+	errNumberHasDecimal = errors.New("number already has a decimal")
+)
+
+func isLabelStartRune(r rune) bool {
+	return unicode.IsLetter(r) || r == '_'
+}
+
+func isLabelRune(r rune) bool {
+	return unicode.IsNumber(r) || isLabelStartRune(r)
+}
+
+func New(input string) *Lexer {
+	return &Lexer{
+		input: []rune(input),
+	}
+}
+
+type Lexer struct {
+	input []rune
+	index int
+	buf   *Token
+}
+
+func (l *Lexer) getRune() (rune, error) {
+	if l.index >= len(l.input) {
+		return 0, io.EOF
+	}
+
+	r := l.input[l.index]
+	l.index++
+	return r, nil
+}
+
+func (l *Lexer) peekRune() (rune, error) {
+	if l.index >= len(l.input) {
+		return 0, io.EOF
+	}
+
+	return l.input[l.index], nil
+}
+
+func (l *Lexer) GetToken() (Token, error) {
+	tok := Token{}
+	if l.buf != nil {
+		tok = *l.buf
+		l.buf = nil
+		return tok, nil
+	}
+
+	var r rune
+	var err error
+	var ok bool
+
+	for {
+		r, err = l.peekRune()
+		if err != nil {
+			return tok, err
+		}
+
+		if unicode.IsSpace(r) {
+			l.index++
+			continue
+		}
+
+		if unicode.IsNumber(r) {
+			return l.getTokenNumber()
+		}
+
+		if isLabelStartRune(r) {
+			return l.getTokenLabel()
+		}
+
+		if r == '"' {
+			l.index++
+			return l.getTokenString()
+		}
+
+		tok, ok = l.getSymbol()
+		if ok {
+			return tok, nil
+		}
+
+		return Token{}, fmt.Errorf("%w: %s", errInvalidRune, string(r))
+	}
+}
+
+func (l *Lexer) getTokenNumber() (Token, error) {
+	tok := Token{
+		Type: TokenType_Number,
+	}
+
+	var r rune
+	var err error
+	hasDecimalPoint := false
+
+	for {
+		r, err = l.peekRune()
+		if err == io.EOF {
+			return tok, nil
+		}
+
+		if err != nil {
+			return Token{}, err
+		}
+
+		if unicode.IsNumber(r) {
+			l.index++
+			tok.Value += string(r)
+			continue
+		}
+
+		if r == '.' {
+			if hasDecimalPoint {
+				return Token{}, errNumberHasDecimal
+			}
+
+			l.index++
+			tok.Value += string(r)
+			hasDecimalPoint = true
+			continue
+		}
+
+		return tok, nil
+	}
+}
+
+func (l *Lexer) getTokenLabel() (Token, error) {
+	tok := Token{
+		Type: TokenType_Label,
+	}
+	var r rune
+	var err error
+
+	for {
+		r, err = l.peekRune()
+		if err == io.EOF {
+			break
+		}
+
+		if err != nil {
+			return Token{}, errors.Join(errors.New("unexpected error"), err)
+		}
+
+		if isLabelRune(r) {
+			l.index++
+			tok.Value += string(r)
+			continue
+		}
+
+		break
+	}
+
+	if tok.Value == "true" {
+		tok.Type = TokenType_BoolTrue
+	} else if tok.Value == "false" {
+		tok.Type = TokenType_BoolFalse
+	}
+
+	return tok, nil
+}
+
+func (l *Lexer) getTokenString() (Token, error) {
+	tok := Token{
+		Type: TokenType_String,
+	}
+	var r rune
+	var err error
+
+	for {
+		r, err = l.getRune()
+
+		if err == io.EOF {
+			return Token{}, errUnexpectedEOF
+		}
+
+		if err != nil {
+			return Token{}, errors.Join(errors.New("unexpected error"), err)
+		}
+
+		if r == '"' {
+			break
+		}
+
+		tok.Value += string(r)
+	}
+
+	return tok, nil
+}
+
+func (l *Lexer) getSymbol() (Token, bool) {
+	for n := 2; n >= 1; n-- {
+		if l.index+n > len(l.input) {
+			continue
+		}
+
+		s := string(l.input[l.index : l.index+n])
+		if tok, ok := TokenTypeSymbolMap[s]; ok {
+			l.index += n
+			return tok, true
+		}
+	}
+
+	return Token{}, false
+}
+
+func (l *Lexer) skipComments() error {
+	for {
+		r, err := l.peekRune()
+		if err == io.EOF {
+			break
+		}
+
+		if err != nil {
+			return errors.Join(errors.New("unexpected error"), err)
+		}
+
+		if r == '\n' || r == '\r' {
+			break
+		}
+
+		l.index++
+	}
+
+	return nil
+}
