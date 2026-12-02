@@ -2,7 +2,7 @@ use sys
 
 # Functions can have multiple return values which are returned as tuples
 incDec function (n number -> number, number) = [
-	(n-1, n-2)
+	(n-1, n+1)
 ]
 
 a, b = incDec(10)

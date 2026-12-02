@@ -2,7 +2,7 @@ use errors
 
 # The `?` symbol is shorthand for "if this call returns an error, exit from this function and return an error. Otherwise, handle the results from the function normally"
 
-file = record = [
+file = record [
 	readAll function (f file -> string) = [
 		"file contents"
 	]
