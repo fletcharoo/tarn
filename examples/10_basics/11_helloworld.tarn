@@ -1,0 +1,9 @@
+# Prints "hello world" to the console and exits with code 0
+use sys
+
+sys.println("hello world")
+0
+
+# exit code: 0
+# stdout:
+# hello world

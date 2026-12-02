@@ -1,0 +1,18 @@
+# Strings are surrounded by double quotation marks
+"this is a string"
+
+# Numbers can either be whole integers, or floating point decimals
+123
+3.14
+
+# Bools are either true or false
+true
+false
+
+# Comments start with a `#` symbol. This is a comment.
+
+# exit with code 0
+0
+
+# exit code: 0
+# stdout:

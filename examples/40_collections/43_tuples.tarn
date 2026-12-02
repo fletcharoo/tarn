@@ -1,0 +1,8 @@
+# Tuples are grouped values that can be wrapped and unwrapped as needed. Tuples make passing multiple values between functions simpler.
+a, b = (1, 2) # unwrapping a tuple into individual values
+c = (a, b) # wrapping multiple values into a tuple
+
+0
+
+# exit code: 0
+# stdout:

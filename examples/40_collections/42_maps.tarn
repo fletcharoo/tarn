@@ -1,0 +1,11 @@
+# Maps are key value pairs with the syntax `{key=value}`
+captains = {
+	"Picard" = "Patrick Stewart",
+	"Kirk" = "William Shatner",
+	"Janeway" = "Kate Mulgrew"
+}
+
+0
+
+# exit code: 0
+# stdout:

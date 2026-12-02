@@ -1,0 +1,15 @@
+use errors
+
+# You can show that a function returns an error by having the function return a union with an error type
+
+onlyAcceptUnderTen function (n number -> bool or error) = [
+	match [
+		n<10 true
+		_ errors.new("value not under 10")
+	]
+]
+
+0
+
+# exit code: 0
+# stdout:

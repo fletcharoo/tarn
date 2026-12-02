@@ -1,0 +1,25 @@
+use sys
+
+# You can embed records within other records which will copy their fields into the new record
+vector2 = record [
+	x number
+	y number
+]
+
+vector3 = record [
+	use vector2
+	z number
+]
+
+v vector3 = {x=1, y=2, z=3}
+v.x:sys.println()
+v.y:sys.println()
+v.z:sys.println()
+
+0
+
+# exit code: 0
+# stdout:
+# 1
+# 2
+# 3

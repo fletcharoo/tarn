@@ -1,0 +1,26 @@
+use sys
+
+# A block is a sequence of statements and expressions. Its value is the value of its last expression.
+# Blocks surrounded by parentheses are evaluated immediately, blocks surrounded by square brackets are only evaluated when used at runtime (such as a function body or a match arm).
+# Variables assigned within a block only exist in the context of that block.
+# A whole file is a block, which is why programs typically end with `0`. With `0` being the last expression, the program overall evaluates to `0` which is returned as the program's exit code.
+
+# evaluated immediately
+area = (
+	width = 10
+	height = 20
+	width * height
+)
+
+# only evaluated when it's needed at runtime
+a = 5
+b = 10
+mulAB = [
+	c = 15
+	a * b * c
+]
+
+0
+
+# exit code: 0
+# stdout:

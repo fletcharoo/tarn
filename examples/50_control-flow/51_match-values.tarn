@@ -1,0 +1,35 @@
+use sys
+
+# The `match` keyword allows you to control branching logic through pattern matching
+x = 15
+match x > 10 [
+	true "big"
+	false "small"
+]:sys.println()
+
+# You can also pipe values into a match statement
+returnTwo function (-> number) = [
+	2
+]
+
+returnTwo():match x [
+	x>0 "positive"
+	x==0 "zero"
+	x<0 "negative"
+]:sys.println()
+
+# You can also include a fallback branch with the `_` syntax
+match 5 [
+	0 "zero"
+	1 "one"
+	2 "two"
+	_ "not 0, 1, or 2"
+]:sys.println()
+
+0
+
+# exit code: 0
+# stdout:
+# big
+# positive
+# not 0, 1, or 2

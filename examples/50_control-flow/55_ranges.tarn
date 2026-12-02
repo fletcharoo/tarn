@@ -1,0 +1,17 @@
+use sys
+
+# The `each` keyword can also work with ranges
+each i in 0 to 5 [
+	i:sys.println()
+]
+
+0
+
+# exit code: 0
+# stdout:
+# 0
+# 1
+# 2
+# 3
+# 4
+# 5

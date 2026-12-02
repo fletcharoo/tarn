@@ -1,0 +1,21 @@
+use sys
+use errors
+
+# You can handle possible error returns by matching on the type
+onlyAcceptUnderTen function (n number -> bool or error) = [
+	match [
+		n<10 true
+		_ errors.new("value not under 10")
+	]
+]
+
+15:onlyAcceptUnderTen():match v [
+	b bool "return was bool"
+	e error "return was error"
+]:sys.println()
+
+0
+
+# exit code: 0
+# stdout:
+# return was error

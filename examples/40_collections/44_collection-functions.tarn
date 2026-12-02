@@ -1,0 +1,24 @@
+use sys
+use lists
+
+# `map`, `filter`, and `sum` are examples of functions that operate on a collection that come with the standard library
+prices = {2, 4, 6, 8, 10}
+
+double function (n number -> number) = [
+	n*2
+]
+prices:lists.map(double):sys.println()
+
+cheap function (n number -> bool) = [
+	n < 7
+]
+prices:lists.filter(cheap):sys.println()
+prices:lists.sum():sys.println()
+
+0
+
+# exit code: 0
+# stdout:
+# { 4, 8, 12, 16, 20 }
+# { 2, 4, 6 }
+# 30

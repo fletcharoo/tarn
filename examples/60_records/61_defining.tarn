@@ -1,0 +1,10 @@
+# Users can create their own types by defining a record structure using the syntax `label = record [ field type ]`
+point = record [
+	x number
+	y number
+]
+
+0
+
+# exit code: 0
+# stdout:

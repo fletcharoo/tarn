@@ -1,0 +1,27 @@
+use sys
+
+# The `each` keyword allows you to iterate over a list
+each i, name in {"Picard", "Kirk", "Janeway"} [
+	i:sys.println()
+	name:sys.println()
+]
+
+# You can pipe the subject into an `each` statement
+{1, 2, 3, 4}:each _, value [
+	(value*2):sys.println()
+]
+
+0
+
+# exit code: 0
+# stdout:
+# 0
+# Picard
+# 1
+# Kirk
+# 2
+# Janeway
+# 2
+# 4
+# 6
+# 8

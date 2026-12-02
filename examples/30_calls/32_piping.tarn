@@ -1,0 +1,19 @@
+use sys
+
+# You can also pipe values into functions with the syntax `value:functionName()` and the value will be considered the first input parameter of the function
+"hello world":sys.println()
+
+# If the function accepts multiple input parameters, the rest of the input parameters must be defined in the parentheses
+between function (n number, lower number, upper number -> bool) = [
+	n < upper and n >= lower
+]
+
+result = 10:between(5, 15)
+sys.println(result)
+
+0
+
+# exit code: 0
+# stdout:
+# hello world
+# true

@@ -1,0 +1,19 @@
+use sys
+
+# Functions are data types, which means functions can accept other functions as input parameters
+isBig function (n number -> bool) = [
+	n > 10
+]
+
+notComparator function (n number, f function (n number -> bool) -> bool) = [
+	not f(n)
+]
+
+result = notComparator(4, isBig)
+sys.println(result)
+0
+
+# exit code: 0
+# stdout:
+# true
+

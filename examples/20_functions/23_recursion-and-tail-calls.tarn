@@ -1,0 +1,20 @@
+# Functions can call themselves
+factorial function (n number -> number) = [
+	match n <= 1 [
+		true 1
+		false n * factorial(n-1)
+	]	
+]
+
+# A function where the final expression is a call to itself is a tail call. It does not grow the stack and runs in constant stack space
+factorialTailCall function (n number, total number -> number) = [
+	match n <= 1 [
+		true total
+		false factorialTailCall(n-1, total*n)
+	]
+]
+
+0
+
+# exit code: 0
+# stdout:

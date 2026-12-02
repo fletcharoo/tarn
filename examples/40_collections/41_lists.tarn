@@ -1,0 +1,8 @@
+# Lists are a comma separated list of expressions within `{}`
+names = {"Picard", "Kirk", "Janeway"}
+numbers = {0, 1, 2, 3, 4}
+
+0
+
+# exit code: 0
+# stdout:

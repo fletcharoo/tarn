@@ -1,0 +1,10 @@
+# Record fields can have optional default values
+point = record [
+	x number = 1
+	y number = 1
+]
+
+0
+
+# exit code: 0
+# stdout:

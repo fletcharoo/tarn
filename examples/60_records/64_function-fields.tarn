@@ -1,0 +1,15 @@
+use math
+
+# Functions are value types, which means records can have fields which are functions. However, these are not methods and have no knowledge of the record they're part of unless it is passed in as an input parameter
+point = record [
+	x number
+	y number
+	length function (p point -> number) = [
+		math.sqrt(p.x * p.x + p.y * p.y)
+	]
+]
+
+0
+
+# exit code: 0
+# stdout:

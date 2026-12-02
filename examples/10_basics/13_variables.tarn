@@ -1,0 +1,14 @@
+# Variables are assigned with the syntax `label type = value`
+n number = 1
+
+# Variables can infer their own type from the value
+name = "Picard" # `name` is a string
+
+# Variables are immutable by default, to create a mutable variable you use the `mutable` keyword. Type inference still works with mutable variables.
+count mutable = 0
+count = 1
+
+0
+
+# exit code: 0
+# stdout:

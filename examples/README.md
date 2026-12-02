@@ -1,0 +1,41 @@
+This folder holds a collection of examples to help people get familiar with the language. Every file is executable and ends in an expected output block showing what the end result should look like.
+
+While each example only demonstrates one language feature, they do build on each other and it's recommended to read them in order:
+- `10_basics/`
+  - `11_helloworld.tarn`: The smallest possible program that prints "hello world" to the console.
+  - `12_literals.tarn`: Numbers, strings, bools, and comments
+  - `13_variables.tarn`: Mutable and immutable variables
+  - `14_operators.tarn`: Arithmetic, comparison, concatenation, `and`, `or`, `not`
+  - `15_blocks.tarn`: Demonstrate how blocks of code are used in tarn
+- `20_functions/`
+  - `21_defining.tarn`: Syntax for function definitions
+  - `22_multiple-returns.tarn`: Returning a tuple and unwrapping it
+  - `23_recursion-and-tail-calls.tarn`: Behavior of functions calling themselves
+  - `24_functions-as-values.tarn`: Storing and passing function definitions
+- `30_calls/`
+  - `31_direct-calling.tarn`: Simplest way to call a function
+  - `32_piping.tarn`: Piping a value into a function call
+  - `33_chaining.tarn`: Chaining pipes together to flow data through multiple functions
+  - `34_tuple-inputs.tarn`: Tuples filling multiple input parameters
+- `40_collections/`
+  - `41_lists.tarn`: List of expressions
+  - `42_maps.tarn`: Hashmaps
+  - `43_tuples.tarn`: Creating and unwrapping tuples
+  - `44_collection-functions.tarn`: Functions commonly used on collections (`map`, `filter`, `sum`)
+- `50_control-flow/`
+  - `51_match-values.tarn`: Pattern matching on values
+  - `52_match-guards.tarn`: Pattern matching without a subject, but on a list of conditions
+  - `53_match-types.tarn`: Pattern matching on types and unions
+  - `54_each.tarn`: Iterating over lists and maps
+  - `55_ranges.tarn`: Iterating over a range
+- `60_records/`
+  - `61_defining.tarn`: Defining a record and building a value
+  - `62_defaults.tarn`: Record fields with default values
+  - `63_with.tarn`: Copying a record with mutated fields
+  - `64_function-fields.tarn`: Record fields that hold function definitions
+  - `65_value-semantics.tarn`: Lazy copies
+  - `66_embedding.tarn`: Embedding records within each other
+- `70_errors/`
+  - `71_error-returns.tarn`: Defining functions that can return errors
+  - `72_match-errors.tarn`: Explicitly handling error returns by matching function results
+  - `73_question-mark.tarn`: Using `?` as shorthand for error handling

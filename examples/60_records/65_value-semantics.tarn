@@ -1,0 +1,15 @@
+# Assigning or passing a record always acts as a copy. Mutating the copy does not affect the original. However to save memory, the copy only happens at the time of mutation
+point = record [
+	x mutable number
+	y mutable number
+]
+
+p1 point = {x=10, y=10}
+p2 = p1 # doesn't make a copy yet to save memory
+p2.x = 20 # this is where a copy is made because the data has been mutated
+p2.y = 20 # no copy made here, it's already separated from p1 and just mutating data
+
+0
+
+# exit code: 0
+# stdout:

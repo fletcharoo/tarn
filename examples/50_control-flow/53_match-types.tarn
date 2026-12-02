@@ -1,0 +1,17 @@
+use sys
+
+# You can match on types, not just values
+stringOrNumber function (value string or number -> string) = [
+	match value [
+		s string "it's a string"
+		n number "it's a number"
+	]
+]
+
+"hello":stringOrNumber():sys.println()
+
+0
+
+# exit code: 0
+# stdout:
+# it's a string

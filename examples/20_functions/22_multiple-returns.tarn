@@ -1,0 +1,17 @@
+use sys
+
+# Functions can have multiple return values which are returned as tuples
+incDec function (n number -> number, number) = [
+	(n-1, n-2)
+]
+
+a, b = incDec(10)
+
+sys.println(a)
+sys.println(b)
+0
+
+# exit code: 0
+# stdout:
+# 9
+# 11

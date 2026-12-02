@@ -1,0 +1,31 @@
+use sys
+use strings
+
+# Functions are a variable type and are defined with the same variable definition syntax (`label type = value`), however the type has the syntax of `function (inputs -> outputs)` and the value must always be a block
+between function (n number, lower number, upper number -> bool) = [
+	n < upper and n >= lower
+]
+
+# Functions with no output parameters use the syntax `function (inputs ->)`
+trimPrint function (message string ->) = [
+	trimmedMessage = strings.trim(message)
+	sys.println(trimmedMessage)
+]
+
+# Functions with no input parameters use the syntax `function (-> outputs)`
+returnTen function (-> number) = [
+	10
+]
+
+# Functions with no input or output parameters use the syntax `function (->)`
+printHelloWorld function (->) = [
+	sys.println("hello world")
+]
+
+printHelloWorld()
+
+0
+
+# exit code: 0
+# stdout:
+# hello world

@@ -1,0 +1,19 @@
+use sys
+
+# Match statements don't require a subject and can instead use data that's within scope
+classify function (n number -> string) = [
+	match [
+		n<0 "negative"
+		n==0 "zero"
+		n<10 "small"
+		_ "big"
+	]
+]
+
+15:classify():sys.println()
+
+0
+
+# exit code: 0
+# stdout:
+# big

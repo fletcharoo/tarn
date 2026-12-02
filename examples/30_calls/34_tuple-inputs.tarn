@@ -1,0 +1,19 @@
+use sys
+
+# A tuple used as an input parameter for a function spreads across its input parameters
+between function (n number, lower number, upper number -> bool) = [
+	n < upper and n >= lower
+]
+
+inputs = (10, 5, 15)
+between(inputs):sys.println()
+
+# This works the same when chaining
+(20, 5, 15):between():sys.println()
+
+0
+
+# exit code: 0
+# stdout:
+# true
+# false

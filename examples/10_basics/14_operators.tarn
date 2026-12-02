@@ -1,0 +1,39 @@
+# Arithmetic is done with `+`, `-`, `*`, and `/` operators
+1 + 1 # 2
+2 - 2 # 0
+3 * 3 # 9
+4 / 4 # 1
+
+# Comparison is done with `==`, `!=`, `>`, `>=`, `<`, and `<=` symbols
+1 == 1 # true
+1 == 2 # false
+1 != 1 # false
+1 != 2 # true
+3 > 1 # true
+3 > 3 # false
+3 > 4 # false
+3 >= 1 # true
+3 >= 3 # true
+3 >= 4 # false
+1 < 3 # true
+3 < 3 # false
+4 < 3 # false
+1 <= 3 # true
+3 <= 3 # true
+4 <= 3 # false
+
+# Boolean comparisons can be done with `and`, `or`, and `not` keywords
+1 == 1 and 2 == 2 # true
+1 == 1 and 2 == 3 # false
+1 == 1 or 2 == 2 # true
+1 == 1 or 2 == 3 # true
+1 == 1 and not 2 == 2 # false
+1 == 1 and not 2 == 3 # true
+
+# Concatenation
+"hello ".."world"
+
+0
+
+# exit code: 0
+# stdout:

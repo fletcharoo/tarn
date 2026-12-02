@@ -1,0 +1,19 @@
+use sys
+
+# You can make a copy of a record with a modified value using the `with` keyword
+point = record [
+	x number
+	y number
+]
+
+p1 point = {x=10, y=10}
+p2 = p1 with {y=20}
+p1:sys.println()
+p2:sys.println()
+
+0
+
+# exit code: 0
+# stdout:
+# { x: 10, y: 10 }
+# { x: 10, y: 20 }

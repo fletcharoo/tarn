@@ -1,0 +1,11 @@
+use sys
+use strings
+
+# You can chain data through multiple functions by piping it from left to right
+name = "Picard  "
+name:strings.trim():strings.lowercase():sys.println()
+0
+
+# exit code: 0
+# stdout:
+# picard

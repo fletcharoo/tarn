@@ -1,0 +1,9 @@
+use sys
+
+# The simplest way of calling a function is direct calling with parentheses
+sys.println("hello world")
+0
+
+# exit code: 0
+# stdout:
+# hello world
