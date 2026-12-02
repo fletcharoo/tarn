@@ -1,7 +1,6 @@
 package lexer
 
 import (
-	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -76,6 +75,20 @@ func Test_GetToken(t *testing.T) {
 		input    string
 		expected Token
 	}{
+		// EOF
+		"empty": {
+			input: "",
+			expected: Token{
+				Type: TokenType_EOF,
+			},
+		},
+		"whitespace": {
+			input: "   \t\r\n",
+			expected: Token{
+				Type: TokenType_EOF,
+			},
+		},
+
 		// Label
 		"label_simple": {
 			input: "var",
@@ -117,14 +130,14 @@ func Test_GetToken(t *testing.T) {
 		"number_simple": {
 			input: "123",
 			expected: Token{
-				Type:  TokenType_Number,
+				Type:  TokenType_NumberLiteral,
 				Value: "123",
 			},
 		},
 		"number_decimal": {
 			input: "123.456",
 			expected: Token{
-				Type:  TokenType_Number,
+				Type:  TokenType_NumberLiteral,
 				Value: "123.456",
 			},
 		},
@@ -133,21 +146,21 @@ func Test_GetToken(t *testing.T) {
 		"string_simple": {
 			input: `"hello"`,
 			expected: Token{
-				Type:  TokenType_String,
+				Type:  TokenType_StringLiteral,
 				Value: "hello",
 			},
 		},
 		"string_with_space": {
 			input: `"hello world"`,
 			expected: Token{
-				Type:  TokenType_String,
+				Type:  TokenType_StringLiteral,
 				Value: "hello world",
 			},
 		},
 		"string_with_symbols": {
 			input: `"hello123!@#$%^&*()-="`,
 			expected: Token{
-				Type:  TokenType_String,
+				Type:  TokenType_StringLiteral,
 				Value: "hello123!@#$%^&*()-=",
 			},
 		},
@@ -297,6 +310,10 @@ func Test_GetToken(t *testing.T) {
 			token, err := lexer.GetToken()
 			require.Nil(t, err)
 			assert.Equal(t, tc.expected, token)
+
+			token, err = lexer.GetToken()
+			require.NoError(t, err)
+			assert.Equal(t, Token{Type: TokenType_EOF}, token)
 		})
 	}
 }
@@ -306,14 +323,6 @@ func Test_GetToken_Error(t *testing.T) {
 		input    string
 		expected error
 	}{
-		"empty": {
-			input:    "",
-			expected: io.EOF,
-		},
-		"whitespace": {
-			input:    "   \t\r\n",
-			expected: io.EOF,
-		},
 		"invalid_rune": {
 			input:    "@",
 			expected: errInvalidRune,

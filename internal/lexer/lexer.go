@@ -9,9 +9,10 @@ import (
 
 const (
 	TokenType_Undefined = iota
+	TokenType_EOF
 	TokenType_Label
-	TokenType_String
-	TokenType_Number
+	TokenType_StringLiteral
+	TokenType_NumberLiteral
 	TokenType_BoolTrue
 	TokenType_BoolFalse
 	TokenType_Plus
@@ -54,9 +55,10 @@ func (t Token) String() string {
 var (
 	TokenTypeStringMap map[int]string = map[int]string{
 		TokenType_Undefined:        "Undefined",
+		TokenType_EOF:              "EOF",
 		TokenType_Label:            "Label",
-		TokenType_String:           "String",
-		TokenType_Number:           "Number",
+		TokenType_StringLiteral:    "String",
+		TokenType_NumberLiteral:    "Number",
 		TokenType_BoolTrue:         "BoolTrue",
 		TokenType_BoolFalse:        "BoolFalse",
 		TokenType_Plus:             "Plus",
@@ -161,6 +163,10 @@ func (l *Lexer) GetToken() (Token, error) {
 
 	for {
 		r, err = l.peekRune()
+		if err == io.EOF {
+			return Token{Type: TokenType_EOF}, nil
+		}
+
 		if err != nil {
 			return tok, err
 		}
@@ -194,7 +200,7 @@ func (l *Lexer) GetToken() (Token, error) {
 
 func (l *Lexer) getTokenNumber() (Token, error) {
 	tok := Token{
-		Type: TokenType_Number,
+		Type: TokenType_NumberLiteral,
 	}
 
 	var r rune
@@ -269,7 +275,7 @@ func (l *Lexer) getTokenLabel() (Token, error) {
 
 func (l *Lexer) getTokenString() (Token, error) {
 	tok := Token{
-		Type: TokenType_String,
+		Type: TokenType_StringLiteral,
 	}
 	var r rune
 	var err error
