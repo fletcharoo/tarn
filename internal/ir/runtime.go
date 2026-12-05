@@ -93,6 +93,20 @@ func (p *Program) runBlock(b BlockInfo) (any, error) {
 			if err := b.setRegisterNumber(instruction.Param1, num1/num2); err != nil {
 				return nil, err
 			}
+		case Opcode_Concat:
+			str1, err := b.getRegisterString(instruction.Param2)
+			if err != nil {
+				return nil, err
+			}
+
+			str2, err := b.getRegisterString(instruction.Param3)
+			if err != nil {
+				return nil, err
+			}
+
+			if err := b.setRegisterString(instruction.Param1, str1+str2); err != nil {
+				return nil, err
+			}
 		}
 	}
 

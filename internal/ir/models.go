@@ -10,6 +10,7 @@ const (
 	Opcode_Subtract
 	Opcode_Multiply
 	Opcode_Divide
+	Opcode_Concat
 )
 
 type Instruction struct {
