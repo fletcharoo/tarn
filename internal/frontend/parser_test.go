@@ -1,22 +1,21 @@
-package parser
+package frontend
 
 import (
 	"testing"
 
-	"github.com/fletcharoo/tarn/internal/lexer"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func Test_peek(t *testing.T) {
 	input := "123 label true"
-	expected := lexer.Token{
-		Type:  lexer.TokenType_NumberLiteral,
+	expected := Token{
+		Type:  TokenType_NumberLiteral,
 		Value: "123",
 	}
 
-	l := lexer.New(input)
-	p := New(l)
+	l := NewLexer(input)
+	p := NewParser(l)
 	actual, err := p.peek()
 	require.NoError(t, err, "failed first peek")
 	assert.Equal(t, expected, actual)
@@ -32,26 +31,26 @@ func Test_peek(t *testing.T) {
 
 func Test_next(t *testing.T) {
 	input := "123 label true"
-	expected := []lexer.Token{
+	expected := []Token{
 		{
-			Type:  lexer.TokenType_NumberLiteral,
+			Type:  TokenType_NumberLiteral,
 			Value: "123",
 		},
 		{
-			Type:  lexer.TokenType_Label,
+			Type:  TokenType_Label,
 			Value: "label",
 		},
 		{
-			Type:  lexer.TokenType_BoolTrue,
+			Type:  TokenType_BoolTrue,
 			Value: "true",
 		},
 		{
-			Type: lexer.TokenType_EOF,
+			Type: TokenType_EOF,
 		},
 	}
 
-	l := lexer.New(input)
-	p := New(l)
+	l := NewLexer(input)
+	p := NewParser(l)
 
 	for i, exp := range expected {
 		actual, err := p.next()
@@ -106,7 +105,7 @@ func Test_Parse(t *testing.T) {
 			expected: BlockEval{
 				Expressions: []Expr{
 					Operation{
-						OperatorType: lexer.TokenType_Plus,
+						OperatorType: TokenType_Plus,
 						Left: NumberLiteral{
 							Value: float64(123),
 						},
@@ -122,7 +121,7 @@ func Test_Parse(t *testing.T) {
 			expected: BlockEval{
 				Expressions: []Expr{
 					Operation{
-						OperatorType: lexer.TokenType_Hyphen,
+						OperatorType: TokenType_Hyphen,
 						Left: NumberLiteral{
 							Value: float64(123),
 						},
@@ -138,7 +137,7 @@ func Test_Parse(t *testing.T) {
 			expected: BlockEval{
 				Expressions: []Expr{
 					Operation{
-						OperatorType: lexer.TokenType_Asterisk,
+						OperatorType: TokenType_Asterisk,
 						Left: NumberLiteral{
 							Value: float64(123),
 						},
@@ -154,7 +153,7 @@ func Test_Parse(t *testing.T) {
 			expected: BlockEval{
 				Expressions: []Expr{
 					Operation{
-						OperatorType: lexer.TokenType_ForwardSlash,
+						OperatorType: TokenType_ForwardSlash,
 						Left: NumberLiteral{
 							Value: float64(123),
 						},
@@ -170,11 +169,11 @@ func Test_Parse(t *testing.T) {
 			expected: BlockEval{
 				Expressions: []Expr{
 					Operation{
-						OperatorType: lexer.TokenType_ForwardSlash,
+						OperatorType: TokenType_ForwardSlash,
 						Left: Operation{
-							OperatorType: lexer.TokenType_Asterisk,
+							OperatorType: TokenType_Asterisk,
 							Left: Operation{
-								OperatorType: lexer.TokenType_Plus,
+								OperatorType: TokenType_Plus,
 								Left: NumberLiteral{
 									Value: float64(123),
 								},
@@ -225,8 +224,8 @@ func Test_Parse(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			l := lexer.New(tc.input)
-			p := New(l)
+			l := NewLexer(tc.input)
+			p := NewParser(l)
 			actual, err := p.Parse()
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, actual)
@@ -255,8 +254,8 @@ func Test_Parse_Error(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			l := lexer.New(tc.input)
-			p := New(l)
+			l := NewLexer(tc.input)
+			p := NewParser(l)
 			_, err := p.Parse()
 			require.ErrorIs(t, err, tc.expected)
 		})

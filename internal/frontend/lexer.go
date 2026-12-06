@@ -1,4 +1,4 @@
-package lexer
+package frontend
 
 import (
 	"errors"
@@ -119,7 +119,7 @@ func isLabelRune(r rune) bool {
 	return unicode.IsNumber(r) || isLabelStartRune(r)
 }
 
-func New(input string) *Lexer {
+func NewLexer(input string) *Lexer {
 	return &Lexer{
 		input: []rune(input),
 	}
@@ -264,9 +264,10 @@ func (l *Lexer) getTokenLabel() (Token, error) {
 		break
 	}
 
-	if tok.Value == "true" {
+	switch tok.Value {
+	case "true":
 		tok.Type = TokenType_BoolTrue
-	} else if tok.Value == "false" {
+	case "false":
 		tok.Type = TokenType_BoolFalse
 	}
 

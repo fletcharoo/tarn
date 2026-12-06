@@ -1,6 +1,4 @@
-package parser
-
-import "github.com/fletcharoo/tarn/internal/lexer"
+package frontend
 
 const (
 	ExprType_Undefined = iota
@@ -38,10 +36,10 @@ type StringLiteral struct {
 }
 
 var validOperationSymbols map[int]struct{} = map[int]struct{}{
-	lexer.TokenType_Plus:         {},
-	lexer.TokenType_Hyphen:       {},
-	lexer.TokenType_Asterisk:     {},
-	lexer.TokenType_ForwardSlash: {},
+	TokenType_Plus:         {},
+	TokenType_Hyphen:       {},
+	TokenType_Asterisk:     {},
+	TokenType_ForwardSlash: {},
 }
 
 type Operation struct {

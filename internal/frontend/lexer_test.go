@@ -1,4 +1,4 @@
-package lexer
+package frontend
 
 import (
 	"testing"
@@ -20,7 +20,7 @@ func Test_New(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			lexer := New(tc.input)
+			lexer := NewLexer(tc.input)
 			assert.Equal(t, tc.expected, lexer.input, "input runes aren't correct", tc.input)
 			assert.Equal(t, 0, lexer.index, "lexer.index should initialise index to 0")
 			assert.Nil(t, lexer.buf, "lexer.buf should be nil")
@@ -306,7 +306,7 @@ func Test_GetToken(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			lexer := New(tc.input)
+			lexer := NewLexer(tc.input)
 			token, err := lexer.GetToken()
 			require.Nil(t, err)
 			assert.Equal(t, tc.expected, token)
@@ -339,7 +339,7 @@ func Test_GetToken_Error(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			lexer := New(tc.input)
+			lexer := NewLexer(tc.input)
 			_, err := lexer.GetToken()
 			assert.ErrorIs(t, err, tc.expected)
 		})

@@ -1,11 +1,9 @@
-package parser
+package frontend
 
 import (
 	"errors"
 	"fmt"
 	"strconv"
-
-	"github.com/fletcharoo/tarn/internal/lexer"
 )
 
 var (
@@ -15,22 +13,22 @@ var (
 	errFailedParseNumber       = errors.New("failed to parse nuber")
 )
 
-func New(l *lexer.Lexer) *Parser {
+func NewParser(l *Lexer) *Parser {
 	return &Parser{
 		lexer: l,
 	}
 }
 
 type Parser struct {
-	lexer  *lexer.Lexer
-	buffer *lexer.Token
+	lexer  *Lexer
+	buffer *Token
 }
 
-func (p *Parser) peek() (lexer.Token, error) {
+func (p *Parser) peek() (Token, error) {
 	if p.buffer == nil {
 		tok, err := p.lexer.GetToken()
 		if err != nil {
-			return lexer.Token{}, errors.Join(errFailedPeekToken, err)
+			return Token{}, errors.Join(errFailedPeekToken, err)
 		}
 
 		p.buffer = &tok
@@ -39,10 +37,10 @@ func (p *Parser) peek() (lexer.Token, error) {
 	return *p.buffer, nil
 }
 
-func (p *Parser) next() (lexer.Token, error) {
+func (p *Parser) next() (Token, error) {
 	tok, err := p.peek()
 	if err != nil {
-		return lexer.Token{}, errors.Join(errFailedPeekToken, err)
+		return Token{}, errors.Join(errFailedPeekToken, err)
 	}
 
 	p.buffer = nil
@@ -50,7 +48,7 @@ func (p *Parser) next() (lexer.Token, error) {
 }
 
 func (p *Parser) Parse() (BlockEval, error) {
-	expressions, err := p.parseBlock(lexer.TokenType_EOF)
+	expressions, err := p.parseBlock(TokenType_EOF)
 	if err != nil {
 		return BlockEval{}, err
 	}
@@ -72,14 +70,14 @@ func (p *Parser) parseBlock(closer int) ([]Expr, error) {
 		switch tok.Type {
 		case closer:
 			// we want to consume the closing block token but not if it's an EOF
-			if closer != lexer.TokenType_EOF {
+			if closer != TokenType_EOF {
 				if _, err := p.next(); err != nil {
 					return nil, err
 				}
 			}
 			return expressions, nil
-		case lexer.TokenType_EOF, lexer.TokenType_CloseParan, lexer.TokenType_CloseBracket:
-			return nil, fmt.Errorf("%w: %s", errMissingBlockCloserToken, lexer.TokenTypeStringMap[closer])
+		case TokenType_EOF, TokenType_CloseParan, TokenType_CloseBracket:
+			return nil, fmt.Errorf("%w: %s", errMissingBlockCloserToken, TokenTypeStringMap[closer])
 		}
 
 		expr, err := p.parseExpr()
@@ -132,7 +130,7 @@ func (p *Parser) parseBase() (Expr, error) {
 	}
 
 	switch tok.Type {
-	case lexer.TokenType_NumberLiteral:
+	case TokenType_NumberLiteral:
 		value, err := strconv.ParseFloat(tok.Value, 64)
 		if err != nil {
 			return nil, fmt.Errorf("%w %q: %w", errFailedParseNumber, tok.Value, err)
@@ -140,20 +138,20 @@ func (p *Parser) parseBase() (Expr, error) {
 		return NumberLiteral{
 			Value: value,
 		}, nil
-	case lexer.TokenType_StringLiteral:
+	case TokenType_StringLiteral:
 		return StringLiteral{
 			Value: tok.Value,
 		}, nil
-	case lexer.TokenType_OpenParan:
-		expressions, err := p.parseBlock(lexer.TokenType_CloseParan)
+	case TokenType_OpenParan:
+		expressions, err := p.parseBlock(TokenType_CloseParan)
 		if err != nil {
 			return nil, err
 		}
 		return BlockEval{
 			Expressions: expressions,
 		}, nil
-	case lexer.TokenType_OpenBracket:
-		expressions, err := p.parseBlock(lexer.TokenType_CloseBracket)
+	case TokenType_OpenBracket:
+		expressions, err := p.parseBlock(TokenType_CloseBracket)
 		if err != nil {
 			return nil, err
 		}
