@@ -122,6 +122,8 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 				b.ResultKind = MakeKindString()
 			case TokenType_NumberType:
 				b.ResultKind = MakeKindNumber()
+			case TokenType_BoolType:
+				b.ResultKind = MakeKindBool()
 			default:
 				return BlockInfo{}, fmt.Errorf("%w: %s", errUnexpectedToken, resultType.Type.String())
 			}
@@ -144,6 +146,12 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 				b.Declarations = append(b.Declarations, MakeValueNumber(num))
 			case TokenType_NumberType:
 				b.Declarations = append(b.Declarations, MakeValueNumber(0))
+			case TokenType_BoolTrue:
+				b.Declarations = append(b.Declarations, MakeValueBool(true))
+			case TokenType_BoolFalse:
+				b.Declarations = append(b.Declarations, MakeValueBool(false))
+			case TokenType_BoolType:
+				b.Declarations = append(b.Declarations, MakeValueBool(false))
 			}
 		case TokenType_Exit:
 			p1, err := p.parseRegisterLabel()

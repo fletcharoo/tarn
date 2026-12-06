@@ -6,6 +6,8 @@ const (
 	ExprType_BlockDefer
 	ExprType_NumberLiteral
 	ExprType_StringLiteral
+	ExprType_BoolLiteralTrue
+	ExprType_BoolLiteralFalse
 	ExprType_Operation
 	ExprType_VariableReturn
 	ExprType_VariableAssign
@@ -15,13 +17,15 @@ type Expr interface {
 	Type() int
 }
 
-func (BlockEval) Type() int      { return ExprType_BlockEval }
-func (BlockDefer) Type() int     { return ExprType_BlockDefer }
-func (NumberLiteral) Type() int  { return ExprType_NumberLiteral }
-func (StringLiteral) Type() int  { return ExprType_StringLiteral }
-func (Operation) Type() int      { return ExprType_Operation }
-func (VariableReturn) Type() int { return ExprType_VariableReturn }
-func (VariableAssign) Type() int { return ExprType_VariableAssign }
+func (BlockEval) Type() int        { return ExprType_BlockEval }
+func (BlockDefer) Type() int       { return ExprType_BlockDefer }
+func (NumberLiteral) Type() int    { return ExprType_NumberLiteral }
+func (BoolLiteralTrue) Type() int  { return ExprType_BoolLiteralTrue }
+func (BoolLiteralFalse) Type() int { return ExprType_BoolLiteralFalse }
+func (StringLiteral) Type() int    { return ExprType_StringLiteral }
+func (Operation) Type() int        { return ExprType_Operation }
+func (VariableReturn) Type() int   { return ExprType_VariableReturn }
+func (VariableAssign) Type() int   { return ExprType_VariableAssign }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -38,6 +42,10 @@ type NumberLiteral struct {
 type StringLiteral struct {
 	Value string
 }
+
+type BoolLiteralTrue struct{}
+
+type BoolLiteralFalse struct{}
 
 type VariableReturn struct {
 	Label string

@@ -37,6 +37,9 @@ const (
 	TokenType_StringType
 	TokenType_NumberLiteral
 	TokenType_NumberType
+	TokenType_BoolTrue
+	TokenType_BoolFalse
+	TokenType_BoolType
 )
 
 var (
@@ -60,6 +63,9 @@ var (
 		TokenType_StringType:    "StringType",
 		TokenType_NumberLiteral: "NumberLiteral",
 		TokenType_NumberType:    "NumberType",
+		TokenType_BoolTrue:      "BoolTrue",
+		TokenType_BoolFalse:     "BoolFalse",
+		TokenType_BoolType:      "BoolFalse",
 	}
 
 	TokenTypeKeywords map[string]Token = map[string]Token{
@@ -76,6 +82,9 @@ var (
 		"copy":   {Type: TokenType_Copy},
 		"str":    {Type: TokenType_StringType},
 		"num":    {Type: TokenType_NumberType},
+		"true":   {Type: TokenType_BoolTrue},
+		"false":  {Type: TokenType_BoolFalse},
+		"bool":   {Type: TokenType_BoolType},
 	}
 
 	errInvalidRune      = errors.New("invalid rune")

@@ -77,6 +77,25 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(14),
 		},
+		"bool_true": {
+			input: `
+				true
+				`,
+			expected: true,
+		},
+		"bool_false": {
+			input: `
+				false
+				`,
+			expected: false,
+		},
+		"variable_bool": {
+			input: `
+				alive = true
+				alive
+				`,
+			expected: true,
+		},
 	}
 
 	for name, tc := range testCases {

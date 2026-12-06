@@ -538,6 +538,33 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: float64(4),
 		},
+		"bool_true": {
+			input: `
+					start #0
+					  local true
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"bool_false": {
+			input: `
+					start #0
+					  local false
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"bool_empty": {
+			input: `
+					start #0
+					  local bool
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
 	}
 
 	for name, tc := range testCases {

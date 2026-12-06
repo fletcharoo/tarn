@@ -92,6 +92,10 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return b.declareRegister(ir.MakeValueNumber(e.Value)), nil
 	case StringLiteral:
 		return b.declareRegister(ir.MakeValueString(e.Value)), nil
+	case BoolLiteralTrue:
+		return b.declareRegister(ir.MakeValueBool(true)), nil
+	case BoolLiteralFalse:
+		return b.declareRegister(ir.MakeValueBool(false)), nil
 	case BlockEval:
 		for label, v := range b.variables {
 			v.scope++

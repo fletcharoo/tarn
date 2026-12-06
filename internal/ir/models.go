@@ -112,6 +112,12 @@ func MakeKindNumber() KindInfo {
 	}
 }
 
+func MakeKindBool() KindInfo {
+	return KindInfo{
+		KindType: Kind_Bool,
+	}
+}
+
 type Value struct {
 	Kind  KindInfo
 	Value any
@@ -148,7 +154,17 @@ func IsSameValue(v1, v2 Value) bool {
 
 		return str1 == str2
 	case Kind_Bool:
-		// TODO
+		bool1, ok := v1.Value.(bool)
+		if !ok {
+			return false
+		}
+
+		bool2, ok := v2.Value.(bool)
+		if !ok {
+			return false
+		}
+
+		return bool1 == bool2
 	case Kind_List:
 		// TODO
 	case Kind_Tuple:
@@ -172,6 +188,13 @@ func MakeValueString(value string) Value {
 func MakeValueNumber(value float64) Value {
 	return Value{
 		Kind:  MakeKindNumber(),
+		Value: value,
+	}
+}
+
+func MakeValueBool(value bool) Value {
+	return Value{
+		Kind:  MakeKindBool(),
 		Value: value,
 	}
 }

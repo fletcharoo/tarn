@@ -154,6 +154,10 @@ func (p *Parser) parseBase() (Expr, error) {
 		return StringLiteral{
 			Value: tok.Value,
 		}, nil
+	case TokenType_BoolTrue:
+		return BoolLiteralTrue{}, nil
+	case TokenType_BoolFalse:
+		return BoolLiteralFalse{}, nil
 	case TokenType_OpenParan:
 		expressions, err := p.parseBlock(TokenType_CloseParan)
 		if err != nil {
