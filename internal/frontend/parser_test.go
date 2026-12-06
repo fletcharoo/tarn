@@ -15,7 +15,9 @@ func Test_peek(t *testing.T) {
 	}
 
 	l := NewLexer(input)
-	p := NewParser(l)
+	p := &Parser{
+		lexer: l,
+	}
 	actual, err := p.peek()
 	require.NoError(t, err, "failed first peek")
 	assert.Equal(t, expected, actual)
@@ -49,7 +51,9 @@ func Test_next(t *testing.T) {
 	}
 
 	l := NewLexer(input)
-	p := NewParser(l)
+	p := &Parser{
+		lexer: l,
+	}
 
 	for i, exp := range expected {
 		actual, err := p.next()
@@ -224,8 +228,7 @@ func Test_Parse(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			l := NewLexer(tc.input)
-			p := NewParser(l)
-			actual, err := p.Parse()
+			actual, err := Parse(l)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, actual)
 		})
@@ -254,8 +257,7 @@ func Test_Parse_Error(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			l := NewLexer(tc.input)
-			p := NewParser(l)
-			_, err := p.Parse()
+			_, err := Parse(l)
 			require.ErrorIs(t, err, tc.expected)
 		})
 	}

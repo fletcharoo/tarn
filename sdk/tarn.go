@@ -4,8 +4,7 @@ import "github.com/fletcharoo/tarn/internal/frontend"
 
 func Run(input string) (any, error) {
 	lexer := frontend.NewLexer(input)
-	parser := frontend.NewParser(lexer)
-	block, err := parser.Parse()
+	block, err := frontend.Parse(lexer)
 	if err != nil {
 		return nil, err
 	}

@@ -11,13 +11,13 @@ var (
 	errFailedPeekToken         = errors.New("failed to peek the next token")
 	errMissingBlockCloserToken = errors.New("missing block closer token")
 	errFailedParseNumber       = errors.New("failed to parse nuber")
-	errMissingAssignEqual      = errors.New("assign statement missing equals")
 )
 
-func NewParser(l *Lexer) *Parser {
-	return &Parser{
+func Parse(l *Lexer) (BlockEval, error) {
+	p := &Parser{
 		lexer: l,
 	}
+	return p.parse()
 }
 
 type Parser struct {
@@ -59,7 +59,7 @@ func (p *Parser) expect(tokType int) error {
 	return nil
 }
 
-func (p *Parser) Parse() (BlockEval, error) {
+func (p *Parser) parse() (BlockEval, error) {
 	expressions, err := p.parseBlock(TokenType_EOF)
 	if err != nil {
 		return BlockEval{}, err
