@@ -242,15 +242,15 @@ func Test_Parse_Error(t *testing.T) {
 	}{
 		"unexpected_eof": {
 			input:    "123 +",
-			expected: errUnexpectedToken,
+			expected: ErrUnexpectedToken,
 		},
 		"missing_close_paren": {
 			input:    "(123",
-			expected: errMissingBlockCloserToken,
+			expected: ErrMissingBlockCloserToken,
 		},
 		"missing_close_bracket": {
 			input:    "[123",
-			expected: errMissingBlockCloserToken,
+			expected: ErrMissingBlockCloserToken,
 		},
 	}
 

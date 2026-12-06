@@ -7,10 +7,10 @@ import (
 )
 
 var (
-	errUnexpectedToken         = errors.New("unexpected token")
-	errFailedPeekToken         = errors.New("failed to peek the next token")
-	errMissingBlockCloserToken = errors.New("missing block closer token")
-	errFailedParseNumber       = errors.New("failed to parse nuber")
+	ErrUnexpectedToken         = errors.New("unexpected token")
+	ErrFailedPeekToken         = errors.New("failed to peek the next token")
+	ErrMissingBlockCloserToken = errors.New("missing block closer token")
+	ErrFailedParseNumber       = errors.New("failed to parse nuber")
 )
 
 func Parse(l *Lexer) (BlockEval, error) {
@@ -29,7 +29,7 @@ func (p *Parser) peek() (Token, error) {
 	if p.buffer == nil {
 		tok, err := p.lexer.GetToken()
 		if err != nil {
-			return Token{}, errors.Join(errFailedPeekToken, err)
+			return Token{}, errors.Join(ErrFailedPeekToken, err)
 		}
 
 		p.buffer = &tok
@@ -41,7 +41,7 @@ func (p *Parser) peek() (Token, error) {
 func (p *Parser) next() (Token, error) {
 	tok, err := p.peek()
 	if err != nil {
-		return Token{}, errors.Join(errFailedPeekToken, err)
+		return Token{}, errors.Join(ErrFailedPeekToken, err)
 	}
 
 	p.buffer = nil
@@ -54,7 +54,7 @@ func (p *Parser) expect(tokType int) error {
 		return err
 	}
 	if tok.Type != tokType {
-		return fmt.Errorf("%w: expected %q", errUnexpectedToken, TokenTypeStringMap[tokType])
+		return fmt.Errorf("%w: expected %q", ErrUnexpectedToken, TokenTypeStringMap[tokType])
 	}
 	return nil
 }
@@ -89,7 +89,7 @@ func (p *Parser) parseBlock(closer int) ([]Expr, error) {
 			}
 			return expressions, nil
 		case TokenType_EOF, TokenType_CloseParan, TokenType_CloseBracket:
-			return nil, fmt.Errorf("%w: %s", errMissingBlockCloserToken, TokenTypeStringMap[closer])
+			return nil, fmt.Errorf("%w: %s", ErrMissingBlockCloserToken, TokenTypeStringMap[closer])
 		}
 
 		expr, err := p.parseExpr()
@@ -110,7 +110,7 @@ func (p *Parser) parseExpr() (Expr, error) {
 	for {
 		tok, err := p.peek()
 		if err != nil {
-			return nil, errors.Join(errFailedPeekToken, err)
+			return nil, errors.Join(ErrFailedPeekToken, err)
 		}
 
 		if _, ok := validOperationSymbols[tok.Type]; !ok {
@@ -145,7 +145,7 @@ func (p *Parser) parseBase() (Expr, error) {
 	case TokenType_NumberLiteral:
 		value, err := strconv.ParseFloat(tok.Value, 64)
 		if err != nil {
-			return nil, fmt.Errorf("%w %q: %w", errFailedParseNumber, tok.Value, err)
+			return nil, fmt.Errorf("%w %q: %w", ErrFailedParseNumber, tok.Value, err)
 		}
 		return NumberLiteral{
 			Value: value,
@@ -208,5 +208,5 @@ func (p *Parser) parseBase() (Expr, error) {
 			}, nil
 		}
 	}
-	return nil, fmt.Errorf("%w %q", errUnexpectedToken, tok)
+	return nil, fmt.Errorf("%w %q", ErrUnexpectedToken, tok)
 }

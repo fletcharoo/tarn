@@ -8,10 +8,10 @@ import (
 )
 
 var (
-	errEmptyBlock         = errors.New("block is empty; block must have at least 1 instruction")
-	errExprNotSupported   = errors.New("expression type is not yet supported")
-	errVariableNotDefined = errors.New("variable is not defined")
-	errVariableNotMutable = errors.New("attempting to assign an immutable variable")
+	ErrEmptyBlock         = errors.New("block is empty; block must have at least 1 instruction")
+	ErrExprNotSupported   = errors.New("expression type is not yet supported")
+	ErrVariableNotDefined = errors.New("variable is not defined")
+	ErrVariableNotMutable = errors.New("attempting to assign an immutable variable")
 )
 
 type Compiler struct {
@@ -47,6 +47,7 @@ func (b *blockBuilder) addInstruction(instr ir.Instruction) {
 type variableInfo struct {
 	register int
 	mutable  bool
+	scope    int
 }
 
 func (c *Compiler) compileBlock(exprs []Expr) (int, error) {
@@ -70,7 +71,7 @@ func (c *Compiler) compileBlock(exprs []Expr) (int, error) {
 
 func (c *Compiler) compileExprs(b *blockBuilder, exprs []Expr) (int, error) {
 	if len(exprs) == 0 {
-		return 0, errEmptyBlock
+		return 0, ErrEmptyBlock
 	}
 
 	result := 0
@@ -92,13 +93,31 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	case StringLiteral:
 		return b.declareRegister(ir.MakeValueString(e.Value)), nil
 	case BlockEval:
-		return c.compileExprs(b, e.Expressions)
+		for label, v := range b.variables {
+			v.scope++
+			b.variables[label] = v
+		}
+
+		regNum, err := c.compileExprs(b, e.Expressions)
+		if err != nil {
+			return 0, err
+		}
+
+		for label, v := range b.variables {
+			if v.scope == 0 {
+				delete(b.variables, label)
+				continue
+			}
+			v.scope -= 1
+			b.variables[label] = v
+		}
+		return regNum, nil
 	case Operation:
 		return c.compileOperation(b, e)
 	case VariableReturn:
 		varInfo, ok := b.variables[e.Label]
 		if !ok {
-			return 0, fmt.Errorf("%w: %s", errVariableNotDefined, e.Label)
+			return 0, fmt.Errorf("%w: %s", ErrVariableNotDefined, e.Label)
 		}
 		return varInfo.register, nil
 	case VariableAssign:
@@ -120,7 +139,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		}
 
 		if !varInfo.mutable {
-			return 0, fmt.Errorf("%w: %s", errVariableNotMutable, e.Label)
+			return 0, fmt.Errorf("%w: %s", ErrVariableNotMutable, e.Label)
 		}
 
 		value, err := c.compileExpr(b, e.Value)
@@ -130,7 +149,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		b.addInstruction(ir.MakeInstructionCopy(varInfo.register, value))
 		return varInfo.register, nil
 	default:
-		return 0, fmt.Errorf("%w: %T", errExprNotSupported, expr)
+		return 0, fmt.Errorf("%w: %T", ErrExprNotSupported, expr)
 	}
 }
 

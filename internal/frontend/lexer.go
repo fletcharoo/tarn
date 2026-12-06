@@ -116,9 +116,9 @@ var (
 		"mutable": {Type: TokenType_Mutable},
 	}
 
-	errUnexpectedEOF    = errors.New("unexpected EOF")
-	errInvalidRune      = errors.New("invalid rune")
-	errNumberHasDecimal = errors.New("number already has a decimal")
+	ErrUnexpectedEOF    = errors.New("unexpected EOF")
+	ErrInvalidRune      = errors.New("invalid rune")
+	ErrNumberHasDecimal = errors.New("number already has a decimal")
 )
 
 func isLabelStartRune(r rune) bool {
@@ -204,7 +204,7 @@ func (l *Lexer) GetToken() (Token, error) {
 			return tok, nil
 		}
 
-		return Token{}, fmt.Errorf("%w: %s", errInvalidRune, string(r))
+		return Token{}, fmt.Errorf("%w: %s", ErrInvalidRune, string(r))
 	}
 }
 
@@ -235,7 +235,7 @@ func (l *Lexer) getTokenNumber() (Token, error) {
 
 		if r == '.' {
 			if hasDecimalPoint {
-				return Token{}, errNumberHasDecimal
+				return Token{}, ErrNumberHasDecimal
 			}
 
 			l.index++
@@ -292,7 +292,7 @@ func (l *Lexer) getTokenString() (Token, error) {
 		r, err = l.getRune()
 
 		if err == io.EOF {
-			return Token{}, errUnexpectedEOF
+			return Token{}, ErrUnexpectedEOF
 		}
 
 		if err != nil {

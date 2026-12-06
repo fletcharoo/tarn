@@ -3,6 +3,7 @@ package sdk
 import (
 	"testing"
 
+	"github.com/fletcharoo/tarn/internal/frontend"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -70,6 +71,12 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(20),
 		},
+		"block_eval": {
+			input: `
+					2 + (3 * 4)
+				`,
+			expected: float64(14),
+		},
 	}
 
 	for name, tc := range testCases {
@@ -77,6 +84,59 @@ func Test_Run(t *testing.T) {
 			actual, err := Run(tc.input)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
+func Test_Run_Error(t *testing.T) {
+
+	testCases := map[string]struct {
+		input    string
+		expected error
+	}{
+		"empty": {
+			input:    ``,
+			expected: frontend.ErrEmptyBlock,
+		},
+		"unexpected_token": {
+			input:    `~`,
+			expected: frontend.ErrInvalidRune,
+		},
+		"unexpected_eof": {
+			input:    `"hello`,
+			expected: frontend.ErrUnexpectedEOF,
+		},
+		"number_has_decimal": {
+			input:    `123.456.789`,
+			expected: frontend.ErrNumberHasDecimal,
+		},
+		"variable_not_defined": {
+			input: `
+					x = 10
+					y
+				`,
+			expected: frontend.ErrVariableNotDefined,
+		},
+		"variable_destroyed": {
+			input: `
+					( width = 10 )
+					width
+				`,
+			expected: frontend.ErrVariableNotDefined,
+		},
+		"variable_not_mutable": {
+			input: `
+					x = 10
+					x = 20
+				`,
+			expected: frontend.ErrVariableNotMutable,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Run(tc.input)
+			require.ErrorIs(t, err, tc.expected)
 		})
 	}
 }

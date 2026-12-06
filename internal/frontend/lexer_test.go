@@ -323,15 +323,15 @@ func Test_GetToken_Error(t *testing.T) {
 	}{
 		"invalid_rune": {
 			input:    "@",
-			expected: errInvalidRune,
+			expected: ErrInvalidRune,
 		},
 		"incomplete_string": {
 			input:    `"hello world`,
-			expected: errUnexpectedEOF,
+			expected: ErrUnexpectedEOF,
 		},
 		"double_decimal": {
 			input:    "123.456.789",
-			expected: errNumberHasDecimal,
+			expected: ErrNumberHasDecimal,
 		},
 	}
 
