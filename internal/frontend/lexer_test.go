@@ -169,15 +169,13 @@ func Test_GetToken(t *testing.T) {
 		"bool_true": {
 			input: "true",
 			expected: Token{
-				Type:  TokenType_BoolTrue,
-				Value: "true",
+				Type: TokenType_BoolTrue,
 			},
 		},
 		"bool_false": {
 			input: "false",
 			expected: Token{
-				Type:  TokenType_BoolFalse,
-				Value: "false",
+				Type: TokenType_BoolFalse,
 			},
 		},
 

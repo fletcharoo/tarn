@@ -8,8 +8,10 @@ import (
 )
 
 var (
-	errEmptyBlock       = errors.New("block is empty; block must have at least 1 instruction")
-	errExprNotSupported = errors.New("expression type is not yet supported")
+	errEmptyBlock         = errors.New("block is empty; block must have at least 1 instruction")
+	errExprNotSupported   = errors.New("expression type is not yet supported")
+	errVariableNotDefined = errors.New("variable is not defined")
+	errVariableNotMutable = errors.New("attempting to assign an immutable variable")
 )
 
 type Compiler struct {
@@ -25,7 +27,8 @@ func Compile(input BlockEval) (ir.Program, error) {
 }
 
 type blockBuilder struct {
-	block ir.BlockInfo
+	block     ir.BlockInfo
+	variables map[string]variableInfo
 }
 
 func (b *blockBuilder) declareRegister(value ir.Value) int {
@@ -41,11 +44,19 @@ func (b *blockBuilder) addInstruction(instr ir.Instruction) {
 	b.block.Instructions = append(b.block.Instructions, instr)
 }
 
+type variableInfo struct {
+	register int
+	mutable  bool
+}
+
 func (c *Compiler) compileBlock(exprs []Expr) (int, error) {
 	blockID := len(c.program.Blocks)
 	c.program.Blocks = append(c.program.Blocks, ir.BlockInfo{})
 
-	b := &blockBuilder{block: ir.BlockInfo{BlockID: blockID}}
+	b := &blockBuilder{
+		block:     ir.BlockInfo{BlockID: blockID},
+		variables: map[string]variableInfo{},
+	}
 	result, err := c.compileExprs(b, exprs)
 	if err != nil {
 		return 0, err
@@ -84,6 +95,40 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return c.compileExprs(b, e.Expressions)
 	case Operation:
 		return c.compileOperation(b, e)
+	case VariableReturn:
+		varInfo, ok := b.variables[e.Label]
+		if !ok {
+			return 0, fmt.Errorf("%w: %s", errVariableNotDefined, e.Label)
+		}
+		return varInfo.register, nil
+	case VariableAssign:
+		varInfo, ok := b.variables[e.Label]
+
+		if !ok {
+			value, err := c.compileExpr(b, e.Value)
+			if err != nil {
+				return 0, err
+			}
+
+			register := b.declareRegister(b.block.Declarations[value])
+			b.variables[e.Label] = variableInfo{
+				register: register,
+				mutable:  e.Mutable,
+			}
+			b.addInstruction(ir.MakeInstructionCopy(register, value))
+			return register, nil
+		}
+
+		if !varInfo.mutable {
+			return 0, fmt.Errorf("%w: %s", errVariableNotMutable, e.Label)
+		}
+
+		value, err := c.compileExpr(b, e.Value)
+		if err != nil {
+			return 0, err
+		}
+		b.addInstruction(ir.MakeInstructionCopy(varInfo.register, value))
+		return varInfo.register, nil
 	default:
 		return 0, fmt.Errorf("%w: %T", errExprNotSupported, expr)
 	}

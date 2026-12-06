@@ -41,8 +41,7 @@ func Test_next(t *testing.T) {
 			Value: "label",
 		},
 		{
-			Type:  TokenType_BoolTrue,
-			Value: "true",
+			Type: TokenType_BoolTrue,
 		},
 		{
 			Type: TokenType_EOF,

@@ -11,6 +11,7 @@ var (
 	errExitKindNotResultKind = errors.New("exit instruction kind does not match block result kind")
 	errMultipleExitFound     = errors.New("multiple exit instructions in block; blocks must have exactly 1 exit instruction")
 	errRegisterOutOfBounds   = errors.New("register number is out of bounds")
+	errregistersNotSameKind  = errors.New("two registers are not the same kind")
 	errRegisterNotString     = errors.New("register is not of kind string")
 	errRegisterNotNumber     = errors.New("register is not of kind number")
 )
@@ -98,6 +99,20 @@ func (b BlockInfo) validateBlock() error {
 			}
 			if err := b.checkDeclarationString(instr.Param3); err != nil {
 				return err
+			}
+		case Opcode_Copy:
+			to, err := b.getDeclaration(instr.Param1)
+			if err != nil {
+				return err
+			}
+
+			from, err := b.getDeclaration(instr.Param2)
+			if err != nil {
+				return err
+			}
+
+			if !isSameKind(to.Kind, from.Kind) {
+				return fmt.Errorf("%w: %d %d", errregistersNotSameKind, instr.Param1, instr.Param2)
 			}
 		}
 	}

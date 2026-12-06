@@ -11,6 +11,7 @@ var (
 	errFailedPeekToken         = errors.New("failed to peek the next token")
 	errMissingBlockCloserToken = errors.New("missing block closer token")
 	errFailedParseNumber       = errors.New("failed to parse nuber")
+	errMissingAssignEqual      = errors.New("assign statement missing equals")
 )
 
 func NewParser(l *Lexer) *Parser {
@@ -45,6 +46,17 @@ func (p *Parser) next() (Token, error) {
 
 	p.buffer = nil
 	return tok, nil
+}
+
+func (p *Parser) expect(tokType int) error {
+	tok, err := p.next()
+	if err != nil {
+		return err
+	}
+	if tok.Type != tokType {
+		return fmt.Errorf("%w: expected %q", errUnexpectedToken, TokenTypeStringMap[tokType])
+	}
+	return nil
 }
 
 func (p *Parser) Parse() (BlockEval, error) {
@@ -158,7 +170,43 @@ func (p *Parser) parseBase() (Expr, error) {
 		return BlockDefer{
 			Expressions: expressions,
 		}, nil
-	default:
-		return nil, fmt.Errorf("%w %q", errUnexpectedToken, tok)
+	case TokenType_Label:
+		tokPeek, err := p.peek()
+		if err != nil {
+			return nil, err
+		}
+
+		switch tokPeek.Type {
+		case TokenType_Mutable:
+			p.next()
+			if err := p.expect(TokenType_Equal); err != nil {
+				return nil, err
+			}
+			value, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			return VariableAssign{
+				Label:   tok.Value,
+				Value:   value,
+				Mutable: true,
+			}, nil
+		case TokenType_Equal:
+			p.next()
+			value, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			return VariableAssign{
+				Label:   tok.Value,
+				Value:   value,
+				Mutable: false,
+			}, nil
+		default:
+			return VariableReturn{
+				Label: tok.Value,
+			}, nil
+		}
 	}
+	return nil, fmt.Errorf("%w %q", errUnexpectedToken, tok)
 }

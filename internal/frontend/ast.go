@@ -7,17 +7,21 @@ const (
 	ExprType_NumberLiteral
 	ExprType_StringLiteral
 	ExprType_Operation
+	ExprType_VariableReturn
+	ExprType_VariableAssign
 )
 
 type Expr interface {
 	Type() int
 }
 
-func (BlockEval) Type() int     { return ExprType_BlockEval }
-func (BlockDefer) Type() int    { return ExprType_BlockDefer }
-func (NumberLiteral) Type() int { return ExprType_NumberLiteral }
-func (StringLiteral) Type() int { return ExprType_StringLiteral }
-func (Operation) Type() int     { return ExprType_Operation }
+func (BlockEval) Type() int      { return ExprType_BlockEval }
+func (BlockDefer) Type() int     { return ExprType_BlockDefer }
+func (NumberLiteral) Type() int  { return ExprType_NumberLiteral }
+func (StringLiteral) Type() int  { return ExprType_StringLiteral }
+func (Operation) Type() int      { return ExprType_Operation }
+func (VariableReturn) Type() int { return ExprType_VariableReturn }
+func (VariableAssign) Type() int { return ExprType_VariableAssign }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -33,6 +37,16 @@ type NumberLiteral struct {
 
 type StringLiteral struct {
 	Value string
+}
+
+type VariableReturn struct {
+	Label string
+}
+
+type VariableAssign struct {
+	Label   string
+	Value   Expr
+	Mutable bool
 }
 
 var validOperationSymbols map[int]struct{} = map[int]struct{}{

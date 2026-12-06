@@ -44,6 +44,32 @@ func Test_Run(t *testing.T) {
 			input:    `"hello".." ".."world"`,
 			expected: "hello world",
 		},
+		"variable_immutable": {
+			input: `
+					width = 10
+					width
+				`,
+			expected: float64(10),
+		},
+		"variable_mutable": {
+			input: `
+					count mutable = 0
+					count = count + 1
+					count = count + 1
+					count = count + 1
+					count
+				`,
+			expected: float64(3),
+		},
+		"variable_assign_another_variable": {
+			input: `
+				x = 10
+				y mutable = x
+				y = y * 2
+				y
+				`,
+			expected: float64(20),
+		},
 	}
 
 	for name, tc := range testCases {

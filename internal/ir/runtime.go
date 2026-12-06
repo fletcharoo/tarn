@@ -34,6 +34,9 @@ func (p *Program) runBlock(b BlockInfo) any {
 			str1 := b.Registers[instr.Param2].Value.(string)
 			str2 := b.Registers[instr.Param3].Value.(string)
 			b.Registers[instr.Param1].Value = str1 + str2
+		case Opcode_Copy:
+			value := b.Registers[instr.Param2].Value
+			b.Registers[instr.Param1].Value = value
 		}
 	}
 

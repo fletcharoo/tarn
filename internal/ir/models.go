@@ -11,6 +11,7 @@ const (
 	Opcode_Multiply
 	Opcode_Divide
 	Opcode_Concat
+	Opcode_Copy
 )
 
 type Instruction struct {
@@ -51,6 +52,10 @@ func MakeInstructionDivide(param1, param2, param3 int) Instruction {
 
 func MakeInstructionConcat(param1, param2, param3 int) Instruction {
 	return makeInstruction(Opcode_Concat, param1, param2, param3)
+}
+
+func MakeInstructionCopy(param1, param2 int) Instruction {
+	return makeInstruction(Opcode_Copy, param1, param2, 0)
 }
 
 // Values

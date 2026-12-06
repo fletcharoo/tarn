@@ -36,6 +36,7 @@ const (
 	TokenType_LessThan
 	TokenType_LessThanEqual
 	TokenType_Concat
+	TokenType_Mutable
 )
 
 type Token struct {
@@ -82,6 +83,7 @@ var (
 		TokenType_GreaterThanEqual: "GreaterThanEqual",
 		TokenType_LessThan:         "LessThan",
 		TokenType_LessThanEqual:    "LessThanEqual",
+		TokenType_Mutable:          "Mutable",
 	}
 
 	TokenTypeSymbolMap map[string]Token = map[string]Token{
@@ -106,6 +108,12 @@ var (
 		"<":  {Type: TokenType_LessThan},
 		"<=": {Type: TokenType_LessThanEqual},
 		"..": {Type: TokenType_Concat},
+	}
+
+	TokenTypeKeywords map[string]Token = map[string]Token{
+		"true":    {Type: TokenType_BoolTrue},
+		"false":   {Type: TokenType_BoolFalse},
+		"mutable": {Type: TokenType_Mutable},
 	}
 
 	errUnexpectedEOF    = errors.New("unexpected EOF")
@@ -266,11 +274,8 @@ func (l *Lexer) getTokenLabel() (Token, error) {
 		break
 	}
 
-	switch tok.Value {
-	case "true":
-		tok.Type = TokenType_BoolTrue
-	case "false":
-		tok.Type = TokenType_BoolFalse
+	if t, ok := TokenTypeKeywords[tok.Value]; ok {
+		tok = t
 	}
 
 	return tok, nil
