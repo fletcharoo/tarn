@@ -1,0 +1,316 @@
+package ir
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"unicode"
+)
+
+type tokenType int
+
+func (t tokenType) String() string {
+	s, ok := TokenTypeStringMap[t]
+	if !ok {
+		return TokenTypeStringMap[TokenType_Undefined]
+	}
+	return s
+}
+
+const (
+	TokenType_Undefined tokenType = iota
+	TokenType_EOF
+	TokenType_Result
+	TokenType_Local
+	TokenType_Exit
+	TokenType_BlockStart
+	TokenType_BlockLabel
+	TokenType_BlockEnd
+	TokenType_RegisterLabel
+	TokenType_Add
+	TokenType_Sub
+	TokenType_Mul
+	TokenType_Div
+	TokenType_Concat
+	TokenType_Copy
+	TokenType_StringLiteral
+	TokenType_StringType
+	TokenType_NumberLiteral
+	TokenType_NumberType
+)
+
+var (
+	TokenTypeStringMap map[tokenType]string = map[tokenType]string{
+		TokenType_Undefined:     "Undefined",
+		TokenType_EOF:           "EOF",
+		TokenType_Result:        "Result",
+		TokenType_Local:         "Local",
+		TokenType_Exit:          "Exit",
+		TokenType_BlockStart:    "BlockStart",
+		TokenType_BlockLabel:    "BlockLabel",
+		TokenType_BlockEnd:      "BlockExit",
+		TokenType_RegisterLabel: "RegisterLabel",
+		TokenType_Add:           "Add",
+		TokenType_Sub:           "Sub",
+		TokenType_Mul:           "Mul",
+		TokenType_Div:           "Div",
+		TokenType_Concat:        "Concat",
+		TokenType_Copy:          "Copy",
+		TokenType_StringLiteral: "StringLiteral",
+		TokenType_StringType:    "StringType",
+		TokenType_NumberLiteral: "NumberLiteral",
+		TokenType_NumberType:    "NumberType",
+	}
+
+	TokenTypeKeywords map[string]Token = map[string]Token{
+		"result": {Type: TokenType_Result},
+		"local":  {Type: TokenType_Local},
+		"exit":   {Type: TokenType_Exit},
+		"start":  {Type: TokenType_BlockStart},
+		"end":    {Type: TokenType_BlockEnd},
+		"add":    {Type: TokenType_Add},
+		"sub":    {Type: TokenType_Sub},
+		"mul":    {Type: TokenType_Mul},
+		"div":    {Type: TokenType_Div},
+		"concat": {Type: TokenType_Concat},
+		"copy":   {Type: TokenType_Copy},
+		"str":    {Type: TokenType_StringType},
+		"num":    {Type: TokenType_NumberType},
+	}
+
+	errInvalidRune      = errors.New("invalid rune")
+	errNumberHasDecimal = errors.New("number already has a decimal")
+	errUnknownOpcode    = errors.New("unknown opcode")
+)
+
+type Token struct {
+	Type  tokenType
+	Value string
+}
+
+func (t Token) String() string {
+	return t.Type.String() + ": " + t.Value
+}
+
+func NewLexer(input string) *Lexer {
+	return &Lexer{
+		input: []rune(input),
+	}
+}
+
+type Lexer struct {
+	input []rune
+	index int
+	buf   *Token
+}
+
+func (l *Lexer) getRune() (rune, error) {
+	if l.index >= len(l.input) {
+		return 0, io.EOF
+	}
+
+	r := l.input[l.index]
+	l.index++
+	return r, nil
+}
+
+func (l *Lexer) peekRune() (rune, error) {
+	if l.index >= len(l.input) {
+		return 0, io.EOF
+	}
+
+	return l.input[l.index], nil
+}
+
+func (l *Lexer) GetToken() (Token, error) {
+	tok := Token{}
+	if l.buf != nil {
+		tok = *l.buf
+		l.buf = nil
+		return tok, nil
+	}
+
+	var r rune
+	var err error
+
+	for {
+		r, err = l.peekRune()
+		if err == io.EOF {
+			return Token{Type: TokenType_EOF}, nil
+		}
+		if err != nil {
+			return Token{}, err
+		}
+		if unicode.IsSpace(r) {
+			l.index++
+			continue
+		}
+
+		if unicode.IsNumber(r) {
+			return l.getTokenNumber()
+		}
+
+		if r == '"' {
+			l.index++
+			return l.getTokenString()
+		}
+
+		if r == '#' {
+			l.index++
+			label, err := l.getLabel()
+			if err != nil {
+				return Token{}, err
+			}
+			return Token{
+				Type:  TokenType_BlockLabel,
+				Value: label,
+			}, nil
+		}
+
+		if r == '%' {
+			l.index++
+			label, err := l.getLabel()
+			if err != nil {
+				return Token{}, err
+			}
+			return Token{
+				Type:  TokenType_RegisterLabel,
+				Value: label,
+			}, nil
+		}
+
+		if r == '#' {
+			if err = l.skipComments(); err != nil {
+				return Token{}, nil
+			}
+		}
+
+		if unicode.IsLetter(r) {
+			label, err := l.getLabel()
+			if err != nil {
+				return Token{}, err
+			}
+
+			if t, ok := TokenTypeKeywords[label]; ok {
+				return t, nil
+			}
+
+			return Token{}, fmt.Errorf("%w: %s", errUnknownOpcode, label)
+		}
+
+		return Token{}, fmt.Errorf("%w: %v", errInvalidRune, r)
+	}
+}
+
+func (l *Lexer) getTokenNumber() (Token, error) {
+	tok := Token{
+		Type: TokenType_NumberLiteral,
+	}
+
+	var r rune
+	var err error
+	hasDecimalPoint := false
+
+	for {
+		r, err = l.peekRune()
+		if err == io.EOF {
+			return tok, nil
+		}
+
+		if err != nil {
+			return Token{}, err
+		}
+
+		if unicode.IsNumber(r) {
+			l.index++
+			tok.Value += string(r)
+			continue
+		}
+
+		if r == '.' {
+			if hasDecimalPoint {
+				return Token{}, errNumberHasDecimal
+			}
+
+			l.index++
+			tok.Value += string(r)
+			hasDecimalPoint = true
+			continue
+		}
+
+		return tok, nil
+	}
+}
+
+func (l *Lexer) getTokenString() (Token, error) {
+	tok := Token{
+		Type: TokenType_StringLiteral,
+	}
+	var r rune
+	var err error
+
+	for {
+		r, err = l.getRune()
+		if err == io.EOF {
+			return Token{}, errUnexpectedEOF
+		}
+
+		if err != nil {
+			return Token{}, err
+		}
+
+		if r == '"' {
+			break
+		}
+
+		tok.Value += string(r)
+	}
+
+	return tok, nil
+}
+
+func (l *Lexer) getLabel() (string, error) {
+	var label string
+	var r rune
+	var err error
+
+	for {
+		r, err = l.peekRune()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			l.index++
+			label += string(r)
+			continue
+		}
+
+		break
+	}
+
+	return label, nil
+}
+
+func (l *Lexer) skipComments() error {
+	for {
+		r, err := l.peekRune()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+
+		if r == '\n' || r == '\r' {
+			break
+		}
+
+		l.index++
+	}
+
+	return nil
+}

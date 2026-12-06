@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_Run(t *testing.T) {
@@ -425,6 +426,116 @@ func Test_Validate_Error(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			err := tc.p.Validate()
 			assert.ErrorIs(t, err, tc.expected)
+		})
+	}
+}
+
+func Test_ir(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected any
+	}{
+		"exit_constant": {
+			input: `
+					start #0
+					  result str
+					  local "hello world"
+					  exit %0
+					end
+				`,
+			expected: "hello world",
+		},
+		"add": {
+			input: `
+					start #0
+					  result num
+					  local 1
+					  local 2
+					  local 0
+					  add %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: float64(3),
+		},
+		"sub": {
+			input: `
+					start #0
+					  result num
+					  local 5
+					  local 2
+					  local 0
+					  sub %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: float64(3),
+		},
+		"mul": {
+			input: `
+					start #0
+					  result num
+					  local 5
+					  local 2
+					  local 0
+					  mul %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: float64(10),
+		},
+		"div": {
+			input: `
+					start #0
+					  result num
+					  local 5
+					  local 2
+					  local 0
+					  div %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: float64(2.5),
+		},
+		"multiple_arithmetic": {
+			input: `
+					start #0
+					  result num
+					  local 1
+					  local 2
+					  local 3
+					  local 0
+					  add %3 %0 %1
+					  mul %3 %3 %2
+					  exit %3
+					end
+				`,
+			expected: float64(9),
+		},
+		"concat": {
+			input: `
+					start #0
+					  result str
+					  local "hello"
+					  local " "
+					  local "world"
+					  local ""
+					  concat %3 %0 %1
+					  concat %3 %3 %2
+					  exit %3
+					end
+				`,
+			expected: "hello world",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			l := NewLexer(tc.input)
+			program, err := Parse(l)
+			require.NoError(t, err)
+			actual := program.Run()
+			assert.Equal(t, tc.expected, actual)
 		})
 	}
 }

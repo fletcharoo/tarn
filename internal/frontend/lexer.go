@@ -178,7 +178,7 @@ func (l *Lexer) GetToken() (Token, error) {
 		}
 
 		if err != nil {
-			return tok, err
+			return Token{}, err
 		}
 
 		if unicode.IsSpace(r) {
@@ -262,7 +262,7 @@ func (l *Lexer) getTokenLabel() (Token, error) {
 		}
 
 		if err != nil {
-			return Token{}, errors.Join(errors.New("unexpected error"), err)
+			return Token{}, err
 		}
 
 		if isLabelRune(r) {
@@ -296,7 +296,7 @@ func (l *Lexer) getTokenString() (Token, error) {
 		}
 
 		if err != nil {
-			return Token{}, errors.Join(errors.New("unexpected error"), err)
+			return Token{}, err
 		}
 
 		if r == '"' {
