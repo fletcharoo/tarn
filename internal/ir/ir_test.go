@@ -6,65 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func makeKindString() KindInfo {
-	return KindInfo{
-		KindType: Kind_String,
-	}
-}
-
-func makeKindNumber() KindInfo {
-	return KindInfo{
-		KindType: Kind_Number,
-	}
-}
-
-func makeValueString(value string) Value {
-	return Value{
-		Kind:  makeKindString(),
-		Value: value,
-	}
-}
-
-func makeValueNumber(value float64) Value {
-	return Value{
-		Kind:  makeKindNumber(),
-		Value: value,
-	}
-}
-
-func makeInstruction(op opcode, param1, param2, param3 int) Instruction {
-	return Instruction{
-		Type:   op,
-		Param1: param1,
-		Param2: param2,
-		Param3: param3,
-	}
-}
-
-func makeInstructionExit(param1 int) Instruction {
-	return makeInstruction(Opcode_Exit, param1, 0, 0)
-}
-
-func makeInstructionAdd(param1, param2, param3 int) Instruction {
-	return makeInstruction(Opcode_Add, param1, param2, param3)
-}
-
-func makeInstructionSubtract(param1, param2, param3 int) Instruction {
-	return makeInstruction(Opcode_Subtract, param1, param2, param3)
-}
-
-func makeInstructionMultiply(param1, param2, param3 int) Instruction {
-	return makeInstruction(Opcode_Multiply, param1, param2, param3)
-}
-
-func makeInstructionDivide(param1, param2, param3 int) Instruction {
-	return makeInstruction(Opcode_Divide, param1, param2, param3)
-}
-
-func makeInstructionConcat(param1, param2, param3 int) Instruction {
-	return makeInstruction(Opcode_Concat, param1, param2, param3)
-}
-
 func Test_Run(t *testing.T) {
 	testCases := map[string]struct {
 		p        *Program
@@ -76,10 +17,10 @@ func Test_Run(t *testing.T) {
 					{
 						BlockID: 0,
 						Declarations: []Value{
-							makeValueNumber(3),
+							MakeValueNumber(3),
 						},
 						Instructions: []Instruction{
-							makeInstructionExit(0),
+							MakeInstructionExit(0),
 						},
 					},
 				},
@@ -92,13 +33,13 @@ func Test_Run(t *testing.T) {
 					{
 						BlockID: 0,
 						Declarations: []Value{
-							makeValueNumber(1),
-							makeValueNumber(2),
-							makeValueNumber(0),
+							MakeValueNumber(1),
+							MakeValueNumber(2),
+							MakeValueNumber(0),
 						},
 						Instructions: []Instruction{
-							makeInstructionAdd(2, 0, 1),
-							makeInstructionExit(2),
+							MakeInstructionAdd(2, 0, 1),
+							MakeInstructionExit(2),
 						},
 					},
 				},
@@ -111,13 +52,13 @@ func Test_Run(t *testing.T) {
 					{
 						BlockID: 0,
 						Declarations: []Value{
-							makeValueNumber(5),
-							makeValueNumber(2),
-							makeValueNumber(0),
+							MakeValueNumber(5),
+							MakeValueNumber(2),
+							MakeValueNumber(0),
 						},
 						Instructions: []Instruction{
-							makeInstructionSubtract(2, 0, 1),
-							makeInstructionExit(2),
+							MakeInstructionSubtract(2, 0, 1),
+							MakeInstructionExit(2),
 						},
 					},
 				},
@@ -130,13 +71,13 @@ func Test_Run(t *testing.T) {
 					{
 						BlockID: 0,
 						Declarations: []Value{
-							makeValueNumber(5),
-							makeValueNumber(2),
-							makeValueNumber(0),
+							MakeValueNumber(5),
+							MakeValueNumber(2),
+							MakeValueNumber(0),
 						},
 						Instructions: []Instruction{
-							makeInstructionMultiply(2, 0, 1),
-							makeInstructionExit(2),
+							MakeInstructionMultiply(2, 0, 1),
+							MakeInstructionExit(2),
 						},
 					},
 				},
@@ -149,13 +90,13 @@ func Test_Run(t *testing.T) {
 					{
 						BlockID: 0,
 						Declarations: []Value{
-							makeValueNumber(5),
-							makeValueNumber(2),
-							makeValueNumber(0),
+							MakeValueNumber(5),
+							MakeValueNumber(2),
+							MakeValueNumber(0),
 						},
 						Instructions: []Instruction{
-							makeInstructionDivide(2, 0, 1),
-							makeInstructionExit(2),
+							MakeInstructionDivide(2, 0, 1),
+							MakeInstructionExit(2),
 						},
 					},
 				},
@@ -168,15 +109,15 @@ func Test_Run(t *testing.T) {
 					{
 						BlockID: 0,
 						Declarations: []Value{
-							makeValueNumber(1),
-							makeValueNumber(2),
-							makeValueNumber(3),
-							makeValueNumber(0),
+							MakeValueNumber(1),
+							MakeValueNumber(2),
+							MakeValueNumber(3),
+							MakeValueNumber(0),
 						},
 						Instructions: []Instruction{
-							makeInstructionAdd(3, 0, 1),
-							makeInstructionMultiply(3, 3, 2),
-							makeInstructionExit(3),
+							MakeInstructionAdd(3, 0, 1),
+							MakeInstructionMultiply(3, 3, 2),
+							MakeInstructionExit(3),
 						},
 					},
 				},
@@ -189,15 +130,15 @@ func Test_Run(t *testing.T) {
 					{
 						BlockID: 0,
 						Declarations: []Value{
-							makeValueString("hello"),
-							makeValueString(" "),
-							makeValueString("world"),
-							makeValueString(""),
+							MakeValueString("hello"),
+							MakeValueString(" "),
+							MakeValueString("world"),
+							MakeValueString(""),
 						},
 						Instructions: []Instruction{
-							makeInstructionConcat(3, 0, 1),
-							makeInstructionConcat(3, 3, 2),
-							makeInstructionExit(3),
+							MakeInstructionConcat(3, 0, 1),
+							MakeInstructionConcat(3, 3, 2),
+							MakeInstructionExit(3),
 						},
 					},
 				},
@@ -220,16 +161,16 @@ func Test_Run_BlockRegistersReset(t *testing.T) {
 			{
 				BlockID: 0,
 				Declarations: []Value{
-					makeValueNumber(1),
-					makeValueNumber(2),
-					makeValueNumber(3),
-					makeValueNumber(0),
+					MakeValueNumber(1),
+					MakeValueNumber(2),
+					MakeValueNumber(3),
+					MakeValueNumber(0),
 				},
 				Instructions: []Instruction{
-					makeInstructionAdd(3, 3, 0),
-					makeInstructionAdd(3, 3, 1),
-					makeInstructionAdd(3, 3, 2),
-					makeInstructionExit(3),
+					MakeInstructionAdd(3, 3, 0),
+					MakeInstructionAdd(3, 3, 1),
+					MakeInstructionAdd(3, 3, 2),
+					MakeInstructionExit(3),
 				},
 			},
 		},
@@ -250,12 +191,12 @@ func Test_Validate(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindString(),
+						ResultKind: MakeKindString(),
 						Declarations: []Value{
-							makeValueString(""),
+							MakeValueString(""),
 						},
 						Instructions: []Instruction{
-							makeInstructionExit(0),
+							MakeInstructionExit(0),
 						},
 					},
 				},
@@ -265,12 +206,12 @@ func Test_Validate(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindNumber(),
+						ResultKind: MakeKindNumber(),
 						Declarations: []Value{
-							makeValueNumber(0),
+							MakeValueNumber(0),
 						},
 						Instructions: []Instruction{
-							makeInstructionExit(0),
+							MakeInstructionExit(0),
 						},
 					},
 				},
@@ -280,15 +221,15 @@ func Test_Validate(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindNumber(),
+						ResultKind: MakeKindNumber(),
 						Declarations: []Value{
-							makeValueNumber(0),
-							makeValueNumber(0),
-							makeValueNumber(0),
+							MakeValueNumber(0),
+							MakeValueNumber(0),
+							MakeValueNumber(0),
 						},
 						Instructions: []Instruction{
-							makeInstructionAdd(2, 0, 1),
-							makeInstructionExit(0),
+							MakeInstructionAdd(2, 0, 1),
+							MakeInstructionExit(0),
 						},
 					},
 				},
@@ -298,15 +239,15 @@ func Test_Validate(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindNumber(),
+						ResultKind: MakeKindNumber(),
 						Declarations: []Value{
-							makeValueNumber(0),
-							makeValueNumber(0),
-							makeValueNumber(0),
+							MakeValueNumber(0),
+							MakeValueNumber(0),
+							MakeValueNumber(0),
 						},
 						Instructions: []Instruction{
-							makeInstructionAdd(2, 0, 1),
-							makeInstructionExit(0),
+							MakeInstructionAdd(2, 0, 1),
+							MakeInstructionExit(0),
 						},
 					},
 				},
@@ -316,15 +257,15 @@ func Test_Validate(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindNumber(),
+						ResultKind: MakeKindNumber(),
 						Declarations: []Value{
-							makeValueNumber(0),
-							makeValueNumber(0),
-							makeValueNumber(0),
+							MakeValueNumber(0),
+							MakeValueNumber(0),
+							MakeValueNumber(0),
 						},
 						Instructions: []Instruction{
-							makeInstructionAdd(2, 0, 1),
-							makeInstructionExit(0),
+							MakeInstructionAdd(2, 0, 1),
+							MakeInstructionExit(0),
 						},
 					},
 				},
@@ -334,15 +275,15 @@ func Test_Validate(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindNumber(),
+						ResultKind: MakeKindNumber(),
 						Declarations: []Value{
-							makeValueNumber(0),
-							makeValueNumber(0),
-							makeValueNumber(0),
+							MakeValueNumber(0),
+							MakeValueNumber(0),
+							MakeValueNumber(0),
 						},
 						Instructions: []Instruction{
-							makeInstructionAdd(2, 0, 1),
-							makeInstructionExit(0),
+							MakeInstructionAdd(2, 0, 1),
+							MakeInstructionExit(0),
 						},
 					},
 				},
@@ -352,15 +293,15 @@ func Test_Validate(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindString(),
+						ResultKind: MakeKindString(),
 						Declarations: []Value{
-							makeValueString(""),
-							makeValueString(""),
-							makeValueString(""),
+							MakeValueString(""),
+							MakeValueString(""),
+							MakeValueString(""),
 						},
 						Instructions: []Instruction{
-							makeInstructionConcat(2, 0, 1),
-							makeInstructionExit(0),
+							MakeInstructionConcat(2, 0, 1),
+							MakeInstructionExit(0),
 						},
 					},
 				},
@@ -390,14 +331,14 @@ func Test_Validate_Error(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindString(),
+						ResultKind: MakeKindString(),
 						Declarations: []Value{
-							makeValueString(""),
-							makeValueString(""),
-							makeValueString(""),
+							MakeValueString(""),
+							MakeValueString(""),
+							MakeValueString(""),
 						},
 						Instructions: []Instruction{
-							makeInstructionConcat(2, 0, 1),
+							MakeInstructionConcat(2, 0, 1),
 						},
 					},
 				},
@@ -408,16 +349,16 @@ func Test_Validate_Error(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindString(),
+						ResultKind: MakeKindString(),
 						Declarations: []Value{
-							makeValueString(""),
-							makeValueString(""),
-							makeValueString(""),
+							MakeValueString(""),
+							MakeValueString(""),
+							MakeValueString(""),
 						},
 						Instructions: []Instruction{
-							makeInstructionConcat(2, 0, 1),
-							makeInstructionExit(2),
-							makeInstructionExit(2),
+							MakeInstructionConcat(2, 0, 1),
+							MakeInstructionExit(2),
+							MakeInstructionExit(2),
 						},
 					},
 				},
@@ -428,13 +369,13 @@ func Test_Validate_Error(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindString(),
+						ResultKind: MakeKindString(),
 						Declarations: []Value{
-							makeValueString(""),
+							MakeValueString(""),
 						},
 						Instructions: []Instruction{
-							makeInstructionConcat(2, 0, 1),
-							makeInstructionExit(2),
+							MakeInstructionConcat(2, 0, 1),
+							MakeInstructionExit(2),
 						},
 					},
 				},
@@ -445,15 +386,15 @@ func Test_Validate_Error(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindString(),
+						ResultKind: MakeKindString(),
 						Declarations: []Value{
-							makeValueNumber(0),
-							makeValueNumber(0),
-							makeValueNumber(0),
+							MakeValueNumber(0),
+							MakeValueNumber(0),
+							MakeValueNumber(0),
 						},
 						Instructions: []Instruction{
-							makeInstructionConcat(2, 0, 1),
-							makeInstructionExit(2),
+							MakeInstructionConcat(2, 0, 1),
+							MakeInstructionExit(2),
 						},
 					},
 				},
@@ -464,15 +405,15 @@ func Test_Validate_Error(t *testing.T) {
 			p: &Program{
 				Blocks: []BlockInfo{
 					{
-						ResultKind: makeKindNumber(),
+						ResultKind: MakeKindNumber(),
 						Declarations: []Value{
-							makeValueString(""),
-							makeValueString(""),
-							makeValueString(""),
+							MakeValueString(""),
+							MakeValueString(""),
+							MakeValueString(""),
 						},
 						Instructions: []Instruction{
-							makeInstructionAdd(2, 0, 1),
-							makeInstructionExit(2),
+							MakeInstructionAdd(2, 0, 1),
+							MakeInstructionExit(2),
 						},
 					},
 				},

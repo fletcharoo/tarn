@@ -20,6 +20,39 @@ type Instruction struct {
 	Param3 int
 }
 
+func makeInstruction(op opcode, param1, param2, param3 int) Instruction {
+	return Instruction{
+		Type:   op,
+		Param1: param1,
+		Param2: param2,
+		Param3: param3,
+	}
+}
+
+func MakeInstructionExit(param1 int) Instruction {
+	return makeInstruction(Opcode_Exit, param1, 0, 0)
+}
+
+func MakeInstructionAdd(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_Add, param1, param2, param3)
+}
+
+func MakeInstructionSubtract(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_Subtract, param1, param2, param3)
+}
+
+func MakeInstructionMultiply(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_Multiply, param1, param2, param3)
+}
+
+func MakeInstructionDivide(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_Divide, param1, param2, param3)
+}
+
+func MakeInstructionConcat(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_Concat, param1, param2, param3)
+}
+
 // Values
 type kindType int
 
@@ -62,9 +95,80 @@ func isSameKind(k1, k2 KindInfo) bool {
 	return true
 }
 
+func MakeKindString() KindInfo {
+	return KindInfo{
+		KindType: Kind_String,
+	}
+}
+
+func MakeKindNumber() KindInfo {
+	return KindInfo{
+		KindType: Kind_Number,
+	}
+}
+
 type Value struct {
 	Kind  KindInfo
 	Value any
+}
+
+func IsSameValue(v1, v2 Value) bool {
+	if !isSameKind(v1.Kind, v2.Kind) {
+		return false
+	}
+
+	switch v1.Kind.KindType {
+	case Kind_String:
+		str1, ok := v1.Value.(string)
+		if !ok {
+			return false
+		}
+
+		str2, ok := v2.Value.(string)
+		if !ok {
+			return false
+		}
+
+		return str1 == str2
+	case Kind_Number:
+		str1, ok := v1.Value.(float64)
+		if !ok {
+			return false
+		}
+
+		str2, ok := v2.Value.(float64)
+		if !ok {
+			return false
+		}
+
+		return str1 == str2
+	case Kind_Bool:
+		// TODO
+	case Kind_List:
+		// TODO
+	case Kind_Tuple:
+		// TODO
+	case Kind_Record:
+		// TODO
+	case Kind_Function:
+		// TODO
+	}
+
+	return true
+}
+
+func MakeValueString(value string) Value {
+	return Value{
+		Kind:  MakeKindString(),
+		Value: value,
+	}
+}
+
+func MakeValueNumber(value float64) Value {
+	return Value{
+		Kind:  MakeKindNumber(),
+		Value: value,
+	}
 }
 
 // Blocks
