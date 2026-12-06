@@ -70,6 +70,7 @@ type Value struct {
 // Blocks
 type BlockInfo struct {
 	BlockID      int
+	ResultKind   KindInfo
 	Instructions []Instruction
 	Registers    []Value
 	Declarations []Value
