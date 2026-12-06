@@ -527,6 +527,17 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: "hello world",
 		},
+		"copy": {
+			input: `
+					start #0
+					  local 2
+					  local 4
+					  copy %0 %1
+					  exit %0
+					end
+				`,
+			expected: float64(4),
+		},
 	}
 
 	for name, tc := range testCases {
