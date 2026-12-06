@@ -35,6 +35,7 @@ const (
 	TokenType_GreaterThanEqual
 	TokenType_LessThan
 	TokenType_LessThanEqual
+	TokenType_Concat
 )
 
 type Token struct {
@@ -104,6 +105,7 @@ var (
 		">=": {Type: TokenType_GreaterThanEqual},
 		"<":  {Type: TokenType_LessThan},
 		"<=": {Type: TokenType_LessThanEqual},
+		"..": {Type: TokenType_Concat},
 	}
 
 	errUnexpectedEOF    = errors.New("unexpected EOF")

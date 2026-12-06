@@ -114,6 +114,9 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	case TokenType_ForwardSlash:
 		param1 := b.declareRegister(ir.MakeValueNumber(0))
 		instr = ir.MakeInstructionDivide(param1, left, right)
+	case TokenType_Concat:
+		param1 := b.declareRegister(ir.MakeValueString(""))
+		instr = ir.MakeInstructionConcat(param1, left, right)
 	}
 
 	b.addInstruction(instr)

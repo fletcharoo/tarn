@@ -40,6 +40,7 @@ var validOperationSymbols map[int]struct{} = map[int]struct{}{
 	TokenType_Hyphen:       {},
 	TokenType_Asterisk:     {},
 	TokenType_ForwardSlash: {},
+	TokenType_Concat:       {},
 }
 
 type Operation struct {

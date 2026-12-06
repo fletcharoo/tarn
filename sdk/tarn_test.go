@@ -40,6 +40,10 @@ func Test_Run(t *testing.T) {
 			input:    `1 + 2 * 3 * 2 / 6`,
 			expected: float64(3),
 		},
+		"concat": {
+			input:    `"hello".." ".."world"`,
+			expected: "hello world",
+		},
 	}
 
 	for name, tc := range testCases {
