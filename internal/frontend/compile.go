@@ -14,6 +14,7 @@ var (
 	ErrVariableNotMutable = errors.New("attempting to assign an immutable variable")
 	ErrEmptyListLiteral   = errors.New("list literal is empty; lists must have at least 1 value")
 	ErrListMixedKinds     = errors.New("list has mutliple different kinds; every value in a list must be of the same kind")
+	ErrRegisterNotList    = errors.New("register is not of kind list")
 )
 
 type Compiler struct {
@@ -182,6 +183,28 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		}
 
 		return listReg, nil
+	case ListIndex:
+		var listReg int
+		switch lst := e.List.(type) {
+		case ListLiteral, VariableReturn:
+			reg, err := c.compileExpr(b, lst)
+			if err != nil {
+				return 0, err
+			}
+			listReg = reg
+		default:
+			return 0, fmt.Errorf("%w: indexing %T", ErrExprNotSupported, e.List)
+		}
+
+		indexReg, err := c.compileExpr(b, e.Index)
+		if err != nil {
+			return 0, err
+		}
+
+		listKind := b.getRegisterKind(listReg)
+		resultReg := b.declareRegister(ir.Value{Kind: listKind.Params[0]})
+		b.addInstruction(ir.MakeInstructionListGet(listReg, resultReg, indexReg))
+		return resultReg, nil
 	default:
 		return 0, fmt.Errorf("%w: %T", ErrExprNotSupported, expr)
 	}

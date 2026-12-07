@@ -156,7 +156,7 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 					b.Declarations = append(b.Declarations, MakeValueBool(false))
 				case Kind_List:
 					if len(localKind.Params) != 1 {
-						return BlockInfo{}, errListNoSubKind
+						return BlockInfo{}, ErrListNoSubKind
 					}
 					b.Declarations = append(b.Declarations, MakeValueList(localKind.Params[0], nil))
 				default:

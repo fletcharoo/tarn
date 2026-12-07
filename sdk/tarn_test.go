@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fletcharoo/tarn/internal/frontend"
+	"github.com/fletcharoo/tarn/internal/ir"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -138,6 +139,48 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: []any{[]any{"Picard", "Kirk"}, []any{"Janeway"}},
 		},
+		"list_literal_index": {
+			input: `
+				{"hello", "world", "something"}.(1)
+				`,
+			expected: "world",
+		},
+		"list_variable_index": {
+			input: `
+				l = {"hello", "world", "something"}
+				l.(1)
+				`,
+			expected: "world",
+		},
+		"list_index_with_variable": {
+			input: `
+				l = {"hello", "world", "something"}
+				i = 1
+				l.(i)
+				`,
+			expected: "world",
+		},
+		"list_index_arithmetic": {
+			input: `
+				l = {"hello", "world", "something"}
+				l.(1+1)
+				`,
+			expected: "something",
+		},
+		"list_index_leading_arithmetic": {
+			input: `
+				l = {1, 2, 3, 4, 5, 6}
+				l.(1+1)*2
+				`,
+			expected: float64(6),
+		},
+		"list_index_leading_concat": {
+			input: `
+				l = {"hello", " ", "world"}
+				l.(0)..l.(1)..l.(2)
+				`,
+			expected: "hello world",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -215,6 +258,12 @@ func Test_Run_Error(t *testing.T) {
 					l = {{1, 2, 3}, {"hello world"}}
 				`,
 			expected: frontend.ErrListMixedKinds,
+		},
+		"list_index_not_number": {
+			input: `
+				{1, 2, 3}.("hello world")
+				`,
+			expected: ir.ErrRegisterNotNumber,
 		},
 	}
 

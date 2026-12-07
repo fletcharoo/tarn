@@ -11,6 +11,7 @@ var (
 	ErrFailedPeekToken         = errors.New("failed to peek the next token")
 	ErrMissingBlockCloserToken = errors.New("missing block closer token")
 	ErrFailedParseNumber       = errors.New("failed to parse nuber")
+	ErrListIndexNotClosed      = errors.New("list index not closed")
 )
 
 func Parse(l *Lexer) (BlockEval, error) {
@@ -113,29 +114,67 @@ func (p *Parser) parseExpr() (Expr, error) {
 			return nil, errors.Join(ErrFailedPeekToken, err)
 		}
 
-		if _, ok := validOperationSymbols[tok.Type]; !ok {
+		if _, ok := validOperationSymbols[tok.Type]; ok {
+			operator, err := p.next()
+			if err != nil {
+				return nil, err
+			}
+
+			right, err := p.parseBase()
+			if err != nil {
+				return nil, err
+			}
+
+			left = Operation{
+				OperatorType: operator.Type,
+				Left:         left,
+				Right:        right,
+			}
+		} else {
 			return left, nil
-		}
 
-		operator, err := p.next()
-		if err != nil {
-			return nil, err
-		}
-
-		right, err := p.parseBase()
-		if err != nil {
-			return nil, err
-		}
-
-		left = Operation{
-			OperatorType: operator.Type,
-			Left:         left,
-			Right:        right,
 		}
 	}
 }
 
 func (p *Parser) parseBase() (Expr, error) {
+	expr, err := p.parsePrimary()
+	if err != nil {
+		return nil, err
+	}
+
+	for {
+		tok, err := p.peek()
+		if err != nil {
+			return nil, err
+		}
+
+		if tok.Type != TokenType_OpenListIndex {
+			return expr, nil
+		}
+
+		p.next()
+
+		index, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		indexClose, err := p.next()
+		if err != nil {
+			return nil, err
+		}
+		if indexClose.Type != TokenType_CloseParan {
+			return nil, ErrListIndexNotClosed
+		}
+
+		expr = ListIndex{
+			List:  expr,
+			Index: index,
+		}
+	}
+}
+
+func (p *Parser) parsePrimary() (Expr, error) {
 	tok, err := p.next()
 	if err != nil {
 		return nil, err

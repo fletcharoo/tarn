@@ -37,6 +37,7 @@ const (
 	TokenType_LessThanEqual
 	TokenType_Concat
 	TokenType_Mutable
+	TokenType_OpenListIndex
 )
 
 type Token struct {
@@ -84,6 +85,7 @@ var (
 		TokenType_LessThan:         "LessThan",
 		TokenType_LessThanEqual:    "LessThanEqual",
 		TokenType_Mutable:          "Mutable",
+		TokenType_OpenListIndex:    "OpenListIndex",
 	}
 
 	TokenTypeSymbolMap map[string]Token = map[string]Token{
@@ -108,6 +110,7 @@ var (
 		"<":  {Type: TokenType_LessThan},
 		"<=": {Type: TokenType_LessThanEqual},
 		"..": {Type: TokenType_Concat},
+		".(": {Type: TokenType_OpenListIndex},
 	}
 
 	TokenTypeKeywords map[string]Token = map[string]Token{
