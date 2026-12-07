@@ -211,6 +211,30 @@ func (p *Parser) parseBase() (Expr, error) {
 				Label: tok.Value,
 			}, nil
 		}
+	case TokenType_OpenBrace:
+		exprs := make([]Expr, 0)
+		for {
+			expr, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			exprs = append(exprs, expr)
+
+			peekToken, err := p.next()
+			if err != nil {
+				return nil, err
+			}
+			if peekToken.Type == TokenType_Comma {
+				continue
+			}
+			if peekToken.Type == TokenType_CloseBrace {
+				break
+			}
+			return nil, fmt.Errorf("%w: %q", ErrUnexpectedToken, err)
+		}
+		return ListLiteral{
+			Values: exprs,
+		}, nil
 	}
-	return nil, fmt.Errorf("%w %q", ErrUnexpectedToken, tok)
+	return nil, fmt.Errorf("%w: %q", ErrUnexpectedToken, tok)
 }

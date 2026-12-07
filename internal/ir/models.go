@@ -108,7 +108,7 @@ type KindInfo struct {
 	Params   []KindInfo
 }
 
-func isSameKind(k1, k2 KindInfo) bool {
+func IsSameKind(k1, k2 KindInfo) bool {
 	if k1.KindType != k2.KindType {
 		return false
 	}
@@ -122,7 +122,7 @@ func isSameKind(k1, k2 KindInfo) bool {
 	}
 
 	for i := range len(k1.Params) {
-		if !isSameKind(k1.Params[i], k2.Params[i]) {
+		if !IsSameKind(k1.Params[i], k2.Params[i]) {
 			return false
 		}
 	}
@@ -161,7 +161,7 @@ type Value struct {
 }
 
 func IsSameValue(v1, v2 Value) bool {
-	if !isSameKind(v1.Kind, v2.Kind) {
+	if !IsSameKind(v1.Kind, v2.Kind) {
 		return false
 	}
 

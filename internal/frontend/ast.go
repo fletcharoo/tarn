@@ -11,6 +11,7 @@ const (
 	ExprType_Operation
 	ExprType_VariableReturn
 	ExprType_VariableAssign
+	ExprType_ListLiteral
 )
 
 type Expr interface {
@@ -26,6 +27,7 @@ func (StringLiteral) Type() int    { return ExprType_StringLiteral }
 func (Operation) Type() int        { return ExprType_Operation }
 func (VariableReturn) Type() int   { return ExprType_VariableReturn }
 func (VariableAssign) Type() int   { return ExprType_VariableAssign }
+func (ListLiteral) Type() int      { return ExprType_ListLiteral }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -55,6 +57,10 @@ type VariableAssign struct {
 	Label   string
 	Value   Expr
 	Mutable bool
+}
+
+type ListLiteral struct {
+	Values []Expr
 }
 
 var validOperationSymbols map[int]struct{} = map[int]struct{}{

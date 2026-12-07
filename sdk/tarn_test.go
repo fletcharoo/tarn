@@ -104,6 +104,40 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: false,
 		},
+		"list_number": {
+			input: `
+				nums = {2, 4, 6}
+				nums
+				`,
+			expected: []any{float64(2), float64(4), float64(6)},
+		},
+		"list_number_maths": {
+			input: `
+				nums = {2, 4, 6*2}
+				nums
+				`,
+			expected: []any{float64(2), float64(4), float64(12)},
+		},
+		"list_string": {
+			input: `
+				nums = {"hello", "world"}
+				nums
+				`,
+			expected: []any{"hello", "world"},
+		},
+		"list_string_concat": {
+			input: `
+				nums = {"hello", "world", "this".." ".."is".." ".."a".." ".."list"}
+				nums
+				`,
+			expected: []any{"hello", "world", "this is a list"},
+		},
+		"list_of_lists": {
+			input: `
+				nameLists = {{"Picard", "Kirk"}, {"Janeway"}}
+				`,
+			expected: []any{[]any{"Picard", "Kirk"}, []any{"Janeway"}},
+		},
 	}
 
 	for name, tc := range testCases {
@@ -157,6 +191,30 @@ func Test_Run_Error(t *testing.T) {
 					x = 20
 				`,
 			expected: frontend.ErrVariableNotMutable,
+		},
+		"list_empty": {
+			input: `
+					l = {}
+				`,
+			expected: frontend.ErrUnexpectedToken,
+		},
+		"list_mixed_kinds": {
+			input: `
+					l = {1, 2, "hello world"}
+				`,
+			expected: frontend.ErrListMixedKinds,
+		},
+		"list_missing_expr": {
+			input: `
+					l = {1, 2,}
+				`,
+			expected: frontend.ErrUnexpectedToken,
+		},
+		"list_of_mixed_list": {
+			input: `
+					l = {{1, 2, 3}, {"hello world"}}
+				`,
+			expected: frontend.ErrListMixedKinds,
 		},
 	}
 

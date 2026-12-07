@@ -12,6 +12,8 @@ var (
 	ErrExprNotSupported   = errors.New("expression type is not yet supported")
 	ErrVariableNotDefined = errors.New("variable is not defined")
 	ErrVariableNotMutable = errors.New("attempting to assign an immutable variable")
+	ErrEmptyListLiteral   = errors.New("list literal is empty; lists must have at least 1 value")
+	ErrListMixedKinds     = errors.New("list has mutliple different kinds; every value in a list must be of the same kind")
 )
 
 type Compiler struct {
@@ -152,6 +154,34 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		}
 		b.addInstruction(ir.MakeInstructionCopy(varInfo.register, value))
 		return varInfo.register, nil
+	case ListLiteral:
+		if len(e.Values) == 0 {
+			return 0, ErrEmptyListLiteral
+		}
+
+		regNums := make([]int, len(e.Values))
+		for i, value := range e.Values {
+			reg, err := c.compileExpr(b, value)
+			if err != nil {
+				return 0, err
+			}
+			regNums[i] = reg
+		}
+
+		subKind := b.getRegisterKind(regNums[0])
+		for _, reg := range regNums {
+			if !ir.IsSameKind(subKind, b.getRegisterKind(reg)) {
+				return 0, ErrListMixedKinds
+			}
+		}
+
+		listReg := b.declareRegister(ir.MakeValueList(subKind, nil))
+		b.addInstruction(ir.MakeInstructionListNew(listReg))
+		for _, reg := range regNums {
+			b.addInstruction(ir.MakeInstructionListAdd(listReg, reg))
+		}
+
+		return listReg, nil
 	default:
 		return 0, fmt.Errorf("%w: %T", ErrExprNotSupported, expr)
 	}

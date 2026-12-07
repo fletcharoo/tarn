@@ -48,7 +48,7 @@ func (b BlockInfo) validateBlock() error {
 				return err
 			}
 
-			if !isSameKind(b.ResultKind, value.Kind) {
+			if !IsSameKind(b.ResultKind, value.Kind) {
 				return errExitKindNotResultKind
 			}
 
@@ -114,7 +114,7 @@ func (b BlockInfo) validateBlock() error {
 				return err
 			}
 
-			if !isSameKind(to.Kind, from.Kind) {
+			if !IsSameKind(to.Kind, from.Kind) {
 				return fmt.Errorf("%w: %d %d", errRegistersNotSameKind, instr.Param1, instr.Param2)
 			}
 		case Opcode_ListNew:
