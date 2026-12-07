@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"unicode"
+
+	"github.com/fletcharoo/tarn/internal/shared"
 )
 
 const (
@@ -119,7 +121,6 @@ var (
 		"mutable": {Type: TokenType_Mutable},
 	}
 
-	ErrUnexpectedEOF    = errors.New("unexpected EOF")
 	ErrInvalidRune      = errors.New("invalid rune")
 	ErrNumberHasDecimal = errors.New("number already has a decimal")
 )
@@ -295,7 +296,7 @@ func (l *Lexer) getTokenString() (Token, error) {
 		r, err = l.getRune()
 
 		if err == io.EOF {
-			return Token{}, ErrUnexpectedEOF
+			return Token{}, shared.ErrUnexpectedEOF
 		}
 
 		if err != nil {

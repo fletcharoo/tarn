@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/fletcharoo/tarn/internal/frontend"
-	"github.com/fletcharoo/tarn/internal/ir"
+	"github.com/fletcharoo/tarn/internal/shared"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -215,7 +215,7 @@ func Test_Run_Error(t *testing.T) {
 	}{
 		"empty": {
 			input:    ``,
-			expected: frontend.ErrEmptyBlock,
+			expected: shared.ErrEmptyBlock,
 		},
 		"unexpected_token": {
 			input:    `~`,
@@ -223,7 +223,7 @@ func Test_Run_Error(t *testing.T) {
 		},
 		"unexpected_eof": {
 			input:    `"hello`,
-			expected: frontend.ErrUnexpectedEOF,
+			expected: shared.ErrUnexpectedEOF,
 		},
 		"number_has_decimal": {
 			input:    `123.456.789`,
@@ -234,51 +234,51 @@ func Test_Run_Error(t *testing.T) {
 					x = 10
 					y
 				`,
-			expected: frontend.ErrVariableNotDefined,
+			expected: shared.ErrVariableNotDefined,
 		},
 		"variable_destroyed": {
 			input: `
 					( width = 10 )
 					width
 				`,
-			expected: frontend.ErrVariableNotDefined,
+			expected: shared.ErrVariableNotDefined,
 		},
 		"variable_not_mutable": {
 			input: `
 					x = 10
 					x = 20
 				`,
-			expected: frontend.ErrVariableNotMutable,
+			expected: shared.ErrVariableNotMutable,
 		},
 		"list_empty": {
 			input: `
 					l = {}
 				`,
-			expected: frontend.ErrUnexpectedToken,
+			expected: shared.ErrUnexpectedToken,
 		},
 		"list_mixed_kinds": {
 			input: `
 					l = {1, 2, "hello world"}
 				`,
-			expected: frontend.ErrListMixedKinds,
+			expected: shared.ErrListMixedKinds,
 		},
 		"list_missing_expr": {
 			input: `
 					l = {1, 2,}
 				`,
-			expected: frontend.ErrUnexpectedToken,
+			expected: shared.ErrUnexpectedToken,
 		},
 		"list_of_mixed_list": {
 			input: `
 					l = {{1, 2, 3}, {"hello world"}}
 				`,
-			expected: frontend.ErrListMixedKinds,
+			expected: shared.ErrListMixedKinds,
 		},
 		"list_index_not_number": {
 			input: `
 				{1, 2, 3}.("hello world")
 				`,
-			expected: ir.ErrRegisterNotNumber,
+			expected: shared.ErrRegisterNotNumber,
 		},
 	}
 

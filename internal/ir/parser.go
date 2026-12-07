@@ -4,17 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+
+	"github.com/fletcharoo/tarn/internal/shared"
 )
 
-var (
-	errFailPeekToken    = errors.New("failed to peek the next token")
-	errUnexpectedToken  = errors.New("unexpected token")
-	errUnexpectedEOF    = errors.New("unexpected EOF")
-	errFailConvertID    = errors.New("failed to convert block ID to int")
-	errBlockHasResult   = errors.New("block already has a result instruction; blocks must have exactly 1 result instruction")
-	errFailParseFloat64 = errors.New("failed to parse string as float64")
-	errUnsupportedKind  = errors.New("unsupported kind")
-)
+var ()
 
 type Parser struct {
 	lexer  *Lexer
@@ -25,7 +19,7 @@ func (p *Parser) peek() (Token, error) {
 	if p.buffer == nil {
 		tok, err := p.lexer.GetToken()
 		if err != nil {
-			return Token{}, errors.Join(errFailPeekToken, err)
+			return Token{}, errors.Join(shared.ErrFailPeekToken, err)
 		}
 
 		p.buffer = &tok
@@ -37,7 +31,7 @@ func (p *Parser) peek() (Token, error) {
 func (p *Parser) next() (Token, error) {
 	tok, err := p.peek()
 	if err != nil {
-		return Token{}, errors.Join(errFailPeekToken, err)
+		return Token{}, errors.Join(shared.ErrFailPeekToken, err)
 	}
 
 	p.buffer = nil
@@ -77,7 +71,7 @@ func (p *Parser) parse() (Program, error) {
 			}
 			program.Blocks[b.BlockID] = b
 		default:
-			return Program{}, fmt.Errorf("%w: %d", errUnexpectedToken, tok.Type)
+			return Program{}, fmt.Errorf("%w: %d", shared.ErrUnexpectedToken, tok.Type)
 		}
 	}
 }
@@ -104,12 +98,12 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 
 		switch tok.Type {
 		case TokenType_EOF:
-			return BlockInfo{}, errUnexpectedEOF
+			return BlockInfo{}, shared.ErrUnexpectedEOF
 		case TokenType_BlockEnd:
 			return b, nil
 		case TokenType_Result:
 			if hasResult {
-				return BlockInfo{}, errBlockHasResult
+				return BlockInfo{}, shared.ErrBlockHasResult
 			}
 
 			hasResult = true
@@ -134,7 +128,7 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 			case TokenType_NumberLiteral:
 				num, err := strconv.ParseFloat(localType.Value, 64)
 				if err != nil {
-					return BlockInfo{}, fmt.Errorf("%w: %s", errFailParseFloat64, localType.Value)
+					return BlockInfo{}, fmt.Errorf("%w: %s", shared.ErrFailParseNumber, localType.Value)
 				}
 				b.Declarations = append(b.Declarations, MakeValueNumber(num))
 			case TokenType_BoolTrue:
@@ -156,11 +150,11 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 					b.Declarations = append(b.Declarations, MakeValueBool(false))
 				case Kind_List:
 					if len(localKind.Params) != 1 {
-						return BlockInfo{}, ErrListNoSubKind
+						return BlockInfo{}, shared.ErrListNoSubKind
 					}
 					b.Declarations = append(b.Declarations, MakeValueList(localKind.Params[0], nil))
 				default:
-					return BlockInfo{}, fmt.Errorf("%w: %d", errUnsupportedKind, localKind.KindType)
+					return BlockInfo{}, fmt.Errorf("%w: %d", shared.ErrUnsupportedKind, localKind.KindType)
 				}
 			}
 
@@ -315,7 +309,7 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 			}
 			b.Instructions = append(b.Instructions, MakeInstructionListLen(p1, p2))
 		default:
-			return BlockInfo{}, fmt.Errorf("%w: %s", errUnexpectedToken, tok.Type.String())
+			return BlockInfo{}, fmt.Errorf("%w: %s", shared.ErrUnexpectedToken, tok.Type.String())
 		}
 	}
 }
@@ -326,12 +320,12 @@ func (p *Parser) parseLabel(typ tokenType) (int, error) {
 		return 0, err
 	}
 	if tok.Type != typ {
-		return 0, fmt.Errorf("%w: %s", errUnexpectedToken, tok.Type.String())
+		return 0, fmt.Errorf("%w: %s", shared.ErrUnexpectedToken, tok.Type.String())
 	}
 
 	regNum, err := strconv.Atoi(tok.Value)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %q", errFailConvertID, tok.Value)
+		return 0, fmt.Errorf("%w: %q", shared.ErrFailConvertID, tok.Value)
 	}
 	return regNum, nil
 }
@@ -358,7 +352,7 @@ func (p *Parser) parseKind(typ tokenType) (KindInfo, error) {
 			return KindInfo{}, err
 		}
 		if openPointy.Type != TokenType_LessThan {
-			return KindInfo{}, fmt.Errorf("%w: %s", errUnexpectedToken, openPointy.Type.String())
+			return KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnexpectedToken, openPointy.Type.String())
 		}
 
 		subType, err := p.next()
@@ -375,11 +369,11 @@ func (p *Parser) parseKind(typ tokenType) (KindInfo, error) {
 			return KindInfo{}, err
 		}
 		if closePointy.Type != TokenType_GreaterThan {
-			return KindInfo{}, fmt.Errorf("%w: %s", errUnexpectedToken, closePointy.Type.String())
+			return KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnexpectedToken, closePointy.Type.String())
 		}
 
 		return MakeKindList(subKind), nil
 	default:
-		return KindInfo{}, fmt.Errorf("%w: %s", errUnexpectedToken, typ.String())
+		return KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnexpectedToken, typ.String())
 	}
 }

@@ -1,10 +1,11 @@
 package ir
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"unicode"
+
+	"github.com/fletcharoo/tarn/internal/shared"
 )
 
 type tokenType int
@@ -109,10 +110,6 @@ var (
 		"list_del": {Type: TokenType_ListDel},
 		"list_len": {Type: TokenType_ListLen},
 	}
-
-	errInvalidRune      = errors.New("invalid rune")
-	errNumberHasDecimal = errors.New("number already has a decimal")
-	errUnknownOpcode    = errors.New("unknown opcode")
 )
 
 type Token struct {
@@ -192,7 +189,7 @@ func (l *Lexer) GetToken() (Token, error) {
 				return t, nil
 			}
 
-			return Token{}, fmt.Errorf("%w: %s", errUnknownOpcode, label)
+			return Token{}, fmt.Errorf("%w: %s", shared.ErrUnknownOpcode, label)
 		}
 
 		switch r {
@@ -235,7 +232,7 @@ func (l *Lexer) GetToken() (Token, error) {
 			}, nil
 		}
 
-		return Token{}, fmt.Errorf("%w: %v", errInvalidRune, r)
+		return Token{}, fmt.Errorf("%w: %v", shared.ErrInvalidRune, r)
 	}
 }
 
@@ -266,7 +263,7 @@ func (l *Lexer) getTokenNumber() (Token, error) {
 
 		if r == '.' {
 			if hasDecimalPoint {
-				return Token{}, errNumberHasDecimal
+				return Token{}, shared.ErrNumberHasDecimal
 			}
 
 			l.index++
@@ -289,7 +286,7 @@ func (l *Lexer) getTokenString() (Token, error) {
 	for {
 		r, err = l.getRune()
 		if err == io.EOF {
-			return Token{}, errUnexpectedEOF
+			return Token{}, shared.ErrUnexpectedEOF
 		}
 
 		if err != nil {

@@ -1,20 +1,10 @@
 package frontend
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/fletcharoo/tarn/internal/ir"
-)
-
-var (
-	ErrEmptyBlock         = errors.New("block is empty; block must have at least 1 instruction")
-	ErrExprNotSupported   = errors.New("expression type is not yet supported")
-	ErrVariableNotDefined = errors.New("variable is not defined")
-	ErrVariableNotMutable = errors.New("attempting to assign an immutable variable")
-	ErrEmptyListLiteral   = errors.New("list literal is empty; lists must have at least 1 value")
-	ErrListMixedKinds     = errors.New("list has mutliple different kinds; every value in a list must be of the same kind")
-	ErrRegisterNotList    = errors.New("register is not of kind list")
+	"github.com/fletcharoo/tarn/internal/shared"
 )
 
 type Compiler struct {
@@ -74,7 +64,7 @@ func (c *Compiler) compileBlock(exprs []Expr) (int, error) {
 
 func (c *Compiler) compileExprs(b *blockBuilder, exprs []Expr) (int, error) {
 	if len(exprs) == 0 {
-		return 0, ErrEmptyBlock
+		return 0, shared.ErrEmptyBlock
 	}
 
 	result := 0
@@ -124,7 +114,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	case VariableReturn:
 		varInfo, ok := b.variables[e.Label]
 		if !ok {
-			return 0, fmt.Errorf("%w: %s", ErrVariableNotDefined, e.Label)
+			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotDefined, e.Label)
 		}
 		return varInfo.register, nil
 	case VariableAssign:
@@ -146,7 +136,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		}
 
 		if !varInfo.mutable {
-			return 0, fmt.Errorf("%w: %s", ErrVariableNotMutable, e.Label)
+			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotMutable, e.Label)
 		}
 
 		value, err := c.compileExpr(b, e.Value)
@@ -157,7 +147,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return varInfo.register, nil
 	case ListLiteral:
 		if len(e.Values) == 0 {
-			return 0, ErrEmptyListLiteral
+			return 0, shared.ErrEmptyListLiteral
 		}
 
 		regNums := make([]int, len(e.Values))
@@ -172,7 +162,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		subKind := b.getRegisterKind(regNums[0])
 		for _, reg := range regNums {
 			if !ir.IsSameKind(subKind, b.getRegisterKind(reg)) {
-				return 0, ErrListMixedKinds
+				return 0, shared.ErrListMixedKinds
 			}
 		}
 
@@ -193,7 +183,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 			}
 			listReg = reg
 		default:
-			return 0, fmt.Errorf("%w: indexing %T", ErrExprNotSupported, e.List)
+			return 0, fmt.Errorf("%w: indexing %T", shared.ErrExprNotSupported, e.List)
 		}
 
 		indexReg, err := c.compileExpr(b, e.Index)
@@ -208,15 +198,15 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	case ListSet:
 		target, ok := e.List.(VariableReturn)
 		if !ok {
-			return 0, fmt.Errorf("%w: %T", ErrExprNotSupported, e.List)
+			return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, e.List)
 		}
 
 		varInfo, ok := b.variables[target.Label]
 		if !ok {
-			return 0, fmt.Errorf("%w: %s", ErrVariableNotDefined, target.Label)
+			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotDefined, target.Label)
 		}
 		if !varInfo.mutable {
-			return 0, fmt.Errorf("%w: %s", ErrVariableNotMutable, target.Label)
+			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotMutable, target.Label)
 		}
 
 		indexReg, err := c.compileExpr(b, e.Index)
@@ -232,7 +222,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		b.addInstruction(ir.MakeInstructionListSet(varInfo.register, indexReg, valueReg))
 		return varInfo.register, nil
 	default:
-		return 0, fmt.Errorf("%w: %T", ErrExprNotSupported, expr)
+		return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, expr)
 	}
 }
 

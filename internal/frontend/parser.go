@@ -1,24 +1,41 @@
 package frontend
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
+
+	"github.com/fletcharoo/tarn/internal/shared"
 )
 
-var (
-	ErrUnexpectedToken         = errors.New("unexpected token")
-	ErrFailedPeekToken         = errors.New("failed to peek the next token")
-	ErrMissingBlockCloserToken = errors.New("missing block closer token")
-	ErrFailedParseNumber       = errors.New("failed to parse nuber")
-	ErrListIndexNotClosed      = errors.New("list index not closed")
-)
+// Tarn Grammar
+//
+// program    = statement* EOF
+// statement  = expression ( "mutable"? "=" expression )?
+// expression = postfix ( operator postfix )*
+// postfix    = base ( ".(" expression ")" )*
+// base       = NUMBER | STRING | "true" | "false" | LABEL
+//            | "(" statement* ")"
+//            | "[" statement* "]"
+//            | "{" expression ( "," expression )* "}"
+// operator   = "+" | "-" | "*" | "/" | ".."
 
-func Parse(l *Lexer) (BlockEval, error) {
+func Parse(l *Lexer) (program BlockEval, err error) {
 	p := &Parser{
 		lexer: l,
 	}
-	return p.parse()
+
+	defer func() {
+		if r := recover(); r != nil {
+			pe, ok := r.(ParseError)
+			if !ok {
+				panic(r)
+			}
+
+			err = pe.err
+		}
+	}()
+
+	return p.parseProgram(), nil
 }
 
 type Parser struct {
@@ -26,273 +43,205 @@ type Parser struct {
 	buffer *Token
 }
 
-func (p *Parser) peek() (Token, error) {
-	if p.buffer == nil {
-		tok, err := p.lexer.GetToken()
-		if err != nil {
-			return Token{}, errors.Join(ErrFailedPeekToken, err)
+type ParseError struct {
+	err error
+}
+
+func (p *Parser) parseProgram() BlockEval {
+	return BlockEval{
+		Expressions: p.parseStatements(TokenType_EOF),
+	}
+}
+
+func (p *Parser) parseStatements(closer int) []Expr {
+	var statements []Expr
+	for !p.match(closer) {
+		if p.check(TokenType_EOF) || p.check(TokenType_CloseParan) || p.check(TokenType_CloseBracket) {
+			p.fail(shared.ErrMissingBlockCloseToken, TokenTypeStringMap[closer])
 		}
-
-		p.buffer = &tok
+		statements = append(statements, p.parseStatement())
 	}
 
-	return *p.buffer, nil
+	return statements
 }
 
-func (p *Parser) next() (Token, error) {
-	tok, err := p.peek()
-	if err != nil {
-		return Token{}, errors.Join(ErrFailedPeekToken, err)
+func (p *Parser) parseStatement() Expr {
+	target := p.parseExpression()
+	switch {
+	case p.match(TokenType_Mutable):
+		p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
+		return p.parseAssignment(target, true)
+	case p.match(TokenType_Equal):
+		return p.parseAssignment(target, false)
 	}
 
-	p.buffer = nil
-	return tok, nil
+	return target
 }
 
-func (p *Parser) expect(tokType int) error {
-	tok, err := p.next()
-	if err != nil {
-		return err
+func (p *Parser) parseAssignment(target Expr, mutable bool) Expr {
+	value := p.parseExpression()
+	switch t := target.(type) {
+	case VariableReturn:
+		return VariableAssign{
+			Label:   t.Label,
+			Value:   value,
+			Mutable: mutable,
+		}
+	case ListIndex:
+		if mutable {
+			p.fail(shared.ErrInvalidAssignment, target, t)
+		}
+		return ListSet{
+			List:  t.List,
+			Index: t.Index,
+			Value: value,
+		}
 	}
-	if tok.Type != tokType {
-		return fmt.Errorf("%w: expected %q", ErrUnexpectedToken, TokenTypeStringMap[tokType])
-	}
+
+	p.fail(shared.ErrInvalidAssignment, target)
 	return nil
 }
 
-func (p *Parser) parse() (BlockEval, error) {
-	expressions, err := p.parseBlock(TokenType_EOF)
-	if err != nil {
-		return BlockEval{}, err
+func (p *Parser) parseExpression() Expr {
+	left := p.parsePostfix()
+	for p.isOperator() {
+		operator := p.next()
+		right := p.parsePostfix()
+		left = Operation{
+			OperatorType: operator.Type,
+			Left:         left,
+			Right:        right,
+		}
 	}
 
-	return BlockEval{
-		Expressions: expressions,
-	}, nil
+	return left
 }
 
-func (p *Parser) parseBlock(closer int) ([]Expr, error) {
-	var expressions []Expr
-
-	for {
-		tok, err := p.peek()
-		if err != nil {
-			return nil, err
-		}
-
-		switch tok.Type {
-		case closer:
-			// we want to consume the closing block token but not if it's an EOF
-			if closer != TokenType_EOF {
-				if _, err := p.next(); err != nil {
-					return nil, err
-				}
-			}
-			return expressions, nil
-		case TokenType_EOF, TokenType_CloseParan, TokenType_CloseBracket:
-			return nil, fmt.Errorf("%w: %s", ErrMissingBlockCloserToken, TokenTypeStringMap[closer])
-		}
-
-		expr, err := p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-
-		expressions = append(expressions, expr)
-	}
-}
-
-func (p *Parser) parseExpr() (Expr, error) {
-	left, err := p.parseBase()
-	if err != nil {
-		return nil, err
-	}
-
-	for {
-		tok, err := p.peek()
-		if err != nil {
-			return nil, errors.Join(ErrFailedPeekToken, err)
-		}
-
-		if _, ok := validOperationSymbols[tok.Type]; ok {
-			operator, err := p.next()
-			if err != nil {
-				return nil, err
-			}
-
-			right, err := p.parseBase()
-			if err != nil {
-				return nil, err
-			}
-
-			left = Operation{
-				OperatorType: operator.Type,
-				Left:         left,
-				Right:        right,
-			}
-		} else {
-			return left, nil
-
-		}
-	}
-}
-
-func (p *Parser) parseBase() (Expr, error) {
-	expr, err := p.parsePrimary()
-	if err != nil {
-		return nil, err
-	}
-
-	for {
-		tok, err := p.peek()
-		if err != nil {
-			return nil, err
-		}
-
-		if tok.Type == TokenType_Equal {
-			target, ok := expr.(ListIndex)
-			if !ok {
-				return expr, nil
-			}
-
-			p.next()
-			value, err := p.parseExpr()
-			if err != nil {
-				return nil, err
-			}
-
-			return ListSet{
-				List:  target.List,
-				Index: target.Index,
-				Value: value,
-			}, nil
-		}
-
-		if tok.Type != TokenType_OpenListIndex {
-			return expr, nil
-		}
-
-		p.next()
-
-		index, err := p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-		indexClose, err := p.next()
-		if err != nil {
-			return nil, err
-		}
-		if indexClose.Type != TokenType_CloseParan {
-			return nil, ErrListIndexNotClosed
-		}
-
+func (p *Parser) parsePostfix() Expr {
+	expr := p.parseBase()
+	for p.match(TokenType_OpenListIndex) {
+		index := p.parseExpression()
+		p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
 		expr = ListIndex{
 			List:  expr,
 			Index: index,
 		}
 	}
+
+	return expr
 }
 
-func (p *Parser) parsePrimary() (Expr, error) {
-	tok, err := p.next()
-	if err != nil {
-		return nil, err
-	}
+func (p *Parser) parseBase() Expr {
+	tok := p.next()
 
 	switch tok.Type {
 	case TokenType_NumberLiteral:
-		value, err := strconv.ParseFloat(tok.Value, 64)
-		if err != nil {
-			return nil, fmt.Errorf("%w %q: %w", ErrFailedParseNumber, tok.Value, err)
-		}
-		return NumberLiteral{
-			Value: value,
-		}, nil
+		return p.parseNumber(tok)
 	case TokenType_StringLiteral:
 		return StringLiteral{
 			Value: tok.Value,
-		}, nil
-	case TokenType_BoolTrue:
-		return BoolLiteralTrue{}, nil
-	case TokenType_BoolFalse:
-		return BoolLiteralFalse{}, nil
-	case TokenType_OpenParan:
-		expressions, err := p.parseBlock(TokenType_CloseParan)
-		if err != nil {
-			return nil, err
-		}
-		return BlockEval{
-			Expressions: expressions,
-		}, nil
-	case TokenType_OpenBracket:
-		expressions, err := p.parseBlock(TokenType_CloseBracket)
-		if err != nil {
-			return nil, err
-		}
-		return BlockDefer{
-			Expressions: expressions,
-		}, nil
-	case TokenType_Label:
-		tokPeek, err := p.peek()
-		if err != nil {
-			return nil, err
 		}
 
-		switch tokPeek.Type {
-		case TokenType_Mutable:
-			p.next()
-			if err := p.expect(TokenType_Equal); err != nil {
-				return nil, err
-			}
-			value, err := p.parseExpr()
-			if err != nil {
-				return nil, err
-			}
-			return VariableAssign{
-				Label:   tok.Value,
-				Value:   value,
-				Mutable: true,
-			}, nil
-		case TokenType_Equal:
-			p.next()
-			value, err := p.parseExpr()
-			if err != nil {
-				return nil, err
-			}
-			return VariableAssign{
-				Label:   tok.Value,
-				Value:   value,
-				Mutable: false,
-			}, nil
-		default:
-			return VariableReturn{
-				Label: tok.Value,
-			}, nil
+	case TokenType_BoolTrue:
+		return BoolLiteralTrue{}
+	case TokenType_BoolFalse:
+		return BoolLiteralFalse{}
+	case TokenType_Label:
+		return VariableReturn{
+			Label: tok.Value,
+		}
+	case TokenType_OpenParan:
+		return BlockEval{
+			Expressions: p.parseStatements(TokenType_CloseParan),
+		}
+	case TokenType_OpenBracket:
+		return BlockDefer{
+			Expressions: p.parseStatements(TokenType_CloseBracket),
 		}
 	case TokenType_OpenBrace:
-		exprs := make([]Expr, 0)
-		for {
-			expr, err := p.parseExpr()
-			if err != nil {
-				return nil, err
-			}
-			exprs = append(exprs, expr)
-
-			peekToken, err := p.next()
-			if err != nil {
-				return nil, err
-			}
-			if peekToken.Type == TokenType_Comma {
-				continue
-			}
-			if peekToken.Type == TokenType_CloseBrace {
-				break
-			}
-			return nil, fmt.Errorf("%w: %q", ErrUnexpectedToken, err)
-		}
-		return ListLiteral{
-			Values: exprs,
-		}, nil
+		return p.parseList()
+	default:
+		p.fail(shared.ErrUnexpectedToken, tok.Type)
 	}
-	return nil, fmt.Errorf("%w: %q", ErrUnexpectedToken, tok)
+	return nil
+}
+
+func (p *Parser) parseList() Expr {
+	values := []Expr{p.parseExpression()}
+	for p.match(TokenType_Comma) {
+		values = append(values, p.parseExpression())
+	}
+
+	p.expect(TokenType_CloseBrace, shared.ErrUnexpectedToken)
+	return ListLiteral{
+		Values: values,
+	}
+}
+
+func (p *Parser) parseNumber(tok Token) Expr {
+	value, err := strconv.ParseFloat(tok.Value, 64)
+	if err != nil {
+		p.fail(shared.ErrFailParseNumber, err, tok.Value)
+	}
+
+	return NumberLiteral{
+		Value: value,
+	}
+}
+
+func (p *Parser) fail(err error, params ...any) {
+	for _, v := range params {
+		switch e := v.(type) {
+		case error:
+			err = fmt.Errorf("%w: %w", err, e)
+		default:
+			err = fmt.Errorf("%w: %v", err, e)
+		}
+	}
+	panic(ParseError{err: err})
+}
+
+func (p *Parser) peek() Token {
+	if p.buffer == nil {
+		tok, err := p.lexer.GetToken()
+		if err != nil {
+			p.fail(shared.ErrFailPeekToken, err)
+		}
+
+		p.buffer = &tok
+	}
+
+	return *p.buffer
+}
+
+func (p *Parser) next() Token {
+	tok := p.peek()
+	p.buffer = nil
+	return tok
+}
+
+func (p *Parser) check(t int) bool {
+	return p.peek().Type == t
+}
+
+func (p *Parser) match(t int) bool {
+	if !p.check(t) {
+		return false
+	}
+
+	p.next()
+	return true
+}
+
+func (p *Parser) expect(t int, err error, params ...any) Token {
+	if !p.check(t) {
+		p.fail(fmt.Errorf("%w: expected %s, got %s", err, TokenTypeStringMap[t], TokenTypeStringMap[p.peek().Type]), params...)
+	}
+
+	return p.next()
+}
+
+func (p *Parser) isOperator() bool {
+	_, ok := validOperationSymbols[p.peek().Type]
+	return ok
 }
