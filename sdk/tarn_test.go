@@ -181,6 +181,21 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: "hello world",
 		},
+		"list_set_index": {
+			input: `
+				names mutable = {"Picard", "Kirk", "Janeway"}
+				names.(1) = "Spock"
+				`,
+			expected: []any{"Picard", "Spock", "Janeway"},
+		},
+		"list_set_index_variable": {
+			input: `
+				index = 2
+				names mutable = {"Picard", "Kirk", "Janeway"}
+				names.(index) = "Spock"
+				`,
+			expected: []any{"Picard", "Kirk", "Spock"},
+		},
 	}
 
 	for name, tc := range testCases {

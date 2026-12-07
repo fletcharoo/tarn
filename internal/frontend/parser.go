@@ -149,6 +149,25 @@ func (p *Parser) parseBase() (Expr, error) {
 			return nil, err
 		}
 
+		if tok.Type == TokenType_Equal {
+			target, ok := expr.(ListIndex)
+			if !ok {
+				return expr, nil
+			}
+
+			p.next()
+			value, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+
+			return ListSet{
+				List:  target.List,
+				Index: target.Index,
+				Value: value,
+			}, nil
+		}
+
 		if tok.Type != TokenType_OpenListIndex {
 			return expr, nil
 		}

@@ -205,6 +205,32 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		resultReg := b.declareRegister(ir.Value{Kind: listKind.Params[0]})
 		b.addInstruction(ir.MakeInstructionListGet(listReg, resultReg, indexReg))
 		return resultReg, nil
+	case ListSet:
+		target, ok := e.List.(VariableReturn)
+		if !ok {
+			return 0, fmt.Errorf("%w: %T", ErrExprNotSupported, e.List)
+		}
+
+		varInfo, ok := b.variables[target.Label]
+		if !ok {
+			return 0, fmt.Errorf("%w: %s", ErrVariableNotDefined, target.Label)
+		}
+		if !varInfo.mutable {
+			return 0, fmt.Errorf("%w: %s", ErrVariableNotMutable, target.Label)
+		}
+
+		indexReg, err := c.compileExpr(b, e.Index)
+		if err != nil {
+			return 0, err
+		}
+
+		valueReg, err := c.compileExpr(b, e.Value)
+		if err != nil {
+			return 0, err
+		}
+
+		b.addInstruction(ir.MakeInstructionListSet(varInfo.register, indexReg, valueReg))
+		return varInfo.register, nil
 	default:
 		return 0, fmt.Errorf("%w: %T", ErrExprNotSupported, expr)
 	}
