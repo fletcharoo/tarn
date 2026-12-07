@@ -40,6 +40,15 @@ const (
 	TokenType_BoolTrue
 	TokenType_BoolFalse
 	TokenType_BoolType
+	TokenType_GreaterThan
+	TokenType_LessThan
+	TokenType_ListType
+	TokenType_ListNew
+	TokenType_ListAdd
+	TokenType_ListSet
+	TokenType_ListGet
+	TokenType_ListDel
+	TokenType_ListLen
 )
 
 var (
@@ -65,26 +74,40 @@ var (
 		TokenType_NumberType:    "NumberType",
 		TokenType_BoolTrue:      "BoolTrue",
 		TokenType_BoolFalse:     "BoolFalse",
-		TokenType_BoolType:      "BoolFalse",
+		TokenType_BoolType:      "BoolType",
+		TokenType_ListType:      "ListType",
+		TokenType_ListNew:       "ListNew",
+		TokenType_ListAdd:       "ListAdd",
+		TokenType_ListSet:       "ListSet",
+		TokenType_ListGet:       "ListGet",
+		TokenType_ListDel:       "ListDel",
+		TokenType_ListLen:       "ListLen",
 	}
 
 	TokenTypeKeywords map[string]Token = map[string]Token{
-		"result": {Type: TokenType_Result},
-		"local":  {Type: TokenType_Local},
-		"exit":   {Type: TokenType_Exit},
-		"start":  {Type: TokenType_BlockStart},
-		"end":    {Type: TokenType_BlockEnd},
-		"add":    {Type: TokenType_Add},
-		"sub":    {Type: TokenType_Sub},
-		"mul":    {Type: TokenType_Mul},
-		"div":    {Type: TokenType_Div},
-		"concat": {Type: TokenType_Concat},
-		"copy":   {Type: TokenType_Copy},
-		"str":    {Type: TokenType_StringType},
-		"num":    {Type: TokenType_NumberType},
-		"true":   {Type: TokenType_BoolTrue},
-		"false":  {Type: TokenType_BoolFalse},
-		"bool":   {Type: TokenType_BoolType},
+		"result":   {Type: TokenType_Result},
+		"local":    {Type: TokenType_Local},
+		"exit":     {Type: TokenType_Exit},
+		"start":    {Type: TokenType_BlockStart},
+		"end":      {Type: TokenType_BlockEnd},
+		"add":      {Type: TokenType_Add},
+		"sub":      {Type: TokenType_Sub},
+		"mul":      {Type: TokenType_Mul},
+		"div":      {Type: TokenType_Div},
+		"concat":   {Type: TokenType_Concat},
+		"copy":     {Type: TokenType_Copy},
+		"str":      {Type: TokenType_StringType},
+		"num":      {Type: TokenType_NumberType},
+		"true":     {Type: TokenType_BoolTrue},
+		"false":    {Type: TokenType_BoolFalse},
+		"bool":     {Type: TokenType_BoolType},
+		"list":     {Type: TokenType_ListType},
+		"list_new": {Type: TokenType_ListNew},
+		"list_add": {Type: TokenType_ListAdd},
+		"list_set": {Type: TokenType_ListSet},
+		"list_get": {Type: TokenType_ListGet},
+		"list_del": {Type: TokenType_ListDel},
+		"list_len": {Type: TokenType_ListLen},
 	}
 
 	errInvalidRune      = errors.New("invalid rune")
@@ -159,41 +182,6 @@ func (l *Lexer) GetToken() (Token, error) {
 			return l.getTokenNumber()
 		}
 
-		if r == '"' {
-			l.index++
-			return l.getTokenString()
-		}
-
-		if r == '#' {
-			l.index++
-			label, err := l.getLabel()
-			if err != nil {
-				return Token{}, err
-			}
-			return Token{
-				Type:  TokenType_BlockLabel,
-				Value: label,
-			}, nil
-		}
-
-		if r == '%' {
-			l.index++
-			label, err := l.getLabel()
-			if err != nil {
-				return Token{}, err
-			}
-			return Token{
-				Type:  TokenType_RegisterLabel,
-				Value: label,
-			}, nil
-		}
-
-		if r == '#' {
-			if err = l.skipComments(); err != nil {
-				return Token{}, nil
-			}
-		}
-
 		if unicode.IsLetter(r) {
 			label, err := l.getLabel()
 			if err != nil {
@@ -205,6 +193,46 @@ func (l *Lexer) GetToken() (Token, error) {
 			}
 
 			return Token{}, fmt.Errorf("%w: %s", errUnknownOpcode, label)
+		}
+
+		switch r {
+		case '"':
+			l.index++
+			return l.getTokenString()
+		case '@':
+			l.index++
+			label, err := l.getLabel()
+			if err != nil {
+				return Token{}, err
+			}
+			return Token{
+				Type:  TokenType_BlockLabel,
+				Value: label,
+			}, nil
+		case '%':
+			l.index++
+			label, err := l.getLabel()
+			if err != nil {
+				return Token{}, err
+			}
+			return Token{
+				Type:  TokenType_RegisterLabel,
+				Value: label,
+			}, nil
+		case '#':
+			if err = l.skipComments(); err != nil {
+				return Token{}, nil
+			}
+		case '>':
+			l.index++
+			return Token{
+				Type: TokenType_GreaterThan,
+			}, nil
+		case '<':
+			l.index++
+			return Token{
+				Type: TokenType_LessThan,
+			}, nil
 		}
 
 		return Token{}, fmt.Errorf("%w: %v", errInvalidRune, r)
@@ -292,7 +320,7 @@ func (l *Lexer) getLabel() (string, error) {
 			return "", err
 		}
 
-		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || r == '_' {
 			l.index++
 			label += string(r)
 			continue

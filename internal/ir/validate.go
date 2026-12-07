@@ -11,9 +11,12 @@ var (
 	errExitKindNotResultKind = errors.New("exit instruction kind does not match block result kind")
 	errMultipleExitFound     = errors.New("multiple exit instructions in block; blocks must have exactly 1 exit instruction")
 	errRegisterOutOfBounds   = errors.New("register number is out of bounds")
-	errregistersNotSameKind  = errors.New("two registers are not the same kind")
+	errRegistersNotSameKind  = errors.New("two registers are not the same kind")
 	errRegisterNotString     = errors.New("register is not of kind string")
 	errRegisterNotNumber     = errors.New("register is not of kind number")
+	errRegisterNotList       = errors.New("register is not of kind list")
+	errListNoSubKind         = errors.New("declared list has no sub kind")
+	errRegisterNotListKind   = errors.New("register is not the subKind of list")
 )
 
 func (p *Program) Validate() error {
@@ -112,7 +115,111 @@ func (b BlockInfo) validateBlock() error {
 			}
 
 			if !isSameKind(to.Kind, from.Kind) {
-				return fmt.Errorf("%w: %d %d", errregistersNotSameKind, instr.Param1, instr.Param2)
+				return fmt.Errorf("%w: %d %d", errRegistersNotSameKind, instr.Param1, instr.Param2)
+			}
+		case Opcode_ListNew:
+			target, err := b.getDeclaration(instr.Param1)
+			if err != nil {
+				return err
+			}
+			if len(target.Kind.Params) != 1 {
+				return fmt.Errorf("%w: %d", errListNoSubKind, instr.Param1)
+			}
+
+			if target.Kind.KindType != Kind_List {
+				return fmt.Errorf("%w: %d", errRegisterNotList, instr.Param1)
+			}
+		case Opcode_ListAdd:
+			target, err := b.getDeclaration(instr.Param1)
+			if err != nil {
+				return err
+			}
+			if target.Kind.KindType != Kind_List {
+				return fmt.Errorf("%w: %d", errRegisterNotList, instr.Param1)
+			}
+			if len(target.Kind.Params) != 1 {
+				return fmt.Errorf("%w: %d", errListNoSubKind, instr.Param1)
+			}
+
+			from, err := b.getDeclaration(instr.Param2)
+			if err != nil {
+				return err
+			}
+			if from.Kind.KindType != target.Kind.Params[0].KindType {
+				return fmt.Errorf("%w: %d %d", errRegisterNotListKind, instr.Param1, instr.Param2)
+			}
+		case Opcode_ListSet:
+			target, err := b.getDeclaration(instr.Param1)
+			if err != nil {
+				return err
+			}
+			if target.Kind.KindType != Kind_List {
+				return fmt.Errorf("%w: %d", errRegisterNotList, instr.Param1)
+			}
+			if len(target.Kind.Params) != 1 {
+				return fmt.Errorf("%w: %d", errListNoSubKind, instr.Param1)
+			}
+
+			index, err := b.getDeclaration(instr.Param2)
+			if err != nil {
+				return err
+			}
+			if index.Kind.KindType != Kind_Number {
+				return fmt.Errorf("%w: %d", errRegisterNotNumber, instr.Param2)
+			}
+
+			value, err := b.getDeclaration(instr.Param3)
+			if err != nil {
+				return err
+			}
+			if value.Kind.KindType != target.Kind.Params[0].KindType {
+				return fmt.Errorf("%w: %d %d", errRegisterNotListKind, instr.Param1, instr.Param3)
+			}
+		case Opcode_ListGet:
+			from, err := b.getDeclaration(instr.Param1)
+			if err != nil {
+				return err
+			}
+			if from.Kind.KindType != Kind_List {
+				return fmt.Errorf("%w: %d", errRegisterNotList, instr.Param1)
+			}
+			if len(from.Kind.Params) != 1 {
+				return fmt.Errorf("%w: %d", errListNoSubKind, instr.Param1)
+			}
+
+			to, err := b.getDeclaration(instr.Param2)
+			if err != nil {
+				return err
+			}
+			if to.Kind.KindType != from.Kind.Params[0].KindType {
+				return fmt.Errorf("%w: %d %d", errRegisterNotListKind, instr.Param1, instr.Param2)
+			}
+
+			index, err := b.getDeclaration(instr.Param3)
+			if err != nil {
+				return err
+			}
+			if index.Kind.KindType != Kind_Number {
+				return fmt.Errorf("%w: %d", errRegisterNotNumber, err)
+			}
+		case Opcode_ListDel, Opcode_ListLen:
+			target, err := b.getDeclaration(instr.Param1)
+			if err != nil {
+				return err
+			}
+			if target.Kind.KindType != Kind_List {
+				return fmt.Errorf("%w: %d", errRegisterNotList, instr.Param1)
+			}
+			if len(target.Kind.Params) != 1 {
+				return fmt.Errorf("%w: %d", errListNoSubKind, instr.Param1)
+			}
+
+			index, err := b.getDeclaration(instr.Param2)
+			if err != nil {
+				return err
+			}
+			if index.Kind.KindType != Kind_Number {
+				return fmt.Errorf("%w: %d", errRegisterNotNumber, instr.Param2)
 			}
 		}
 	}

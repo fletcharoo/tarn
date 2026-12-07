@@ -1,5 +1,7 @@
 package ir
 
+import "slices"
+
 func (p *Program) Run() any {
 	return p.runBlock(p.Blocks[0])
 }
@@ -37,6 +39,31 @@ func (p *Program) runBlock(b BlockInfo) any {
 		case Opcode_Copy:
 			value := b.Registers[instr.Param2].Value
 			b.Registers[instr.Param1].Value = value
+		case Opcode_ListNew:
+			b.Registers[instr.Param1].Value = make([]any, 0)
+		case Opcode_ListAdd:
+			value := b.Registers[instr.Param2].Value
+			target := b.Registers[instr.Param1].Value.([]any)
+			target = append(target, value)
+			b.Registers[instr.Param1].Value = target
+		case Opcode_ListSet:
+			index := int(b.Registers[instr.Param2].Value.(float64))
+			value := b.Registers[instr.Param3].Value
+			target := b.Registers[instr.Param1].Value.([]any)
+			target[index] = value
+			b.Registers[instr.Param1].Value = target
+		case Opcode_ListGet:
+			index := int(b.Registers[instr.Param3].Value.(float64))
+			value := b.Registers[instr.Param1].Value.([]any)[index]
+			b.Registers[instr.Param2].Value = value
+		case Opcode_ListDel:
+			index := int(b.Registers[instr.Param2].Value.(float64))
+			target := b.Registers[instr.Param1].Value.([]any)
+			target = slices.Delete(target, index, index+1)
+			b.Registers[instr.Param1].Value = target
+		case Opcode_ListLen:
+			length := len(b.Registers[instr.Param1].Value.([]any))
+			b.Registers[instr.Param2].Value = float64(length)
 		}
 	}
 

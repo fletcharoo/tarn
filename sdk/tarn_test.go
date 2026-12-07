@@ -96,6 +96,14 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: true,
 		},
+		"variable_bool_mutable": {
+			input: `
+				alive mutable = true
+				alive = false
+				alive
+				`,
+			expected: false,
+		},
 	}
 
 	for name, tc := range testCases {

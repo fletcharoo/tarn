@@ -12,6 +12,12 @@ const (
 	Opcode_Divide
 	Opcode_Concat
 	Opcode_Copy
+	Opcode_ListNew
+	Opcode_ListAdd
+	Opcode_ListSet
+	Opcode_ListGet
+	Opcode_ListDel
+	Opcode_ListLen
 )
 
 type Instruction struct {
@@ -56,6 +62,30 @@ func MakeInstructionConcat(param1, param2, param3 int) Instruction {
 
 func MakeInstructionCopy(param1, param2 int) Instruction {
 	return makeInstruction(Opcode_Copy, param1, param2, 0)
+}
+
+func MakeInstructionListNew(param1 int) Instruction {
+	return makeInstruction(Opcode_ListNew, param1, 0, 0)
+}
+
+func MakeInstructionListAdd(param1, param2 int) Instruction {
+	return makeInstruction(Opcode_ListAdd, param1, param2, 0)
+}
+
+func MakeInstructionListSet(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_ListSet, param1, param2, param3)
+}
+
+func MakeInstructionListGet(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_ListGet, param1, param2, param3)
+}
+
+func MakeInstructionListDel(param1, param2 int) Instruction {
+	return makeInstruction(Opcode_ListDel, param1, param2, 0)
+}
+
+func MakeInstructionListLen(param1, param2 int) Instruction {
+	return makeInstruction(Opcode_ListLen, param1, param2, 0)
 }
 
 // Values
@@ -115,6 +145,13 @@ func MakeKindNumber() KindInfo {
 func MakeKindBool() KindInfo {
 	return KindInfo{
 		KindType: Kind_Bool,
+	}
+}
+
+func MakeKindList(subKind KindInfo) KindInfo {
+	return KindInfo{
+		KindType: Kind_List,
+		Params:   []KindInfo{subKind},
 	}
 }
 
@@ -195,6 +232,13 @@ func MakeValueNumber(value float64) Value {
 func MakeValueBool(value bool) Value {
 	return Value{
 		Kind:  MakeKindBool(),
+		Value: value,
+	}
+}
+
+func MakeValueList(subKind KindInfo, value []any) Value {
+	return Value{
+		Kind:  MakeKindList(subKind),
 		Value: value,
 	}
 }

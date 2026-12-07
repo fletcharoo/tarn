@@ -13,6 +13,7 @@ var (
 	errFailConvertID    = errors.New("failed to convert block ID to int")
 	errBlockHasResult   = errors.New("block already has a result instruction; blocks must have exactly 1 result instruction")
 	errFailParseFloat64 = errors.New("failed to parse string as float64")
+	errUnsupportedKind  = errors.New("unsupported kind")
 )
 
 type Parser struct {
@@ -117,15 +118,9 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 				return BlockInfo{}, err
 			}
 
-			switch resultType.Type {
-			case TokenType_StringType:
-				b.ResultKind = MakeKindString()
-			case TokenType_NumberType:
-				b.ResultKind = MakeKindNumber()
-			case TokenType_BoolType:
-				b.ResultKind = MakeKindBool()
-			default:
-				return BlockInfo{}, fmt.Errorf("%w: %s", errUnexpectedToken, resultType.Type.String())
+			b.ResultKind, err = p.parseKind(resultType.Type)
+			if err != nil {
+				return BlockInfo{}, err
 			}
 		case TokenType_Local:
 			localType, err := p.next()
@@ -136,23 +131,39 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 			switch localType.Type {
 			case TokenType_StringLiteral:
 				b.Declarations = append(b.Declarations, MakeValueString(localType.Value))
-			case TokenType_StringType:
-				b.Declarations = append(b.Declarations, MakeValueString(""))
 			case TokenType_NumberLiteral:
 				num, err := strconv.ParseFloat(localType.Value, 64)
 				if err != nil {
 					return BlockInfo{}, fmt.Errorf("%w: %s", errFailParseFloat64, localType.Value)
 				}
 				b.Declarations = append(b.Declarations, MakeValueNumber(num))
-			case TokenType_NumberType:
-				b.Declarations = append(b.Declarations, MakeValueNumber(0))
 			case TokenType_BoolTrue:
 				b.Declarations = append(b.Declarations, MakeValueBool(true))
 			case TokenType_BoolFalse:
 				b.Declarations = append(b.Declarations, MakeValueBool(false))
-			case TokenType_BoolType:
-				b.Declarations = append(b.Declarations, MakeValueBool(false))
+			default:
+				localKind, err := p.parseKind(localType.Type)
+				if err != nil {
+					return BlockInfo{}, err
+				}
+
+				switch localKind.KindType {
+				case Kind_String:
+					b.Declarations = append(b.Declarations, MakeValueString(""))
+				case Kind_Number:
+					b.Declarations = append(b.Declarations, MakeValueNumber(0))
+				case Kind_Bool:
+					b.Declarations = append(b.Declarations, MakeValueBool(false))
+				case Kind_List:
+					if len(localKind.Params) != 1 {
+						return BlockInfo{}, errListNoSubKind
+					}
+					b.Declarations = append(b.Declarations, MakeValueList(localKind.Params[0], nil))
+				default:
+					return BlockInfo{}, fmt.Errorf("%w: %d", errUnsupportedKind, localKind.KindType)
+				}
 			}
+
 		case TokenType_Exit:
 			p1, err := p.parseRegisterLabel()
 			if err != nil {
@@ -239,6 +250,70 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 				return BlockInfo{}, err
 			}
 			b.Instructions = append(b.Instructions, MakeInstructionCopy(p1, p2))
+		case TokenType_ListNew:
+			p1, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			b.Instructions = append(b.Instructions, MakeInstructionListNew(p1))
+		case TokenType_ListAdd:
+			p1, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			p2, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			b.Instructions = append(b.Instructions, MakeInstructionListAdd(p1, p2))
+		case TokenType_ListSet:
+			p1, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			p2, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			p3, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			b.Instructions = append(b.Instructions, MakeInstructionListSet(p1, p2, p3))
+		case TokenType_ListGet:
+			p1, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			p2, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			p3, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			b.Instructions = append(b.Instructions, MakeInstructionListGet(p1, p2, p3))
+		case TokenType_ListDel:
+			p1, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			p2, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			b.Instructions = append(b.Instructions, MakeInstructionListDel(p1, p2))
+		case TokenType_ListLen:
+			p1, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			p2, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			b.Instructions = append(b.Instructions, MakeInstructionListLen(p1, p2))
 		default:
 			return BlockInfo{}, fmt.Errorf("%w: %s", errUnexpectedToken, tok.Type.String())
 		}
@@ -267,4 +342,44 @@ func (p *Parser) parseBlockLabel() (int, error) {
 
 func (p *Parser) parseRegisterLabel() (int, error) {
 	return p.parseLabel(TokenType_RegisterLabel)
+}
+
+func (p *Parser) parseKind(typ tokenType) (KindInfo, error) {
+	switch typ {
+	case TokenType_StringType:
+		return MakeKindString(), nil
+	case TokenType_NumberType:
+		return MakeKindNumber(), nil
+	case TokenType_BoolType:
+		return MakeKindBool(), nil
+	case TokenType_ListType:
+		openPointy, err := p.next()
+		if err != nil {
+			return KindInfo{}, err
+		}
+		if openPointy.Type != TokenType_LessThan {
+			return KindInfo{}, fmt.Errorf("%w: %s", errUnexpectedToken, openPointy.Type.String())
+		}
+
+		subType, err := p.next()
+		if err != nil {
+			return KindInfo{}, err
+		}
+		subKind, err := p.parseKind(subType.Type)
+		if err != nil {
+			return KindInfo{}, err
+		}
+
+		closePointy, err := p.next()
+		if err != nil {
+			return KindInfo{}, err
+		}
+		if closePointy.Type != TokenType_GreaterThan {
+			return KindInfo{}, fmt.Errorf("%w: %s", errUnexpectedToken, closePointy.Type.String())
+		}
+
+		return MakeKindList(subKind), nil
+	default:
+		return KindInfo{}, fmt.Errorf("%w: %s", errUnexpectedToken, typ.String())
+	}
 }

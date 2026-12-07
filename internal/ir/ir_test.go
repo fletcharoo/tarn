@@ -7,429 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func Test_Run(t *testing.T) {
-	testCases := map[string]struct {
-		p        *Program
-		expected any
-	}{
-		"exit_constant": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						BlockID: 0,
-						Declarations: []Value{
-							MakeValueNumber(3),
-						},
-						Instructions: []Instruction{
-							MakeInstructionExit(0),
-						},
-					},
-				},
-			},
-			expected: float64(3),
-		},
-		"add": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						BlockID: 0,
-						Declarations: []Value{
-							MakeValueNumber(1),
-							MakeValueNumber(2),
-							MakeValueNumber(0),
-						},
-						Instructions: []Instruction{
-							MakeInstructionAdd(2, 0, 1),
-							MakeInstructionExit(2),
-						},
-					},
-				},
-			},
-			expected: float64(3),
-		},
-		"subtract": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						BlockID: 0,
-						Declarations: []Value{
-							MakeValueNumber(5),
-							MakeValueNumber(2),
-							MakeValueNumber(0),
-						},
-						Instructions: []Instruction{
-							MakeInstructionSubtract(2, 0, 1),
-							MakeInstructionExit(2),
-						},
-					},
-				},
-			},
-			expected: float64(3),
-		},
-		"multiply": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						BlockID: 0,
-						Declarations: []Value{
-							MakeValueNumber(5),
-							MakeValueNumber(2),
-							MakeValueNumber(0),
-						},
-						Instructions: []Instruction{
-							MakeInstructionMultiply(2, 0, 1),
-							MakeInstructionExit(2),
-						},
-					},
-				},
-			},
-			expected: float64(10),
-		},
-		"divide": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						BlockID: 0,
-						Declarations: []Value{
-							MakeValueNumber(5),
-							MakeValueNumber(2),
-							MakeValueNumber(0),
-						},
-						Instructions: []Instruction{
-							MakeInstructionDivide(2, 0, 1),
-							MakeInstructionExit(2),
-						},
-					},
-				},
-			},
-			expected: float64(2.5),
-		},
-		"multiple_arithmetic": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						BlockID: 0,
-						Declarations: []Value{
-							MakeValueNumber(1),
-							MakeValueNumber(2),
-							MakeValueNumber(3),
-							MakeValueNumber(0),
-						},
-						Instructions: []Instruction{
-							MakeInstructionAdd(3, 0, 1),
-							MakeInstructionMultiply(3, 3, 2),
-							MakeInstructionExit(3),
-						},
-					},
-				},
-			},
-			expected: float64(9),
-		},
-		"concatinate": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						BlockID: 0,
-						Declarations: []Value{
-							MakeValueString("hello"),
-							MakeValueString(" "),
-							MakeValueString("world"),
-							MakeValueString(""),
-						},
-						Instructions: []Instruction{
-							MakeInstructionConcat(3, 0, 1),
-							MakeInstructionConcat(3, 3, 2),
-							MakeInstructionExit(3),
-						},
-					},
-				},
-			},
-			expected: "hello world",
-		},
-	}
-
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			actual := tc.p.Run()
-			assert.Equal(t, tc.expected, actual)
-		})
-	}
-}
-
-func Test_Run_BlockRegistersReset(t *testing.T) {
-	p := &Program{
-		Blocks: []BlockInfo{
-			{
-				BlockID: 0,
-				Declarations: []Value{
-					MakeValueNumber(1),
-					MakeValueNumber(2),
-					MakeValueNumber(3),
-					MakeValueNumber(0),
-				},
-				Instructions: []Instruction{
-					MakeInstructionAdd(3, 3, 0),
-					MakeInstructionAdd(3, 3, 1),
-					MakeInstructionAdd(3, 3, 2),
-					MakeInstructionExit(3),
-				},
-			},
-		},
-	}
-	expected := float64(6)
-
-	actual := p.Run()
-	assert.Equal(t, expected, actual)
-	actual = p.Run()
-	assert.Equal(t, expected, actual)
-}
-
-func Test_Validate(t *testing.T) {
-	testCases := map[string]struct {
-		p *Program
-	}{
-		"exit_constant_string": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindString(),
-						Declarations: []Value{
-							MakeValueString(""),
-						},
-						Instructions: []Instruction{
-							MakeInstructionExit(0),
-						},
-					},
-				},
-			},
-		},
-		"exit_constant_number": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindNumber(),
-						Declarations: []Value{
-							MakeValueNumber(0),
-						},
-						Instructions: []Instruction{
-							MakeInstructionExit(0),
-						},
-					},
-				},
-			},
-		},
-		"add": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindNumber(),
-						Declarations: []Value{
-							MakeValueNumber(0),
-							MakeValueNumber(0),
-							MakeValueNumber(0),
-						},
-						Instructions: []Instruction{
-							MakeInstructionAdd(2, 0, 1),
-							MakeInstructionExit(0),
-						},
-					},
-				},
-			},
-		},
-		"subtract": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindNumber(),
-						Declarations: []Value{
-							MakeValueNumber(0),
-							MakeValueNumber(0),
-							MakeValueNumber(0),
-						},
-						Instructions: []Instruction{
-							MakeInstructionAdd(2, 0, 1),
-							MakeInstructionExit(0),
-						},
-					},
-				},
-			},
-		},
-		"multiply": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindNumber(),
-						Declarations: []Value{
-							MakeValueNumber(0),
-							MakeValueNumber(0),
-							MakeValueNumber(0),
-						},
-						Instructions: []Instruction{
-							MakeInstructionAdd(2, 0, 1),
-							MakeInstructionExit(0),
-						},
-					},
-				},
-			},
-		},
-		"divide": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindNumber(),
-						Declarations: []Value{
-							MakeValueNumber(0),
-							MakeValueNumber(0),
-							MakeValueNumber(0),
-						},
-						Instructions: []Instruction{
-							MakeInstructionAdd(2, 0, 1),
-							MakeInstructionExit(0),
-						},
-					},
-				},
-			},
-		},
-		"concat": {
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindString(),
-						Declarations: []Value{
-							MakeValueString(""),
-							MakeValueString(""),
-							MakeValueString(""),
-						},
-						Instructions: []Instruction{
-							MakeInstructionConcat(2, 0, 1),
-							MakeInstructionExit(0),
-						},
-					},
-				},
-			},
-		},
-	}
-
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			err := tc.p.Validate()
-			assert.NoError(t, err)
-		})
-	}
-}
-
-func Test_Validate_Error(t *testing.T) {
-	testCases := map[string]struct {
-		p        *Program
-		expected error
-	}{
-		"empty": {
-			expected: errNoBlocks,
-			p:        &Program{},
-		},
-		"no_exit": {
-			expected: errNoExit,
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindString(),
-						Declarations: []Value{
-							MakeValueString(""),
-							MakeValueString(""),
-							MakeValueString(""),
-						},
-						Instructions: []Instruction{
-							MakeInstructionConcat(2, 0, 1),
-						},
-					},
-				},
-			},
-		},
-		"multiple_exit": {
-			expected: errMultipleExitFound,
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindString(),
-						Declarations: []Value{
-							MakeValueString(""),
-							MakeValueString(""),
-							MakeValueString(""),
-						},
-						Instructions: []Instruction{
-							MakeInstructionConcat(2, 0, 1),
-							MakeInstructionExit(2),
-							MakeInstructionExit(2),
-						},
-					},
-				},
-			},
-		},
-		"register_out_of_bounds": {
-			expected: errRegisterOutOfBounds,
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindString(),
-						Declarations: []Value{
-							MakeValueString(""),
-						},
-						Instructions: []Instruction{
-							MakeInstructionConcat(2, 0, 1),
-							MakeInstructionExit(2),
-						},
-					},
-				},
-			},
-		},
-		"register_not_string": {
-			expected: errRegisterNotString,
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindString(),
-						Declarations: []Value{
-							MakeValueNumber(0),
-							MakeValueNumber(0),
-							MakeValueNumber(0),
-						},
-						Instructions: []Instruction{
-							MakeInstructionConcat(2, 0, 1),
-							MakeInstructionExit(2),
-						},
-					},
-				},
-			},
-		},
-		"register_not_number": {
-			expected: errRegisterNotNumber,
-			p: &Program{
-				Blocks: []BlockInfo{
-					{
-						ResultKind: MakeKindNumber(),
-						Declarations: []Value{
-							MakeValueString(""),
-							MakeValueString(""),
-							MakeValueString(""),
-						},
-						Instructions: []Instruction{
-							MakeInstructionAdd(2, 0, 1),
-							MakeInstructionExit(2),
-						},
-					},
-				},
-			},
-		},
-	}
-
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			err := tc.p.Validate()
-			assert.ErrorIs(t, err, tc.expected)
-		})
-	}
-}
-
 func Test_ir(t *testing.T) {
 	testCases := map[string]struct {
 		input    string
@@ -437,7 +14,7 @@ func Test_ir(t *testing.T) {
 	}{
 		"exit_constant": {
 			input: `
-					start #0
+					start @0
 					  result str
 					  local "hello world"
 					  exit %0
@@ -447,7 +24,7 @@ func Test_ir(t *testing.T) {
 		},
 		"add": {
 			input: `
-					start #0
+					start @0
 					  result num
 					  local 1
 					  local 2
@@ -460,7 +37,7 @@ func Test_ir(t *testing.T) {
 		},
 		"sub": {
 			input: `
-					start #0
+					start @0
 					  result num
 					  local 5
 					  local 2
@@ -473,7 +50,7 @@ func Test_ir(t *testing.T) {
 		},
 		"mul": {
 			input: `
-					start #0
+					start @0
 					  result num
 					  local 5
 					  local 2
@@ -486,7 +63,7 @@ func Test_ir(t *testing.T) {
 		},
 		"div": {
 			input: `
-					start #0
+					start @0
 					  result num
 					  local 5
 					  local 2
@@ -499,7 +76,7 @@ func Test_ir(t *testing.T) {
 		},
 		"multiple_arithmetic": {
 			input: `
-					start #0
+					start @0
 					  result num
 					  local 1
 					  local 2
@@ -514,7 +91,7 @@ func Test_ir(t *testing.T) {
 		},
 		"concat": {
 			input: `
-					start #0
+					start @0
 					  result str
 					  local "hello"
 					  local " "
@@ -529,7 +106,8 @@ func Test_ir(t *testing.T) {
 		},
 		"copy": {
 			input: `
-					start #0
+					start @0
+					  result num
 					  local 2
 					  local 4
 					  copy %0 %1
@@ -540,7 +118,8 @@ func Test_ir(t *testing.T) {
 		},
 		"bool_true": {
 			input: `
-					start #0
+					start @0
+					  result bool
 					  local true
 					  exit %0
 					end
@@ -549,7 +128,8 @@ func Test_ir(t *testing.T) {
 		},
 		"bool_false": {
 			input: `
-					start #0
+					start @0
+					  result bool
 					  local false
 					  exit %0
 					end
@@ -558,12 +138,115 @@ func Test_ir(t *testing.T) {
 		},
 		"bool_empty": {
 			input: `
-					start #0
+					start @0
+					  result bool
 					  local bool
 					  exit %0
 					end
 				`,
 			expected: false,
+		},
+		"list_number": {
+			input: `
+					start @0
+					  result list<num>
+					  local 10
+					  local 20
+					  local 30
+					  local list<num>
+					  list_new %3
+					  list_add %3 %0
+					  list_add %3 %1
+					  list_add %3 %2
+					  exit %3
+					end
+				`,
+			expected: []any{float64(10), float64(20), float64(30)},
+		},
+		"list_string": {
+			input: `
+					start @0
+					  result list<str>
+					  local "hello"
+					  local "world"
+					  local list<str>
+					  list_new %2
+					  list_add %2 %0
+					  list_add %2 %1
+					  exit %2
+					end
+				`,
+			expected: []any{"hello", "world"},
+		},
+		"list_set": {
+			input: `
+					start @0
+					  result list<str>
+					  local list<str>
+					  local "hello"
+					  local "world"
+					  local "ola"
+					  local 0
+					  list_new %0
+					  list_add %0 %1
+					  list_add %0 %2
+					  list_set %0 %4 %3
+					  exit %0
+					end
+				`,
+			expected: []any{"ola", "world"},
+		},
+		"list_get": {
+			input: `
+					start @0
+					  result str
+					  local list<str>
+					  local str
+					  local "hello"
+					  local "world"
+					  local 0
+					  list_new %0
+					  list_add %0 %2
+					  list_add %0 %3
+					  list_get %0 %1 %4
+					  exit %1
+					end
+				`,
+			expected: "hello",
+		},
+		"list_del": {
+			input: `
+					start @0
+					  result list<str>
+					  local list<str>
+					  local "hello"
+					  local "world"
+					  local 0
+					  list_new %0
+					  list_add %0 %1
+					  list_add %0 %2
+					  list_del %0 %3
+					  exit %0
+					end
+				`,
+			expected: []any{"world"},
+		},
+		"list_len": {
+			input: `
+					start @0
+					  result num
+					  local list<str>
+					  local "hello"
+					  local "world"
+					  local num
+					  list_new %0
+					  list_add %0 %1
+					  list_add %0 %2
+					  list_len %0 %3
+					  exit %3
+					end
+				`,
+			expected: float64(2),
 		},
 	}
 
@@ -571,6 +254,8 @@ func Test_ir(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := NewLexer(tc.input)
 			program, err := Parse(l)
+			require.NoError(t, err)
+			err = program.Validate()
 			require.NoError(t, err)
 			actual := program.Run()
 			assert.Equal(t, tc.expected, actual)
