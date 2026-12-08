@@ -218,7 +218,7 @@ func (b BlockInfo) validateBlock() error {
 			}
 
 			if target.Kind.KindType != Kind_Tuple {
-				return fmt.Errorf("%w: %d", shared.ErrRegisterNotList, instr.Param1)
+				return fmt.Errorf("%w: %d", shared.ErrRegisterNotTuple, instr.Param1)
 			}
 		case Opcode_TupleSet:
 			target, err := b.getDeclaration(instr.Param1)
