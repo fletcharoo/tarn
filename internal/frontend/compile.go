@@ -21,8 +21,29 @@ func Compile(input BlockEval) (ir.Program, error) {
 }
 
 type blockBuilder struct {
-	block     ir.BlockInfo
-	variables map[string]variableInfo
+	block  ir.BlockInfo
+	scopes []map[string]variableInfo
+}
+
+func (b *blockBuilder) pushScope() {
+	b.scopes = append(b.scopes, map[string]variableInfo{})
+}
+
+func (b *blockBuilder) popScope() {
+	b.scopes = b.scopes[:len(b.scopes)-1]
+}
+
+func (b *blockBuilder) lookupVariable(label string) (variableInfo, bool) {
+	for i := len(b.scopes) - 1; i >= 0; i-- {
+		if v, ok := b.scopes[i][label]; ok {
+			return v, true
+		}
+	}
+	return variableInfo{}, false
+}
+
+func (b *blockBuilder) declareVariable(label string, v variableInfo) {
+	b.scopes[len(b.scopes)-1][label] = v
 }
 
 func (b *blockBuilder) declareRegister(value ir.Value) int {
@@ -41,7 +62,6 @@ func (b *blockBuilder) addInstruction(instr ir.Instruction) {
 type variableInfo struct {
 	register int
 	mutable  bool
-	scope    int
 }
 
 func (c *Compiler) compileBlock(exprs []Expr) (int, error) {
@@ -49,9 +69,9 @@ func (c *Compiler) compileBlock(exprs []Expr) (int, error) {
 	c.program.Blocks = append(c.program.Blocks, ir.BlockInfo{})
 
 	b := &blockBuilder{
-		block:     ir.BlockInfo{BlockID: blockID},
-		variables: map[string]variableInfo{},
+		block: ir.BlockInfo{BlockID: blockID},
 	}
+	b.pushScope()
 	result, err := c.compileExprs(b, exprs)
 	if err != nil {
 		return 0, err
@@ -91,35 +111,20 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	case BoolLiteralFalse:
 		return b.declareRegister(ir.MakeValueBool(false)), nil
 	case BlockEval:
-		for label, v := range b.variables {
-			v.scope++
-			b.variables[label] = v
-		}
-
+		b.pushScope()
 		regNum, err := c.compileExprs(b, e.Expressions)
-		if err != nil {
-			return 0, err
-		}
-
-		for label, v := range b.variables {
-			if v.scope == 0 {
-				delete(b.variables, label)
-				continue
-			}
-			v.scope -= 1
-			b.variables[label] = v
-		}
-		return regNum, nil
+		b.popScope()
+		return regNum, err
 	case Operation:
 		return c.compileOperation(b, e)
 	case VariableReturn:
-		varInfo, ok := b.variables[e.Label]
+		varInfo, ok := b.lookupVariable(e.Label)
 		if !ok {
 			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotDefined, e.Label)
 		}
 		return varInfo.register, nil
 	case VariableAssign:
-		varInfo, ok := b.variables[e.Label]
+		varInfo, ok := b.lookupVariable(e.Label)
 
 		if !ok {
 			value, err := c.compileExpr(b, e.Value)
@@ -132,10 +137,10 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 			}
 
 			register := b.declareRegister(b.block.Declarations[value])
-			b.variables[e.Label] = variableInfo{
+			b.declareVariable(e.Label, variableInfo{
 				register: register,
 				mutable:  e.Mutable,
-			}
+			})
 			b.addInstruction(ir.MakeInstructionCopy(register, value))
 			return register, nil
 		}
@@ -338,7 +343,7 @@ func (c *Compiler) compileIndexSet(b *blockBuilder, set IndexSet) (int, error) {
 func (c *Compiler) checkAssignable(b *blockBuilder, target Expr) error {
 	switch t := target.(type) {
 	case VariableReturn:
-		varInfo, ok := b.variables[t.Label]
+		varInfo, ok := b.lookupVariable(t.Label)
 		if !ok {
 			return fmt.Errorf("%w: %s", shared.ErrVariableNotDefined, t.Label)
 		}
@@ -357,7 +362,8 @@ func (c *Compiler) compileSet(b *blockBuilder, target Expr, index Expr, valueReg
 	var targetReg int
 	switch t := target.(type) {
 	case VariableReturn:
-		targetReg = b.variables[t.Label].register
+		varInfo, _ := b.lookupVariable(t.Label)
+		targetReg = varInfo.register
 	case Index:
 		reg, err := c.compileIndex(b, t)
 		if err != nil {
