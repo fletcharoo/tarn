@@ -70,6 +70,13 @@ func (b BlockInfo) checkDeclarationNumber(regNum int) {
 	}
 }
 
+func (b BlockInfo) checkDeclarationBool(regNum int) {
+	value := b.getDeclaration(regNum)
+	if value.Kind.KindType != Kind_Bool {
+		b.fail(shared.ErrRegisterNotBool, regNum)
+	}
+}
+
 func (b BlockInfo) expectKind(k1 kindType, k2 kindType, err error, params ...any) {
 	if k1 != k2 {
 		b.fail(err, params...)
@@ -195,6 +202,20 @@ func (b BlockInfo) validateBlock() {
 
 			index := b.getDeclaration(instr.Param3)
 			b.expectKind(index.Kind.KindType, Kind_Number, shared.ErrRegisterNotNumber, instr.Param3)
+		case Opcode_Equal, Opcode_NotEqual:
+			b.checkDeclarationBool(instr.Param1)
+			v1 := b.getDeclaration(instr.Param2)
+			v2 := b.getDeclaration(instr.Param3)
+			b.expectSameKind(v1.Kind, v2.Kind, shared.ErrRegistersNotSameKind, instr.Param2, instr.Param3)
+		case Opcode_LessThan, Opcode_LessThanEqual, Opcode_GreaterThan, Opcode_GreaterThanEqual:
+			b.checkDeclarationBool(instr.Param1)
+			v1 := b.getDeclaration(instr.Param2)
+			b.expectKind(v1.Kind.KindType, Kind_Number, shared.ErrRegisterNotNumber, instr.Param2)
+			v2 := b.getDeclaration(instr.Param3)
+			b.expectKind(v2.Kind.KindType, Kind_Number, shared.ErrRegisterNotNumber, instr.Param3)
+		case Opcode_Not:
+			b.checkDeclarationBool(instr.Param1)
+			b.checkDeclarationBool(instr.Param2)
 		}
 	}
 

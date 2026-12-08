@@ -25,6 +25,7 @@ var (
 	ErrRegistersNotSameKind   = errors.New("two registers are not the same kind")
 	ErrRegisterNotNumber      = errors.New("register is not of kind number")
 	ErrRegisterNotString      = errors.New("register is not of kind string")
+	ErrRegisterNotBool        = errors.New("register is not of kind bool")
 	ErrRegisterNotList        = errors.New("register is not of kind list")
 	ErrRegisterNotListKind    = errors.New("register is not the subKind of list")
 	ErrListNoSubKind          = errors.New("declared list has no sub kind")

@@ -333,6 +333,264 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: float64(10),
 		},
+		"eq_true_num": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 10
+					  local 10
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"eq_false_num": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 10
+					  local 20
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"eq_true_str": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local "hello"
+					  local "hello"
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"eq_false_str": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local "hello"
+					  local "world"
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"neq_true_num": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 10
+					  local 20
+					  neq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"neq_false_num": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 10
+					  local 10
+					  neq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"lt_under": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 10
+					  local 20
+					  lt %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"lt_exact": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 20
+					  local 20
+					  lt %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"lt_over": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 30
+					  local 20
+					  lt %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"lte_under": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 10
+					  local 20
+					  lte %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"lte_exact": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 20
+					  local 20
+					  lte %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"lte_over": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 30
+					  local 20
+					  lte %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"gt_under": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 10
+					  local 20
+					  gt %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"gt_equal": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 20
+					  local 20
+					  gt %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"gt_over": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 30
+					  local 20
+					  gt %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"gte_under": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 10
+					  local 20
+					  gte %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"gte_equal": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 20
+					  local 20
+					  gte %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"gte_over": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 30
+					  local 20
+					  gt %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"not_true": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local false
+					  not %0 %1
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"not_false": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local true
+					  not %0 %1
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
 	}
 
 	for name, tc := range testCases {

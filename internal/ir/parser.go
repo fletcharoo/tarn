@@ -231,6 +231,40 @@ func (p *Parser) parseBlock() BlockInfo {
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
 			b.Instructions = append(b.Instructions, MakeInstructionTupleGet(p1, p2, p3))
+		case TokenType_Equal:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions = append(b.Instructions, MakeInstructionEqual(p1, p2, p3))
+		case TokenType_NotEqual:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions = append(b.Instructions, MakeInstructionNotEqual(p1, p2, p3))
+		case TokenType_LessThan:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions = append(b.Instructions, MakeInstructionLessThan(p1, p2, p3))
+		case TokenType_LessThanEqual:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions = append(b.Instructions, MakeInstructionLessThanEqual(p1, p2, p3))
+		case TokenType_GreaterThan:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions = append(b.Instructions, MakeInstructionGreaterThan(p1, p2, p3))
+		case TokenType_GreaterThanEqual:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions = append(b.Instructions, MakeInstructionGreaterThanEqual(p1, p2, p3))
+		case TokenType_Not:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			b.Instructions = append(b.Instructions, MakeInstructionNot(p1, p2))
 		default:
 			p.fail(shared.ErrUnexpectedToken, tok.Type.String())
 		}
@@ -248,14 +282,14 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 	case TokenType_BoolType:
 		return MakeKindBool()
 	case TokenType_ListType:
-		p.expect(TokenType_LessThan, shared.ErrUnexpectedToken)
+		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
 		subKind := p.parseKind(p.next().Type)
-		p.expect(TokenType_GreaterThan, shared.ErrUnexpectedToken)
+		p.expect(TokenType_RightPointy, shared.ErrUnexpectedToken)
 		return MakeKindList(subKind)
 	case TokenType_TupleType:
-		p.expect(TokenType_LessThan, shared.ErrUnexpectedToken)
+		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
 		subKinds := make([]KindInfo, 0)
-		for !p.match(TokenType_GreaterThan) {
+		for !p.match(TokenType_RightPointy) {
 			subKind := p.parseKind(p.next().Type)
 			subKinds = append(subKinds, subKind)
 			p.match(TokenType_Comma)

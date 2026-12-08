@@ -21,6 +21,13 @@ const (
 	Opcode_TupleNew
 	Opcode_TupleSet
 	Opcode_TupleGet
+	Opcode_Equal
+	Opcode_NotEqual
+	Opcode_LessThan
+	Opcode_LessThanEqual
+	Opcode_GreaterThan
+	Opcode_GreaterThanEqual
+	Opcode_Not
 )
 
 type Instruction struct {
@@ -101,6 +108,34 @@ func MakeInstructionTupleSet(param1, param2, param3 int) Instruction {
 
 func MakeInstructionTupleGet(param1, param2, param3 int) Instruction {
 	return makeInstruction(Opcode_TupleGet, param1, param2, param3)
+}
+
+func MakeInstructionEqual(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_Equal, param1, param2, param3)
+}
+
+func MakeInstructionNotEqual(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_NotEqual, param1, param2, param3)
+}
+
+func MakeInstructionLessThan(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_LessThan, param1, param2, param3)
+}
+
+func MakeInstructionLessThanEqual(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_LessThanEqual, param1, param2, param3)
+}
+
+func MakeInstructionGreaterThan(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_GreaterThan, param1, param2, param3)
+}
+
+func MakeInstructionGreaterThanEqual(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_GreaterThanEqual, param1, param2, param3)
+}
+
+func MakeInstructionNot(param1, param2 int) Instruction {
+	return makeInstruction(Opcode_Not, param1, param2, 0)
 }
 
 // Values

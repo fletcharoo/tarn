@@ -42,8 +42,8 @@ const (
 	TokenType_BoolTrue
 	TokenType_BoolFalse
 	TokenType_BoolType
-	TokenType_GreaterThan
-	TokenType_LessThan
+	TokenType_LeftPointy
+	TokenType_RightPointy
 	TokenType_ListType
 	TokenType_ListNew
 	TokenType_ListAdd
@@ -55,44 +55,58 @@ const (
 	TokenType_TupleNew
 	TokenType_TupleSet
 	TokenType_TupleGet
+	TokenType_Equal
+	TokenType_NotEqual
+	TokenType_LessThan
+	TokenType_LessThanEqual
+	TokenType_GreaterThan
+	TokenType_GreaterThanEqual
+	TokenType_Not
 )
 
 var (
 	TokenTypeStringMap map[tokenType]string = map[tokenType]string{
-		TokenType_Undefined:     "Undefined",
-		TokenType_EOF:           "EOF",
-		TokenType_Result:        "Result",
-		TokenType_Local:         "Local",
-		TokenType_Exit:          "Exit",
-		TokenType_BlockStart:    "BlockStart",
-		TokenType_BlockLabel:    "BlockLabel",
-		TokenType_BlockEnd:      "BlockExit",
-		TokenType_RegisterLabel: "RegisterLabel",
-		TokenType_Add:           "Add",
-		TokenType_Sub:           "Sub",
-		TokenType_Mul:           "Mul",
-		TokenType_Div:           "Div",
-		TokenType_Concat:        "Concat",
-		TokenType_Comma:         "Comma",
-		TokenType_Copy:          "Copy",
-		TokenType_StringLiteral: "StringLiteral",
-		TokenType_StringType:    "StringType",
-		TokenType_NumberLiteral: "NumberLiteral",
-		TokenType_NumberType:    "NumberType",
-		TokenType_BoolTrue:      "BoolTrue",
-		TokenType_BoolFalse:     "BoolFalse",
-		TokenType_BoolType:      "BoolType",
-		TokenType_ListType:      "ListType",
-		TokenType_ListNew:       "ListNew",
-		TokenType_ListAdd:       "ListAdd",
-		TokenType_ListSet:       "ListSet",
-		TokenType_ListGet:       "ListGet",
-		TokenType_ListDel:       "ListDel",
-		TokenType_ListLen:       "ListLen",
-		TokenType_TupleType:     "TupleType",
-		TokenType_TupleNew:      "TupleNew",
-		TokenType_TupleSet:      "TupleSet",
-		TokenType_TupleGet:      "TupleGet",
+		TokenType_Undefined:        "Undefined",
+		TokenType_EOF:              "EOF",
+		TokenType_Result:           "Result",
+		TokenType_Local:            "Local",
+		TokenType_Exit:             "Exit",
+		TokenType_BlockStart:       "BlockStart",
+		TokenType_BlockLabel:       "BlockLabel",
+		TokenType_BlockEnd:         "BlockExit",
+		TokenType_RegisterLabel:    "RegisterLabel",
+		TokenType_Add:              "Add",
+		TokenType_Sub:              "Sub",
+		TokenType_Mul:              "Mul",
+		TokenType_Div:              "Div",
+		TokenType_Concat:           "Concat",
+		TokenType_Comma:            "Comma",
+		TokenType_Copy:             "Copy",
+		TokenType_StringLiteral:    "StringLiteral",
+		TokenType_StringType:       "StringType",
+		TokenType_NumberLiteral:    "NumberLiteral",
+		TokenType_NumberType:       "NumberType",
+		TokenType_BoolTrue:         "BoolTrue",
+		TokenType_BoolFalse:        "BoolFalse",
+		TokenType_BoolType:         "BoolType",
+		TokenType_ListType:         "ListType",
+		TokenType_ListNew:          "ListNew",
+		TokenType_ListAdd:          "ListAdd",
+		TokenType_ListSet:          "ListSet",
+		TokenType_ListGet:          "ListGet",
+		TokenType_ListDel:          "ListDel",
+		TokenType_ListLen:          "ListLen",
+		TokenType_TupleType:        "TupleType",
+		TokenType_TupleNew:         "TupleNew",
+		TokenType_TupleSet:         "TupleSet",
+		TokenType_TupleGet:         "TupleGet",
+		TokenType_Equal:            "Equal",
+		TokenType_NotEqual:         "NotEqual",
+		TokenType_LessThan:         "LessThan",
+		TokenType_LessThanEqual:    "LessThanEqual",
+		TokenType_GreaterThan:      "GreaterThan",
+		TokenType_GreaterThanEqual: "GreaterThanEqual",
+		TokenType_Not:              "Not",
 	}
 
 	TokenTypeKeywords map[string]Token = map[string]Token{
@@ -123,11 +137,18 @@ var (
 		"tuple_new": {Type: TokenType_TupleNew},
 		"tuple_set": {Type: TokenType_TupleSet},
 		"tuple_get": {Type: TokenType_TupleGet},
+		"eq":        {Type: TokenType_Equal},
+		"neq":       {Type: TokenType_NotEqual},
+		"lt":        {Type: TokenType_LessThan},
+		"lte":       {Type: TokenType_LessThanEqual},
+		"gt":        {Type: TokenType_GreaterThan},
+		"gte":       {Type: TokenType_GreaterThanEqual},
+		"not":       {Type: TokenType_Not},
 	}
 
 	TokenTypeSymbolMap map[rune]Token = map[rune]Token{
-		'<': {Type: TokenType_LessThan},
-		'>': {Type: TokenType_GreaterThan},
+		'<': {Type: TokenType_LeftPointy},
+		'>': {Type: TokenType_RightPointy},
 		',': {Type: TokenType_Comma},
 	}
 )

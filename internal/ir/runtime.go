@@ -80,6 +80,33 @@ func (p *Program) runBlock(b BlockInfo) any {
 			index := int(b.Registers[instr.Param3].Value.(float64))
 			value := b.Registers[instr.Param1].Value.([]any)[index]
 			b.Registers[instr.Param2].Value = value
+		case Opcode_Equal:
+			v1 := b.Registers[instr.Param2].Value
+			v2 := b.Registers[instr.Param3].Value
+			b.Registers[instr.Param1].Value = v1 == v2
+		case Opcode_NotEqual:
+			v1 := b.Registers[instr.Param2].Value
+			v2 := b.Registers[instr.Param3].Value
+			b.Registers[instr.Param1].Value = v1 != v2
+		case Opcode_LessThan:
+			v1 := b.Registers[instr.Param2].Value.(float64)
+			v2 := b.Registers[instr.Param3].Value.(float64)
+			b.Registers[instr.Param1].Value = v1 < v2
+		case Opcode_LessThanEqual:
+			v1 := b.Registers[instr.Param2].Value.(float64)
+			v2 := b.Registers[instr.Param3].Value.(float64)
+			b.Registers[instr.Param1].Value = v1 <= v2
+		case Opcode_GreaterThan:
+			v1 := b.Registers[instr.Param2].Value.(float64)
+			v2 := b.Registers[instr.Param3].Value.(float64)
+			b.Registers[instr.Param1].Value = v1 > v2
+		case Opcode_GreaterThanEqual:
+			v1 := b.Registers[instr.Param2].Value.(float64)
+			v2 := b.Registers[instr.Param3].Value.(float64)
+			b.Registers[instr.Param1].Value = v1 >= v2
+		case Opcode_Not:
+			v1 := b.Registers[instr.Param2].Value.(bool)
+			b.Registers[instr.Param1].Value = !v1
 		}
 	}
 
