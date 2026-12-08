@@ -204,6 +204,13 @@ func (l *Lexer) GetToken() (Token, error) {
 			continue
 		}
 
+		if r == '#' {
+			if err = l.skipComments(); err != nil {
+				return Token{}, err
+			}
+			continue
+		}
+
 		if unicode.IsNumber(r) {
 			return l.getTokenNumber()
 		}
@@ -227,7 +234,11 @@ func (l *Lexer) GetToken() (Token, error) {
 }
 
 func (l *Lexer) skipWhitespace() {
-	for l.index < len(l.input) && unicode.IsSpace(l.input[l.index]) {
+	for l.index < len(l.input) && (unicode.IsSpace(l.input[l.index]) || l.input[l.index] == '#') {
+		if l.input[l.index] == '#' {
+			l.skipComments()
+			continue
+		}
 		l.index++
 	}
 }
