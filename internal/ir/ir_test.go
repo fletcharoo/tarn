@@ -591,6 +591,139 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: false,
 		},
+		"jmp": {
+			input: `
+					start @0
+					  result num
+					  local 10
+					  local 2
+					  add %0 %0 %1
+					  add %0 %0 %1
+					  add %0 %0 %1
+					  jmp :here
+					  add %0 %0 %1
+					  add %0 %0 %1
+					  :here
+					  exit %0
+					end
+				`,
+			expected: float64(16),
+		},
+		"jif_true": {
+			input: `
+					start @0
+					  result num
+					  local true
+					  local 0
+					  local 1
+					  local 2
+					  jif %0 :then :else
+					  :then
+					  copy %1 %2
+					  jmp :end
+					  :else
+					  copy %1 %3
+					  :end
+					  exit %1
+					end
+				`,
+			expected: float64(1),
+		},
+		"jif_false": {
+			input: `
+					start @0
+					  result num
+					  local false
+					  local 0
+					  local 1
+					  local 2
+					  jif %0 :then :else
+					  :then
+					  copy %1 %2
+					  jmp :end
+					  :else
+					  copy %1 %3
+					  :end
+					  exit %1
+					end
+				`,
+			expected: float64(2),
+		},
+		"jif_comparison": {
+			input: `
+					start @0
+					  result num
+					  local 3
+					  local 7
+					  local bool
+					  local num
+					  gt %2 %0 %1
+					  jif %2 :then :else
+					  :then
+					  copy %3 %0
+					  jmp :end
+					  :else
+					  copy %3 %1
+					  :end
+					  exit %3
+					end
+				`,
+			expected: float64(7),
+		},
+		"jif_loop": {
+			input: `
+					start @0
+					  result num
+					  local 0
+					  local 5
+					  local 1
+					  local bool
+					  local 0
+					  :loop
+					  lt %3 %0 %1
+					  jif %3 :body :done
+					  :body
+					  add %4 %4 %0
+					  add %0 %0 %2
+					  jmp :loop
+					  :done
+					  exit %4
+					end
+				`,
+			expected: float64(10),
+		},
+		"jif_backward": {
+			input: `
+					start @0
+					  result num
+					  local 5
+					  local 1
+					  local 0
+					  local bool
+					  :loop
+					  sub %0 %0 %1
+					  gt %3 %0 %2
+					  jif %3 :loop :done
+					  :done
+					  exit %0
+					end
+				`,
+			expected: float64(0),
+		},
+		"jif_same_label": {
+			input: `
+					start @0
+					  result num
+					  local true
+					  local 1
+					  jif %0 :next :next
+					  add %1 %1 %1
+					  :next
+					  exit %1
+					end
+				`,
+			expected: float64(1),
+		},
 	}
 
 	for name, tc := range testCases {
@@ -598,6 +731,7 @@ func Test_ir(t *testing.T) {
 			l := NewLexer(tc.input)
 			program, err := Parse(l)
 			require.NoError(t, err)
+			program.Preprocess()
 			err = program.Validate()
 			require.NoError(t, err)
 			actual := program.Run()

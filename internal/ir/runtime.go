@@ -16,7 +16,9 @@ func (p *Program) runBlock(b BlockInfo) any {
 		b.Registers[i] = b.Declarations[i]
 	}
 
-	for _, instr := range b.Instructions {
+	for pc := 0; pc < len(b.Instructions); pc++ {
+		instr := b.Instructions[pc]
+
 		switch instr.Type {
 		case Opcode_Exit:
 			return b.Registers[instr.Param1].Value
@@ -107,6 +109,17 @@ func (p *Program) runBlock(b BlockInfo) any {
 		case Opcode_Not:
 			v1 := b.Registers[instr.Param2].Value.(bool)
 			b.Registers[instr.Param1].Value = !v1
+		case Opcode_LineLabel:
+			continue
+		case Opcode_Jump:
+			pc = b.LineLabels[instr.Param1]
+		case Opcode_JumpIf:
+			v1 := b.Registers[instr.Param1].Value.(bool)
+			if v1 {
+				pc = b.LineLabels[instr.Param2]
+			} else {
+				pc = b.LineLabels[instr.Param3]
+			}
 		}
 	}
 

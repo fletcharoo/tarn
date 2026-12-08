@@ -28,6 +28,9 @@ const (
 	Opcode_GreaterThan
 	Opcode_GreaterThanEqual
 	Opcode_Not
+	Opcode_LineLabel
+	Opcode_Jump
+	Opcode_JumpIf
 )
 
 type Instruction struct {
@@ -136,6 +139,18 @@ func MakeInstructionGreaterThanEqual(param1, param2, param3 int) Instruction {
 
 func MakeInstructionNot(param1, param2 int) Instruction {
 	return makeInstruction(Opcode_Not, param1, param2, 0)
+}
+
+func MakeInstructionLineLabel(param1 int) Instruction {
+	return makeInstruction(Opcode_LineLabel, param1, 0, 0)
+}
+
+func MakeInstructionJump(param1 int) Instruction {
+	return makeInstruction(Opcode_Jump, param1, 0, 0)
+}
+
+func MakeInstructionJumpIf(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_JumpIf, param1, param2, param3)
 }
 
 // Values
@@ -314,6 +329,7 @@ type BlockInfo struct {
 	Instructions Instructions
 	Registers    []Value
 	Declarations []Value
+	LineLabels   []int
 }
 
 type Instructions []Instruction

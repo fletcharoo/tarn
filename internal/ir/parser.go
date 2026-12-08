@@ -8,8 +8,10 @@ import (
 )
 
 type Parser struct {
-	lexer  *Lexer
-	buffer *Token
+	lexer             *Lexer
+	buffer            *Token
+	lineLabelsCounter int
+	lineLabels        map[string]int
 }
 
 func (p *Parser) fail(err error, params ...any) {
@@ -71,6 +73,17 @@ func (p *Parser) noerr(err error, params ...any) {
 	}
 }
 
+func (p *Parser) addLineLabel(label string) int {
+	if n, ok := p.lineLabels[label]; ok {
+		return n
+	}
+
+	n := p.lineLabelsCounter
+	p.lineLabels[label] = n
+	p.lineLabelsCounter++
+	return n
+}
+
 func Parse(l *Lexer) (program Program, err error) {
 	p := &Parser{
 		lexer: l,
@@ -114,6 +127,8 @@ func (p *Parser) parse() Program {
 }
 
 func (p *Parser) parseBlock() BlockInfo {
+	p.lineLabelsCounter = 0
+	p.lineLabels = make(map[string]int)
 	b := BlockInfo{
 		BlockID: p.parseBlockLabel(),
 	}
@@ -265,6 +280,17 @@ func (p *Parser) parseBlock() BlockInfo {
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionNot(p1, p2))
+		case TokenType_LineLabel:
+			labelNum := p.addLineLabel(tok.Value)
+			b.Instructions.Add(MakeInstructionLineLabel(labelNum))
+		case TokenType_Jump:
+			labelNum := p.addLineLabel(p.parseLineLabel())
+			b.Instructions.Add(MakeInstructionJump(labelNum))
+		case TokenType_JumpIf:
+			p1 := p.parseRegisterLabel()
+			ifLabelNum := p.addLineLabel(p.parseLineLabel())
+			elseLabelNum := p.addLineLabel(p.parseLineLabel())
+			b.Instructions.Add(MakeInstructionJumpIf(p1, ifLabelNum, elseLabelNum))
 		default:
 			p.fail(shared.ErrUnexpectedToken, tok.Type.String())
 		}
@@ -314,4 +340,9 @@ func (p *Parser) parseBlockLabel() int {
 
 func (p *Parser) parseRegisterLabel() int {
 	return p.parseLabel(TokenType_RegisterLabel)
+}
+
+func (p *Parser) parseLineLabel() string {
+	tok := p.expect(TokenType_LineLabel, shared.ErrUnexpectedToken)
+	return tok.Value
 }

@@ -62,6 +62,9 @@ const (
 	TokenType_GreaterThan
 	TokenType_GreaterThanEqual
 	TokenType_Not
+	TokenType_LineLabel
+	TokenType_Jump
+	TokenType_JumpIf
 )
 
 var (
@@ -107,6 +110,9 @@ var (
 		TokenType_GreaterThan:      "GreaterThan",
 		TokenType_GreaterThanEqual: "GreaterThanEqual",
 		TokenType_Not:              "Not",
+		TokenType_LineLabel:        "LineLabel",
+		TokenType_Jump:             "Jump",
+		TokenType_JumpIf:           "JumpIf",
 	}
 
 	TokenTypeKeywords map[string]Token = map[string]Token{
@@ -144,6 +150,8 @@ var (
 		"gt":        {Type: TokenType_GreaterThan},
 		"gte":       {Type: TokenType_GreaterThanEqual},
 		"not":       {Type: TokenType_Not},
+		"jmp":       {Type: TokenType_Jump},
+		"jif":       {Type: TokenType_JumpIf},
 	}
 
 	TokenTypeSymbolMap map[rune]Token = map[rune]Token{
@@ -260,6 +268,16 @@ func (l *Lexer) GetToken() (Token, error) {
 			}
 			return Token{
 				Type:  TokenType_RegisterLabel,
+				Value: label,
+			}, nil
+		case ':':
+			l.index++
+			label, err := l.getLabel()
+			if err != nil {
+				return Token{}, err
+			}
+			return Token{
+				Type:  TokenType_LineLabel,
 				Value: label,
 			}, nil
 		case '#':

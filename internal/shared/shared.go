@@ -44,6 +44,7 @@ var (
 	ErrInvalidTypeParams      = errors.New("invalid type parameters")
 	ErrTypeMismatch           = errors.New("value does not match declared type")
 	ErrBlockAlreadyExists     = errors.New("block already exists")
+	ErrLineLabelNotDeclared   = errors.New("line label has not been declared")
 )
 
 type ParseError struct {

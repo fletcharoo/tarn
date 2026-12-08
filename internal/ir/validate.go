@@ -77,6 +77,15 @@ func (b BlockInfo) checkDeclarationBool(regNum int) {
 	}
 }
 
+func (b BlockInfo) checkLineLabel(labelNum int) {
+	if len(b.LineLabels) <= labelNum {
+		b.fail(shared.ErrLineLabelNotDeclared, labelNum)
+	}
+	if b.LineLabels[labelNum] < 0 {
+		b.fail(shared.ErrLineLabelNotDeclared, labelNum)
+	}
+}
+
 func (b BlockInfo) expectKind(k1 kindType, k2 kindType, err error, params ...any) {
 	if k1 != k2 {
 		b.fail(err, params...)
@@ -216,6 +225,15 @@ func (b BlockInfo) validateBlock() {
 		case Opcode_Not:
 			b.checkDeclarationBool(instr.Param1)
 			b.checkDeclarationBool(instr.Param2)
+		case Opcode_LineLabel:
+			continue
+		case Opcode_Jump:
+			b.checkLineLabel(instr.Param1)
+		case Opcode_JumpIf:
+			v1 := b.getDeclaration(instr.Param1)
+			b.expectKind(v1.Kind.KindType, Kind_Bool, shared.ErrRegisterNotBool, instr.Param1)
+			b.checkLineLabel(instr.Param2)
+			b.checkLineLabel(instr.Param3)
 		}
 	}
 
