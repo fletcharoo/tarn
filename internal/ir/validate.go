@@ -132,7 +132,7 @@ func (b BlockInfo) validateBlock() error {
 			if err != nil {
 				return err
 			}
-			if from.Kind.KindType != target.Kind.Params[0].KindType {
+			if !IsSameKind(from.Kind, target.Kind.Params[0]) {
 				return fmt.Errorf("%w: %d %d", shared.ErrRegisterNotListKind, instr.Param1, instr.Param2)
 			}
 		case Opcode_ListSet:
@@ -159,7 +159,7 @@ func (b BlockInfo) validateBlock() error {
 			if err != nil {
 				return err
 			}
-			if value.Kind.KindType != target.Kind.Params[0].KindType {
+			if !IsSameKind(value.Kind, target.Kind.Params[0]) {
 				return fmt.Errorf("%w: %d %d", shared.ErrRegisterNotListKind, instr.Param1, instr.Param3)
 			}
 		case Opcode_ListGet:
@@ -178,7 +178,7 @@ func (b BlockInfo) validateBlock() error {
 			if err != nil {
 				return err
 			}
-			if to.Kind.KindType != from.Kind.Params[0].KindType {
+			if !IsSameKind(to.Kind, from.Kind.Params[0]) {
 				return fmt.Errorf("%w: %d %d", shared.ErrRegisterNotListKind, instr.Param1, instr.Param2)
 			}
 
