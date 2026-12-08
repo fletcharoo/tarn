@@ -9,8 +9,18 @@ import (
 	"github.com/fletcharoo/tarn/internal/shared"
 )
 
+type tokenType int
+
+func (t tokenType) String() string {
+	s, ok := TokenTypeStringMap[t]
+	if !ok {
+		return TokenTypeStringMap[TokenType_Undefined]
+	}
+	return s
+}
+
 const (
-	TokenType_Undefined = iota
+	TokenType_Undefined tokenType = iota
 	TokenType_EOF
 	TokenType_Label
 	TokenType_StringLiteral
@@ -43,22 +53,16 @@ const (
 )
 
 type Token struct {
-	Type  int
+	Type  tokenType
 	Value string
 }
 
 func (t Token) String() string {
-	s, ok := TokenTypeStringMap[t.Type]
-
-	if !ok {
-		return TokenTypeStringMap[TokenType_Undefined]
-	}
-
-	return s
+	return t.Type.String() + ": " + t.Value
 }
 
 var (
-	TokenTypeStringMap map[int]string = map[int]string{
+	TokenTypeStringMap map[tokenType]string = map[tokenType]string{
 		TokenType_Undefined:        "Undefined",
 		TokenType_EOF:              "EOF",
 		TokenType_Label:            "Label",

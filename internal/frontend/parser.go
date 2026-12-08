@@ -53,7 +53,7 @@ func (p *Parser) parseProgram() BlockEval {
 	}
 }
 
-func (p *Parser) parseStatements(closer int) []Expr {
+func (p *Parser) parseStatements(closer tokenType) []Expr {
 	var statements []Expr
 	for !p.match(closer) {
 		if p.check(TokenType_EOF) || p.check(TokenType_CloseParan) || p.check(TokenType_CloseBracket) {
@@ -258,11 +258,11 @@ func (p *Parser) next() Token {
 	return tok
 }
 
-func (p *Parser) check(t int) bool {
+func (p *Parser) check(t tokenType) bool {
 	return p.peek().Type == t
 }
 
-func (p *Parser) match(t int) bool {
+func (p *Parser) match(t tokenType) bool {
 	if !p.check(t) {
 		return false
 	}
@@ -271,7 +271,7 @@ func (p *Parser) match(t int) bool {
 	return true
 }
 
-func (p *Parser) expect(t int, err error, params ...any) Token {
+func (p *Parser) expect(t tokenType, err error, params ...any) Token {
 	if !p.check(t) {
 		p.fail(fmt.Errorf("%w: expected %s, got %s", err, TokenTypeStringMap[t], TokenTypeStringMap[p.peek().Type]), params...)
 	}

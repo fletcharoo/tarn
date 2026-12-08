@@ -86,7 +86,7 @@ type IndexSet struct {
 	Value  Expr
 }
 
-var validOperationSymbols map[int]struct{} = map[int]struct{}{
+var validOperationSymbols map[tokenType]struct{} = map[tokenType]struct{}{
 	TokenType_Plus:         {},
 	TokenType_Hyphen:       {},
 	TokenType_Asterisk:     {},
@@ -95,7 +95,7 @@ var validOperationSymbols map[int]struct{} = map[int]struct{}{
 }
 
 type Operation struct {
-	OperatorType int
+	OperatorType tokenType
 	Left         Expr
 	Right        Expr
 }
