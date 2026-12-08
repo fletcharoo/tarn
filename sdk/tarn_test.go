@@ -14,6 +14,142 @@ func Test_Run(t *testing.T) {
 		input    string
 		expected any
 	}{
+		"match_number": {
+			input: `
+				match 2 [
+					0 "zero"
+					2 "two"
+					_ "other"
+				]
+				`,
+			expected: "two",
+		},
+		"match_default": {
+			input: `
+				match 5 [
+					0 "zero"
+					1 "one"
+					_ "other"
+				]
+				`,
+			expected: "other",
+		},
+		"match_string": {
+			input: `
+				match "b" [
+					"a" 1
+					"b" 2
+					_ 3
+				]
+				`,
+			expected: float64(2),
+		},
+		"match_bool_true": {
+			input: `
+				b = true
+				match b [
+					true "yes"
+					false "no"
+				]
+				`,
+			expected: "yes",
+		},
+		"match_bool_false": {
+			input: `
+				b = false
+				match b [
+					true "yes"
+					false "no"
+				]
+				`,
+			expected: "no",
+		},
+		"match_guard": {
+			input: `
+				big = false
+				small = true
+				match [
+					big "big"
+					small "small"
+					_ "none"
+				]
+				`,
+			expected: "small",
+		},
+		"match_guard_default": {
+			input: `
+				big = false
+				match [
+					big "big"
+					_ "none"
+				]
+				`,
+			expected: "none",
+		},
+		"match_assign": {
+			input: `
+				x = match 1 [
+					1 10
+					_ 20
+				]
+				x + 1
+				`,
+			expected: float64(11),
+		},
+		"match_in_operation": {
+			input: `
+				1 + match 2 [
+					2 3
+					_ 4
+				]
+				`,
+			expected: float64(4),
+		},
+		"match_nested": {
+			input: `
+				match 1 [
+					1 match 2 [
+						2 "a"
+						_ "b"
+					]
+					_ "c"
+				]
+				`,
+			expected: "a",
+		},
+		"match_arm_block": {
+			input: `
+				match 1 [
+					1 (y = 2; y * 3)
+					_ 0
+				]
+				`,
+			expected: float64(6),
+		},
+		"match_arm_mutates_outer": {
+			input: `
+				x mutable = 0
+				match 2 [
+					1 (x = 5)
+					_ (x = 6)
+				]
+				x
+				`,
+			expected: float64(6),
+		},
+		"match_list_result": {
+			input: `
+				match 1 [
+					1 {1, 2}
+					_ {3, 4}
+				].(1)
+				`,
+			expected: float64(2),
+		},
+		"match_one_line": {
+			input:    `match 1 [_ "other"]`,
+			expected: "other",
+		},
 		"string_literal": {
 			input:    `"hello world"`,
 			expected: "hello world",
@@ -866,6 +1002,81 @@ func Test_Run_Error(t *testing.T) {
 		"empty": {
 			input:    ``,
 			expected: shared.ErrEmptyBlock,
+		},
+		"match_no_arms": {
+			input:    `match 1 []`,
+			expected: shared.ErrMatchNoArms,
+		},
+		"match_default_not_last": {
+			input: `
+				match 1 [
+					_ 1
+					1 2
+				]
+				`,
+			expected: shared.ErrMatchDefaultNotLast,
+		},
+		"match_not_exhaustive": {
+			input: `
+				match 1 [
+					1 2
+				]
+				`,
+			expected: shared.ErrMatchNotExhaustive,
+		},
+		"match_guard_not_exhaustive": {
+			input: `
+				b = true
+				match [
+					b 1
+				]
+				`,
+			expected: shared.ErrMatchNotExhaustive,
+		},
+		"match_guard_not_bool": {
+			input: `
+				match [
+					1 2
+					_ 3
+				]
+				`,
+			expected: shared.ErrMatchGuardNotBool,
+		},
+		"match_pattern_kind": {
+			input: `
+				match 1 [
+					"a" 2
+					_ 3
+				]
+				`,
+			expected: shared.ErrMatchPatternKind,
+		},
+		"match_arm_kind_mismatch": {
+			input: `
+				match 1 [
+					1 2
+					_ "a"
+				]
+				`,
+			expected: shared.ErrMatchArmKindMismatch,
+		},
+		"match_type_arm": {
+			input: `
+				match 1 [
+					n number 2
+				]
+				`,
+			expected: shared.ErrMatchTypeArmNotSupport,
+		},
+		"match_arm_scope": {
+			input: `
+				match 1 [
+					1 (y = 2)
+					_ (y = 3)
+				]
+				y
+				`,
+			expected: shared.ErrVariableNotDefined,
 		},
 		"unexpected_token": {
 			input:    `~`,

@@ -45,6 +45,14 @@ var (
 	ErrTypeMismatch           = errors.New("value does not match declared type")
 	ErrBlockAlreadyExists     = errors.New("block already exists")
 	ErrLineLabelNotDeclared   = errors.New("line label has not been declared")
+	ErrMatchNoArms            = errors.New("match has no arms; match must have at least 1 arm")
+	ErrMatchDefaultNotLast    = errors.New("match default arm is not last; \"_\" must be the last arm")
+	ErrMatchInvalidPattern    = errors.New("invalid match pattern; expected a literal, \"_\", or a label and type")
+	ErrMatchNotExhaustive     = errors.New("match is not exhaustive; match must have exactly 1 \"_\" arm")
+	ErrMatchGuardNotBool      = errors.New("match guard is not of kind bool")
+	ErrMatchPatternKind       = errors.New("match pattern is not the same kind as the match subject")
+	ErrMatchArmKindMismatch   = errors.New("match arms have different kinds; every arm must result in the same kind")
+	ErrMatchTypeArmNotSupport = errors.New("match type arms are not yet supported")
 )
 
 type ParseError struct {

@@ -52,6 +52,8 @@ const (
 	TokenType_OpenListIndex
 	TokenType_Newline
 	TokenType_Semicolon
+	TokenType_Match
+	TokenType_Underscore
 )
 
 type Token struct {
@@ -96,6 +98,8 @@ var (
 		TokenType_OpenListIndex:    "OpenListIndex",
 		TokenType_Newline:          "Newline",
 		TokenType_Semicolon:        "Semicolon",
+		TokenType_Match:            "Match",
+		TokenType_Underscore:       "Underscore",
 	}
 
 	TokenTypeSymbolMap map[string]Token = map[string]Token{
@@ -128,6 +132,8 @@ var (
 		"true":    {Type: TokenType_BoolTrue},
 		"false":   {Type: TokenType_BoolFalse},
 		"mutable": {Type: TokenType_Mutable},
+		"match":   {Type: TokenType_Match},
+		"_":       {Type: TokenType_Underscore},
 	}
 
 	ErrInvalidRune      = errors.New("invalid rune")

@@ -23,6 +23,12 @@ func Compile(input BlockEval) (ir.Program, error) {
 type blockBuilder struct {
 	block  ir.BlockInfo
 	scopes []map[string]variableInfo
+	labels int
+}
+
+func (b *blockBuilder) newLabel() int {
+	b.labels++
+	return b.labels - 1
 }
 
 func (b *blockBuilder) pushScope() {
@@ -193,6 +199,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return c.compileIndex(b, e)
 	case IndexSet:
 		return c.compileIndexSet(b, e)
+	case Match:
+		return c.compileMatch(b, e)
 	default:
 		return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, expr)
 	}
@@ -409,6 +417,106 @@ func (c *Compiler) compileSet(b *blockBuilder, target Expr, index Expr, valueReg
 	}
 
 	return targetReg, nil
+}
+
+func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
+	subjectReg := -1
+	if match.Subject != nil {
+		reg, err := c.compileExpr(b, match.Subject)
+		if err != nil {
+			return 0, err
+		}
+		subjectReg = reg
+	}
+
+	resultReg := -1
+	endLabel := b.newLabel()
+	for _, arm := range match.Arms {
+		nextLabel := b.newLabel()
+		if !arm.Default {
+			condReg, err := c.compileMatchCondition(b, arm, subjectReg)
+			if err != nil {
+				return 0, err
+			}
+
+			bodyLabel := b.newLabel()
+			b.addInstruction(ir.MakeInstructionJumpIf(condReg, bodyLabel, nextLabel))
+			b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
+		}
+
+		bodyReg, err := c.compileExpr(b, arm.Body)
+		if err != nil {
+			return 0, err
+		}
+
+		if resultReg == -1 {
+			resultReg = b.declareRegister(ir.Value{Kind: b.getRegisterKind(bodyReg)})
+		}
+
+		if !ir.IsSameKind(b.getRegisterKind(resultReg), b.getRegisterKind(bodyReg)) {
+			return 0, shared.ErrMatchArmKindMismatch
+		}
+
+		b.addInstruction(ir.MakeInstructionCopy(resultReg, bodyReg))
+		b.addInstruction(ir.MakeInstructionJump(endLabel))
+		b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
+	}
+	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+
+	if !isMatchExhaustive(match) {
+		return 0, shared.ErrMatchNotExhaustive
+	}
+
+	return resultReg, nil
+}
+
+func (c *Compiler) compileMatchCondition(b *blockBuilder, arm MatchArm, subjectReg int) (int, error) {
+	if arm.Type != nil {
+		return 0, shared.ErrMatchTypeArmNotSupport
+	}
+
+	patternReg, err := c.compileExpr(b, arm.Pattern)
+	if err != nil {
+		return 0, err
+	}
+
+	if subjectReg == -1 {
+		if b.getRegisterKind(patternReg).KindType != ir.Kind_Bool {
+			return 0, shared.ErrMatchGuardNotBool
+		}
+		return patternReg, nil
+	}
+
+	if !ir.IsSameKind(b.getRegisterKind(subjectReg), b.getRegisterKind(patternReg)) {
+		return 0, shared.ErrMatchPatternKind
+	}
+
+	condReg := b.declareRegister(ir.MakeValueBool(false))
+	b.addInstruction(ir.MakeInstructionEqual(condReg, subjectReg, patternReg))
+	return condReg, nil
+}
+
+func isMatchExhaustive(match Match) bool {
+	hasTrue := false
+	hasFalse := false
+	for _, arm := range match.Arms {
+		if arm.Default {
+			return true
+		}
+
+		if match.Subject == nil {
+			continue
+		}
+
+		switch arm.Pattern.(type) {
+		case BoolLiteralTrue:
+			hasTrue = true
+		case BoolLiteralFalse:
+			hasFalse = true
+		}
+	}
+
+	return hasTrue && hasFalse
 }
 
 func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, error) {

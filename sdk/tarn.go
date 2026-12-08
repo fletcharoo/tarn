@@ -12,6 +12,7 @@ func Run(input string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	program.Preprocess()
 	if err := program.Validate(); err != nil {
 		return nil, err
 	}

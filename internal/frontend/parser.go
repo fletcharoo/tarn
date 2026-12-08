@@ -21,6 +21,11 @@ import (
 //            | "(" NEWLINE? expression ( "," NEWLINE? expression NEWLINE? )+ ")"
 //            | "[" statements "]"
 //            | "{" NEWLINE? expression NEWLINE? ( "," NEWLINE? expression NEWLINE? )* "}"
+//            | match
+// match      = "match" expression "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
+//            | "match" "[" NEWLINE? guardArm ( NEWLINE guardArm )* NEWLINE? "]"
+// valueArm   = ( "_" | NUMBER | STRING | "true" | "false" | LABEL type ) expression
+// guardArm   = ( "_" | expression ) expression
 // type       = LABEL ( "<" type ( "," type )* ">" )?
 // operator   = "+" | "-" | "*" | "/" | ".."
 //
@@ -28,6 +33,10 @@ import (
 // Statements must end with a NEWLINE, or its block's close token.
 // A ";" must be followed by another statement on the same line.
 // "(" is a tuple only if its first expression is directly followed by ",", else a block.
+// "match" directly followed by "[" has no subject; its arms are bool guards.
+// "match" followed by an expression compares the subject against each valueArm's literal.
+// A "LABEL type" valueArm matches when the subject is of that type, binding it to LABEL in the arm's expression.
+// "_" is its own token, never a LABEL. It matches anything and must be the last arm.
 // "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
 
 func Parse(l *Lexer) (program BlockEval, err error) {
@@ -223,6 +232,8 @@ func (p *Parser) parseBase() Expr {
 		}
 	case TokenType_OpenBrace:
 		return p.parseList()
+	case TokenType_Match:
+		return p.parseMatch()
 	default:
 		p.fail(shared.ErrUnexpectedToken, tok.Type)
 	}
@@ -286,6 +297,73 @@ func (p *Parser) parseList() Expr {
 	return ListLiteral{
 		Values: values,
 	}
+}
+
+func (p *Parser) parseMatch() Expr {
+	var subject Expr
+	if !p.check(TokenType_OpenBracket) {
+		subject = p.parseExpression()
+	}
+
+	p.expect(TokenType_OpenBracket, shared.ErrUnexpectedToken)
+	p.skipNewlines()
+
+	var arms []MatchArm
+	for !p.match(TokenType_CloseBracket) {
+		if len(arms) > 0 && arms[len(arms)-1].Default {
+			p.fail(shared.ErrMatchDefaultNotLast)
+		}
+
+		arms = append(arms, p.parseMatchArm(subject != nil))
+		if !p.check(TokenType_CloseBracket) {
+			p.expect(TokenType_Newline, shared.ErrUnexpectedToken)
+		}
+	}
+
+	if len(arms) == 0 {
+		p.fail(shared.ErrMatchNoArms)
+	}
+
+	return Match{
+		Subject: subject,
+		Arms:    arms,
+	}
+}
+
+func (p *Parser) parseMatchArm(hasSubject bool) MatchArm {
+	if p.match(TokenType_Underscore) {
+		return MatchArm{
+			Default: true,
+			Body:    p.parseExpression(),
+		}
+	}
+
+	if !hasSubject {
+		guard := p.parseExpression()
+		return MatchArm{
+			Pattern: guard,
+			Body:    p.parseExpression(),
+		}
+	}
+
+	switch pattern := p.parseBase().(type) {
+	case NumberLiteral, StringLiteral, BoolLiteralTrue, BoolLiteralFalse:
+		return MatchArm{
+			Pattern: pattern,
+			Body:    p.parseExpression(),
+		}
+	case VariableReturn:
+		t := p.parseType()
+		return MatchArm{
+			Binding: pattern.Label,
+			Type:    &t,
+			Body:    p.parseExpression(),
+		}
+	default:
+		p.fail(shared.ErrMatchInvalidPattern, pattern)
+	}
+
+	return MatchArm{}
 }
 
 func (p *Parser) parseNumber(tok Token) Expr {
