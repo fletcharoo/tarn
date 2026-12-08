@@ -18,6 +18,8 @@ const (
 	ExprType_Index
 	ExprType_IndexSet
 	ExprType_Match
+	ExprType_EachList
+	ExprType_EachRange
 )
 
 type Expr interface {
@@ -38,6 +40,8 @@ func (TupleLiteral) Type() int     { return ExprType_TupleLiteral }
 func (Index) Type() int            { return ExprType_Index }
 func (IndexSet) Type() int         { return ExprType_IndexSet }
 func (Match) Type() int            { return ExprType_Match }
+func (EachList) Type() int         { return ExprType_EachList }
+func (EachRange) Type() int        { return ExprType_EachRange }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -117,6 +121,20 @@ type MatchArm struct {
 	Binding string          // not yet implemented
 	Type    *TypeAnnotation // not yet implemented
 	Body    Expr
+}
+
+type EachList struct {
+	Index string
+	Value string
+	List  Expr
+	Body  []Expr
+}
+
+type EachRange struct {
+	Value string
+	From  Expr
+	To    Expr
+	Body  []Expr
 }
 
 var validOperationSymbols map[tokenType]struct{} = map[tokenType]struct{}{

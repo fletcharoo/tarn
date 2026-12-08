@@ -54,6 +54,9 @@ const (
 	TokenType_Semicolon
 	TokenType_Match
 	TokenType_Underscore
+	TokenType_Each
+	TokenType_In
+	TokenType_To
 )
 
 type Token struct {
@@ -100,6 +103,9 @@ var (
 		TokenType_Semicolon:        "Semicolon",
 		TokenType_Match:            "Match",
 		TokenType_Underscore:       "Underscore",
+		TokenType_Each:             "Each",
+		TokenType_In:               "In",
+		TokenType_To:               "To",
 	}
 
 	TokenTypeSymbolMap map[string]Token = map[string]Token{
@@ -134,6 +140,9 @@ var (
 		"mutable": {Type: TokenType_Mutable},
 		"match":   {Type: TokenType_Match},
 		"_":       {Type: TokenType_Underscore},
+		"each":    {Type: TokenType_Each},
+		"in":      {Type: TokenType_In},
+		"to":      {Type: TokenType_To},
 	}
 
 	ErrInvalidRune      = errors.New("invalid rune")

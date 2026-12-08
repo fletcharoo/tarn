@@ -52,6 +52,14 @@ func (b *blockBuilder) declareVariable(label string, v variableInfo) {
 	b.scopes[len(b.scopes)-1][label] = v
 }
 
+func (b *blockBuilder) declareBinding(label string, register int) {
+	if label == "_" {
+		return
+	}
+
+	b.declareVariable(label, variableInfo{register: register})
+}
+
 func (b *blockBuilder) declareRegister(value ir.Value) int {
 	b.block.Declarations = append(b.block.Declarations, value)
 	return len(b.block.Declarations) - 1
@@ -201,6 +209,10 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return c.compileIndexSet(b, e)
 	case Match:
 		return c.compileMatch(b, e)
+	case EachList:
+		return c.compileEachList(b, e)
+	case EachRange:
+		return c.compileEachRange(b, e)
 	default:
 		return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, expr)
 	}
@@ -517,6 +529,96 @@ func isMatchExhaustive(match Match) bool {
 	}
 
 	return hasTrue && hasFalse
+}
+
+func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) {
+	listReg, err := c.compileExpr(b, each.List)
+	if err != nil {
+		return 0, err
+	}
+
+	listKind := b.getRegisterKind(listReg)
+	if listKind.KindType != ir.Kind_List {
+		return 0, shared.ErrEachNotList
+	}
+
+	counterReg := b.declareRegister(ir.MakeValueNumber(0))
+	zeroReg := b.declareRegister(ir.MakeValueNumber(0))
+	oneReg := b.declareRegister(ir.MakeValueNumber(1))
+	lengthReg := b.declareRegister(ir.MakeValueNumber(0))
+	conditionReg := b.declareRegister(ir.MakeValueBool(false))
+	indexReg := b.declareRegister(ir.MakeValueNumber(0))
+	valueReg := b.declareRegister(ir.Value{Kind: listKind.Params[0]})
+	loopLabel := b.newLabel()
+	bodyLabel := b.newLabel()
+	endLabel := b.newLabel()
+
+	b.addInstruction(ir.MakeInstructionCopy(counterReg, zeroReg))
+	b.addInstruction(ir.MakeInstructionLineLabel(loopLabel))
+	b.addInstruction(ir.MakeInstructionListLen(listReg, lengthReg))
+	b.addInstruction(ir.MakeInstructionLessThan(conditionReg, counterReg, lengthReg))
+	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, bodyLabel, endLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
+	b.addInstruction(ir.MakeInstructionCopy(indexReg, counterReg))
+	b.addInstruction(ir.MakeInstructionListGet(listReg, valueReg, counterReg))
+
+	b.pushScope()
+	b.declareBinding(each.Index, indexReg)
+	b.declareBinding(each.Value, valueReg)
+	bodyReg, err := c.compileExprs(b, each.Body)
+	b.popScope()
+	if err != nil {
+		return 0, err
+	}
+
+	b.addInstruction(ir.MakeInstructionAdd(counterReg, counterReg, oneReg))
+	b.addInstruction(ir.MakeInstructionJump(loopLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	return bodyReg, nil
+}
+
+func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error) {
+	fromReg, err := c.compileExpr(b, each.From)
+	if err != nil {
+		return 0, err
+	}
+
+	toReg, err := c.compileExpr(b, each.To)
+	if err != nil {
+		return 0, err
+	}
+
+	if b.getRegisterKind(fromReg).KindType != ir.Kind_Number || b.getRegisterKind(toReg).KindType != ir.Kind_Number {
+		return 0, shared.ErrEachRangeNotNumber
+	}
+
+	counterReg := b.declareRegister(ir.MakeValueNumber(0))
+	oneReg := b.declareRegister(ir.MakeValueNumber(1))
+	conditionReg := b.declareRegister(ir.MakeValueBool(false))
+	valueReg := b.declareRegister(ir.MakeValueNumber(0))
+	loopLabel := b.newLabel()
+	bodyLabel := b.newLabel()
+	endLabel := b.newLabel()
+
+	b.addInstruction(ir.MakeInstructionCopy(counterReg, fromReg))
+	b.addInstruction(ir.MakeInstructionLineLabel(loopLabel))
+	b.addInstruction(ir.MakeInstructionLessThanEqual(conditionReg, counterReg, toReg))
+	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, bodyLabel, endLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
+	b.addInstruction(ir.MakeInstructionCopy(valueReg, counterReg))
+
+	b.pushScope()
+	b.declareBinding(each.Value, valueReg)
+	bodyReg, err := c.compileExprs(b, each.Body)
+	b.popScope()
+	if err != nil {
+		return 0, err
+	}
+
+	b.addInstruction(ir.MakeInstructionAdd(counterReg, counterReg, oneReg))
+	b.addInstruction(ir.MakeInstructionJump(loopLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	return bodyReg, nil
 }
 
 func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, error) {

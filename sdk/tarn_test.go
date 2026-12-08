@@ -150,6 +150,113 @@ func Test_Run(t *testing.T) {
 			input:    `match 1 [_ "other"]`,
 			expected: "other",
 		},
+		"each_list_values": {
+			input: `
+				sum mutable = 0
+				each _, value in {1, 2, 3} [
+					sum = sum + value
+				]
+				sum
+				`,
+			expected: float64(6),
+		},
+		"each_list_indexes": {
+			input: `
+				sum mutable = 0
+				each i, _ in {5, 5, 5} [
+					sum = sum + i
+				]
+				sum
+				`,
+			expected: float64(3),
+		},
+		"each_list_strings": {
+			input: `
+				s mutable = ""
+				each _, name in {"a", "b", "c"} [
+					s = s .. name
+				]
+				s
+				`,
+			expected: "abc",
+		},
+		"each_list_variable": {
+			input: `
+				l = {1, 2}
+				sum mutable = 0
+				each _, value in l [sum = sum + value]
+				sum
+				`,
+			expected: float64(3),
+		},
+		"each_list_of_lists": {
+			input: `
+				sum mutable = 0
+				each _, l in {{1, 2}, {3}} [
+					sum = sum + l.(0)
+				]
+				sum
+				`,
+			expected: float64(4),
+		},
+		"each_range": {
+			input: `
+				sum mutable = 0
+				each i in 0 to 5 [
+					sum = sum + i
+				]
+				sum
+				`,
+			expected: float64(15),
+		},
+		"each_range_empty": {
+			input: `
+				count mutable = 0
+				each i in 5 to 0 [
+					count = count + 1
+				]
+				count
+				`,
+			expected: float64(0),
+		},
+		"each_nested": {
+			input: `
+				sum mutable = 0
+				each i in 1 to 3 [
+					each j in 1 to 2 [
+						sum = sum + (i * j)
+					]
+				]
+				sum
+				`,
+			expected: float64(18),
+		},
+		"each_result_last_value": {
+			input: `
+				each i in 1 to 3 [
+					i * 2
+				]
+				`,
+			expected: float64(6),
+		},
+		"each_result_binding": {
+			input:    `each i in 1 to 3 [i]`,
+			expected: float64(3),
+		},
+		"each_match_body": {
+			input: `
+				count mutable = 0
+				each i in 1 to 4 [
+					count = count + match i [
+						2 1
+						4 1
+						_ 0
+					]
+				]
+				count
+				`,
+			expected: float64(2),
+		},
 		"string_literal": {
 			input:    `"hello world"`,
 			expected: "hello world",
@@ -1002,6 +1109,33 @@ func Test_Run_Error(t *testing.T) {
 		"empty": {
 			input:    ``,
 			expected: shared.ErrEmptyBlock,
+		},
+		"each_not_list": {
+			input:    `each _, value in 1 [value]`,
+			expected: shared.ErrEachNotList,
+		},
+		"each_range_not_number": {
+			input:    `each i in "a" to 5 [i]`,
+			expected: shared.ErrEachRangeNotNumber,
+		},
+		"each_list_one_binding": {
+			input:    `each i in {1} [i]`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"each_empty_body": {
+			input:    `each i in 1 to 2 []`,
+			expected: shared.ErrEmptyBlock,
+		},
+		"each_binding_scope": {
+			input: `
+				each i in 1 to 2 [i]
+				i
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"each_binding_immutable": {
+			input:    `each i in 1 to 2 [i = 5]`,
+			expected: shared.ErrVariableNotMutable,
 		},
 		"match_no_arms": {
 			input:    `match 1 []`,

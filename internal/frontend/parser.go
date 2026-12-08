@@ -22,10 +22,14 @@ import (
 //            | "[" statements "]"
 //            | "{" NEWLINE? expression NEWLINE? ( "," NEWLINE? expression NEWLINE? )* "}"
 //            | match
+//            | each
 // match      = "match" expression "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
 //            | "match" "[" NEWLINE? guardArm ( NEWLINE guardArm )* NEWLINE? "]"
 // valueArm   = ( "_" | NUMBER | STRING | "true" | "false" | LABEL type ) expression
 // guardArm   = ( "_" | expression ) expression
+// each       = "each" binding "," binding "in" expression "[" statements "]"
+//            | "each" binding "in" expression "to" expression "[" statements "]"
+// binding    = LABEL | "_"
 // type       = LABEL ( "<" type ( "," type )* ">" )?
 // operator   = "+" | "-" | "*" | "/" | ".."
 //
@@ -36,7 +40,8 @@ import (
 // "match" directly followed by "[" has no subject; its arms are bool guards.
 // "match" followed by an expression compares the subject against each valueArm's literal.
 // A "LABEL type" valueArm matches when the subject is of that type, binding it to LABEL in the arm's expression.
-// "_" is its own token, never a LABEL. It matches anything and must be the last arm.
+// "_" is its own token, never a LABEL. In a match it matches anything and must be the last arm. In an each it ignores the binding.
+// "each" over a list binds the index then the value. "each" over a range binds each number from the first expression to the second, inclusive.
 // "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
 
 func Parse(l *Lexer) (program BlockEval, err error) {
@@ -234,6 +239,8 @@ func (p *Parser) parseBase() Expr {
 		return p.parseList()
 	case TokenType_Match:
 		return p.parseMatch()
+	case TokenType_Each:
+		return p.parseEach()
 	default:
 		p.fail(shared.ErrUnexpectedToken, tok.Type)
 	}
@@ -364,6 +371,45 @@ func (p *Parser) parseMatchArm(hasSubject bool) MatchArm {
 	}
 
 	return MatchArm{}
+}
+
+func (p *Parser) parseEach() Expr {
+	first := p.parseBinding()
+	if p.match(TokenType_Comma) {
+		second := p.parseBinding()
+		p.expect(TokenType_In, shared.ErrUnexpectedToken)
+		list := p.parseExpression()
+		return EachList{
+			Index: first,
+			Value: second,
+			List:  list,
+			Body:  p.parseEachBody(),
+		}
+	}
+
+	p.expect(TokenType_In, shared.ErrUnexpectedToken)
+	from := p.parseExpression()
+	p.expect(TokenType_To, shared.ErrUnexpectedToken)
+	to := p.parseExpression()
+	return EachRange{
+		Value: first,
+		From:  from,
+		To:    to,
+		Body:  p.parseEachBody(),
+	}
+}
+
+func (p *Parser) parseBinding() string {
+	if p.match(TokenType_Underscore) {
+		return "_"
+	}
+
+	return p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value
+}
+
+func (p *Parser) parseEachBody() []Expr {
+	p.expect(TokenType_OpenBracket, shared.ErrUnexpectedToken)
+	return p.parseStatements(TokenType_CloseBracket)
 }
 
 func (p *Parser) parseNumber(tok Token) Expr {

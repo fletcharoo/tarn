@@ -53,6 +53,8 @@ var (
 	ErrMatchPatternKind       = errors.New("match pattern is not the same kind as the match subject")
 	ErrMatchArmKindMismatch   = errors.New("match arms have different kinds; every arm must result in the same kind")
 	ErrMatchTypeArmNotSupport = errors.New("match type arms are not yet supported")
+	ErrEachNotList            = errors.New("each subject is not of kind list")
+	ErrEachRangeNotNumber     = errors.New("each range bounds are not of kind number")
 )
 
 type ParseError struct {
