@@ -9,19 +9,24 @@ import (
 
 // Tarn Grammar
 //
-// program    = statement* EOF
+// program    = statements EOF
+// statements = NEWLINE? ( statement ( separator statement )* NEWLINE? )?
+// separator  = NEWLINE | ";"
 // statement  = expression ( "mutable"? "=" expression )?
 // expression = postfix ( operator postfix )*
 // postfix    = base ( ".(" expression ")" )*
 // base       = NUMBER | STRING | "true" | "false" | LABEL
-//            | "(" statement* ")"
-//            | "(" expression "," ")"
-//            | "(" expression ( "," expression )+ ")"
-//            | "[" statement* "]"
-//            | "{" expression ( "," expression )* "}"
+//            | "(" statements ")"
+//            | "(" NEWLINE? expression "," NEWLINE? ")"
+//            | "(" NEWLINE? expression ( "," NEWLINE? expression NEWLINE? )+ ")"
+//            | "[" statements "]"
+//            | "{" NEWLINE? expression NEWLINE? ( "," NEWLINE? expression NEWLINE? )* "}"
 // operator   = "+" | "-" | "*" | "/" | ".."
 //
-// "(" is a tuple if its first expression is followed by ",", else a block.
+// NEWLINE is one or more consecutive line breaks.
+// Statements must end with a NEWLINE, or its block's close token.
+// A ";" must be followed by another statement on the same line.
+// "(" is a tuple only if its first expression is directly followed by ",", else a block.
 
 func Parse(l *Lexer) (program BlockEval, err error) {
 	p := &Parser{
@@ -55,14 +60,35 @@ func (p *Parser) parseProgram() BlockEval {
 
 func (p *Parser) parseStatements(closer tokenType) []Expr {
 	var statements []Expr
+	p.skipNewlines()
 	for !p.match(closer) {
 		if p.check(TokenType_EOF) || p.check(TokenType_CloseParan) || p.check(TokenType_CloseBracket) {
-			p.fail(shared.ErrMissingBlockCloseToken, TokenTypeStringMap[closer])
+			p.fail(shared.ErrMissingBlockCloseToken, closer.String())
 		}
 		statements = append(statements, p.parseStatement())
+		p.endStatement()
 	}
 
 	return statements
+}
+
+func (p *Parser) endStatement() {
+	if p.match(TokenType_Newline) {
+		return
+	}
+
+	if p.match(TokenType_Semicolon) {
+		if p.check(TokenType_Newline) || p.check(TokenType_EOF) || p.check(TokenType_CloseParan) || p.check(TokenType_CloseBracket) {
+			p.fail(shared.ErrUnexpectedToken, fmt.Sprintf("expected statement after %s, got %s", TokenType_Semicolon.String(), p.peek().Type.String()))
+		}
+		return
+	}
+
+	if p.check(TokenType_EOF) || p.check(TokenType_CloseParan) || p.check(TokenType_CloseBracket) {
+		return
+	}
+
+	p.fail(shared.ErrUnexpectedToken, fmt.Sprintf("expected %s or %s after statement, got %s", TokenType_Newline.String(), TokenType_Semicolon.String(), p.peek().Type.String()))
 }
 
 func (p *Parser) parseStatement() Expr {
@@ -168,6 +194,7 @@ func (p *Parser) parseBase() Expr {
 }
 
 func (p *Parser) parseParen() Expr {
+	p.skipNewlines()
 	if p.check(TokenType_CloseParan) || p.check(TokenType_EOF) || p.check(TokenType_CloseBracket) {
 		return BlockEval{
 			Expressions: p.parseStatements(TokenType_CloseParan),
@@ -180,6 +207,7 @@ func (p *Parser) parseParen() Expr {
 	}
 
 	statements := []Expr{p.finishStatement(first)}
+	p.endStatement()
 	return BlockEval{
 		Expressions: append(statements, p.parseStatements(TokenType_CloseParan)...),
 	}
@@ -187,6 +215,7 @@ func (p *Parser) parseParen() Expr {
 
 func (p *Parser) parseTuple(first Expr) Expr {
 	values := []Expr{first}
+	p.skipNewlines()
 	if p.match(TokenType_CloseParan) {
 		return TupleLiteral{
 			Values: values,
@@ -194,8 +223,11 @@ func (p *Parser) parseTuple(first Expr) Expr {
 	}
 
 	values = append(values, p.parseExpression())
+	p.skipNewlines()
 	for p.match(TokenType_Comma) {
+		p.skipNewlines()
 		values = append(values, p.parseExpression())
+		p.skipNewlines()
 	}
 
 	p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
@@ -205,9 +237,13 @@ func (p *Parser) parseTuple(first Expr) Expr {
 }
 
 func (p *Parser) parseList() Expr {
+	p.skipNewlines()
 	values := []Expr{p.parseExpression()}
+	p.skipNewlines()
 	for p.match(TokenType_Comma) {
+		p.skipNewlines()
 		values = append(values, p.parseExpression())
+		p.skipNewlines()
 	}
 
 	p.expect(TokenType_CloseBrace, shared.ErrUnexpectedToken)
@@ -273,10 +309,15 @@ func (p *Parser) match(t tokenType) bool {
 
 func (p *Parser) expect(t tokenType, err error, params ...any) Token {
 	if !p.check(t) {
-		p.fail(fmt.Errorf("%w: expected %s, got %s", err, TokenTypeStringMap[t], TokenTypeStringMap[p.peek().Type]), params...)
+		p.fail(fmt.Errorf("%w: expected %s, got %s", err, t.String(), p.peek().Type.String()), params...)
 	}
 
 	return p.next()
+}
+
+func (p *Parser) skipNewlines() {
+	for p.match(TokenType_Newline) {
+	}
 }
 
 func (p *Parser) isOperator() bool {

@@ -565,6 +565,139 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: []any{[]any{"Picard", float64(55)}, []any{"Kirk", float64(35)}},
 		},
+		"newline_multiple_blank_lines": {
+			input: `
+				x = 1
+
+
+				y = 2
+
+				x + y
+				`,
+			expected: float64(3),
+		},
+		"newline_crlf": {
+			input:    "x = 1\r\ny = 2\r\nx + y\r\n",
+			expected: float64(3),
+		},
+		"newline_no_trailing": {
+			input:    "x = 1\nx",
+			expected: float64(1),
+		},
+		"newline_block_single_line": {
+			input: `
+				(x = 1)
+				`,
+			expected: float64(1),
+		},
+		"newline_block_multiline": {
+			input: `
+				area = (
+					width = 10
+
+					height = 20
+					width * height
+				)
+				area
+				`,
+			expected: float64(200),
+		},
+		"newline_block_close_same_line": {
+			input: `
+				area = (
+					width = 10
+					width * 2)
+				area
+				`,
+			expected: float64(20),
+		},
+		"newline_list_multiline": {
+			input: `
+				{
+					1,
+					2,
+					3
+				}
+				`,
+			expected: []any{float64(1), float64(2), float64(3)},
+		},
+		"newline_list_leading_commas": {
+			input: `
+				{
+					1
+					, 2
+					, 3
+				}
+				`,
+			expected: []any{float64(1), float64(2), float64(3)},
+		},
+		"newline_list_assigned_multiline": {
+			input: `
+				names = {
+					"Picard",
+					"Kirk"
+				}
+				names
+				`,
+			expected: []any{"Picard", "Kirk"},
+		},
+		"newline_tuple_single_multiline": {
+			input: `
+				(
+					55,
+				)
+				`,
+			expected: []any{float64(55)},
+		},
+		"newline_tuple_close_on_new_line": {
+			input: `
+				(1, 2
+				)
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"newline_tuple_leading_commas": {
+			input: `
+				(1,
+					2
+					, 3)
+				`,
+			expected: []any{float64(1), float64(2), float64(3)},
+		},
+		"semicolon_block": {
+			input: `
+				( width = 10; height = 20; width*height )
+				`,
+			expected: float64(200),
+		},
+		"semicolon_top_level": {
+			input: `
+				x = 1; y = 2; x + y
+				`,
+			expected: float64(3),
+		},
+		"semicolon_no_spaces": {
+			input:    "x=1;x",
+			expected: float64(1),
+		},
+		"semicolon_mixed_with_newlines": {
+			input: `
+				x mutable = 1; x = x + 1
+				y = 10
+				x = x * y; x
+				`,
+			expected: float64(20),
+		},
+		"semicolon_multiline_block": {
+			input: `
+				area = (
+					width = 10; height = 20
+					width * height
+				)
+				area
+				`,
+			expected: float64(200),
+		},
 	}
 
 	for name, tc := range testCases {
@@ -849,6 +982,152 @@ func Test_Run_Error(t *testing.T) {
 				person.(i) = "Kirk"
 				`,
 			expected: shared.ErrTupleIndexNotLiteral,
+		},
+		"newline_two_statements_same_line": {
+			input: `
+				x = 1 y = 2
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_two_expressions_same_line": {
+			input: `
+				1 2
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_block_statements_same_line": {
+			input: `
+				(x = 1 x)
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_deferred_block_statements_same_line": {
+			input: `
+				[x = 1 x]
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_after_operator": {
+			input: `
+				1 +
+				2
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_before_operator": {
+			input: `
+				1
+				+ 2
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_after_equal": {
+			input: `
+				x =
+				10
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_before_equal": {
+			input: `
+				x
+				= 10
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_before_mutable": {
+			input: `
+				x
+				mutable = 10
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_after_mutable": {
+			input: `
+				x mutable
+				= 10
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_before_index": {
+			input: `
+				l = {1, 2}
+				l
+				.(0)
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_inside_index": {
+			input: `
+				l = {1, 2}
+				l.(
+				0)
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"newline_tuple_before_first_comma": {
+			input: `
+				(1
+				, 2)
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"semicolon_trailing_newline": {
+			input: `
+				width = 10;
+				width
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"semicolon_trailing_space_newline": {
+			input:    "width = 10;   \nwidth",
+			expected: shared.ErrUnexpectedToken,
+		},
+		"semicolon_trailing_eof": {
+			input:    "width = 10;",
+			expected: shared.ErrUnexpectedToken,
+		},
+		"semicolon_before_block_close": {
+			input: `
+				( width = 10; )
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"semicolon_before_deferred_block_close": {
+			input: `
+				[ width = 10; ]
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"semicolon_double": {
+			input: `
+				x = 1;; x
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"semicolon_leading": {
+			input: `
+				; x = 1
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"semicolon_block_leading": {
+			input: `
+				(; 1)
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"semicolon_in_list": {
+			input: `
+				{1; 2}
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"semicolon_in_tuple": {
+			input: `
+				(1, 2; 3)
+				`,
+			expected: shared.ErrUnexpectedToken,
 		},
 	}
 

@@ -50,6 +50,8 @@ const (
 	TokenType_Concat
 	TokenType_Mutable
 	TokenType_OpenListIndex
+	TokenType_Newline
+	TokenType_Semicolon
 )
 
 type Token struct {
@@ -92,6 +94,8 @@ var (
 		TokenType_LessThanEqual:    "LessThanEqual",
 		TokenType_Mutable:          "Mutable",
 		TokenType_OpenListIndex:    "OpenListIndex",
+		TokenType_Newline:          "Newline",
+		TokenType_Semicolon:        "Semicolon",
 	}
 
 	TokenTypeSymbolMap map[string]Token = map[string]Token{
@@ -108,6 +112,7 @@ var (
 		",":  {Type: TokenType_Comma},
 		".":  {Type: TokenType_Period},
 		":":  {Type: TokenType_Colon},
+		";":  {Type: TokenType_Semicolon},
 		"=":  {Type: TokenType_Equal},
 		"==": {Type: TokenType_DoubleEqual},
 		"!=": {Type: TokenType_NotEqual},
@@ -189,6 +194,11 @@ func (l *Lexer) GetToken() (Token, error) {
 			return Token{}, err
 		}
 
+		if r == '\n' || r == '\r' {
+			l.skipWhitespace()
+			return Token{Type: TokenType_Newline}, nil
+		}
+
 		if unicode.IsSpace(r) {
 			l.index++
 			continue
@@ -213,6 +223,12 @@ func (l *Lexer) GetToken() (Token, error) {
 		}
 
 		return Token{}, fmt.Errorf("%w: %s", ErrInvalidRune, string(r))
+	}
+}
+
+func (l *Lexer) skipWhitespace() {
+	for l.index < len(l.input) && unicode.IsSpace(l.input[l.index]) {
+		l.index++
 	}
 }
 
