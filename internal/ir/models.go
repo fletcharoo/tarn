@@ -311,9 +311,17 @@ func MakeValueTuple(subKinds []KindInfo, value []any) Value {
 type BlockInfo struct {
 	BlockID      int
 	ResultKind   KindInfo
-	Instructions []Instruction
+	Instructions Instructions
 	Registers    []Value
 	Declarations []Value
+}
+
+type Instructions []Instruction
+
+func (i *Instructions) Add(instr Instruction) int {
+	r := len(*i)
+	*i = append(*i, instr)
+	return r
 }
 
 // Program

@@ -163,108 +163,108 @@ func (p *Parser) parseBlock() BlockInfo {
 			}
 		case TokenType_Exit:
 			p1 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionExit(p1))
+			b.Instructions.Add(MakeInstructionExit(p1))
 		case TokenType_Add:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionAdd(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionAdd(p1, p2, p3))
 		case TokenType_Sub:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionSubtract(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionSubtract(p1, p2, p3))
 		case TokenType_Mul:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionMultiply(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionMultiply(p1, p2, p3))
 		case TokenType_Div:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionDivide(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionDivide(p1, p2, p3))
 		case TokenType_Concat:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionConcat(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionConcat(p1, p2, p3))
 		case TokenType_Copy:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionCopy(p1, p2))
+			b.Instructions.Add(MakeInstructionCopy(p1, p2))
 		case TokenType_ListNew:
 			p1 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionListNew(p1))
+			b.Instructions.Add(MakeInstructionListNew(p1))
 		case TokenType_ListAdd:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionListAdd(p1, p2))
+			b.Instructions.Add(MakeInstructionListAdd(p1, p2))
 		case TokenType_ListSet:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionListSet(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionListSet(p1, p2, p3))
 		case TokenType_ListGet:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionListGet(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionListGet(p1, p2, p3))
 		case TokenType_ListDel:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionListDel(p1, p2))
+			b.Instructions.Add(MakeInstructionListDel(p1, p2))
 		case TokenType_ListLen:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionListLen(p1, p2))
+			b.Instructions.Add(MakeInstructionListLen(p1, p2))
 		case TokenType_TupleNew:
 			p1 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionTupleNew(p1))
+			b.Instructions.Add(MakeInstructionTupleNew(p1))
 		case TokenType_TupleSet:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionTupleSet(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionTupleSet(p1, p2, p3))
 		case TokenType_TupleGet:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionTupleGet(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionTupleGet(p1, p2, p3))
 		case TokenType_Equal:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionEqual(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionEqual(p1, p2, p3))
 		case TokenType_NotEqual:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionNotEqual(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionNotEqual(p1, p2, p3))
 		case TokenType_LessThan:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionLessThan(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionLessThan(p1, p2, p3))
 		case TokenType_LessThanEqual:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionLessThanEqual(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionLessThanEqual(p1, p2, p3))
 		case TokenType_GreaterThan:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionGreaterThan(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionGreaterThan(p1, p2, p3))
 		case TokenType_GreaterThanEqual:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionGreaterThanEqual(p1, p2, p3))
+			b.Instructions.Add(MakeInstructionGreaterThanEqual(p1, p2, p3))
 		case TokenType_Not:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
-			b.Instructions = append(b.Instructions, MakeInstructionNot(p1, p2))
+			b.Instructions.Add(MakeInstructionNot(p1, p2))
 		default:
 			p.fail(shared.ErrUnexpectedToken, tok.Type.String())
 		}
