@@ -187,7 +187,7 @@ func (b BlockInfo) validateBlock() error {
 				return err
 			}
 			if index.Kind.KindType != Kind_Number {
-				return fmt.Errorf("%w: %d", shared.ErrRegisterNotNumber, err)
+				return fmt.Errorf("%w: %d", shared.ErrRegisterNotNumber, instr.Param3)
 			}
 		case Opcode_ListDel, Opcode_ListLen:
 			target, err := b.getDeclaration(instr.Param1)
