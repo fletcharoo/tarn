@@ -30,12 +30,12 @@ func Parse(l *Lexer) (program BlockEval, err error) {
 
 	defer func() {
 		if r := recover(); r != nil {
-			pe, ok := r.(ParseError)
+			pe, ok := r.(shared.ParseError)
 			if !ok {
 				panic(r)
 			}
 
-			err = pe.err
+			err = pe.Err
 		}
 	}()
 
@@ -45,10 +45,6 @@ func Parse(l *Lexer) (program BlockEval, err error) {
 type Parser struct {
 	lexer  *Lexer
 	buffer *Token
-}
-
-type ParseError struct {
-	err error
 }
 
 func (p *Parser) parseProgram() BlockEval {
@@ -240,7 +236,7 @@ func (p *Parser) fail(err error, params ...any) {
 			err = fmt.Errorf("%w: %v", err, e)
 		}
 	}
-	panic(ParseError{err: err})
+	panic(shared.ParseError{Err: err})
 }
 
 func (p *Parser) peek() Token {

@@ -40,3 +40,7 @@ var (
 	ErrNumberHasDecimal       = errors.New("number already has a decimal")
 	ErrUnknownOpcode          = errors.New("unknown opcode")
 )
+
+type ParseError struct {
+	Err error
+}
