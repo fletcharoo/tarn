@@ -12,8 +12,9 @@ const (
 	ExprType_VariableReturn
 	ExprType_VariableAssign
 	ExprType_ListLiteral
-	ExprType_ListIndex
-	ExprType_ListSet
+	ExprType_TupleLiteral
+	ExprType_Index
+	ExprType_IndexSet
 )
 
 type Expr interface {
@@ -30,8 +31,9 @@ func (Operation) Type() int        { return ExprType_Operation }
 func (VariableReturn) Type() int   { return ExprType_VariableReturn }
 func (VariableAssign) Type() int   { return ExprType_VariableAssign }
 func (ListLiteral) Type() int      { return ExprType_ListLiteral }
-func (ListIndex) Type() int        { return ExprType_ListIndex }
-func (ListSet) Type() int          { return ExprType_ListSet }
+func (TupleLiteral) Type() int     { return ExprType_TupleLiteral }
+func (Index) Type() int            { return ExprType_Index }
+func (IndexSet) Type() int         { return ExprType_IndexSet }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -67,15 +69,21 @@ type ListLiteral struct {
 	Values []Expr
 }
 
-type ListIndex struct {
-	List  Expr
-	Index Expr
+type TupleLiteral struct {
+	Values []Expr
 }
 
-type ListSet struct {
-	List  Expr
-	Index Expr
-	Value Expr
+// Index gets a value from a list or tuple: target.(index)
+type Index struct {
+	Target Expr
+	Index  Expr
+}
+
+// IndexSet sets a value in a list or tuple: target.(index) = value
+type IndexSet struct {
+	Target Expr
+	Index  Expr
+	Value  Expr
 }
 
 var validOperationSymbols map[int]struct{} = map[int]struct{}{

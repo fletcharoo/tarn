@@ -196,6 +196,375 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: []any{"Picard", "Kirk", "Spock"},
 		},
+		"tuple_single_number": {
+			input: `
+				(55,)
+				`,
+			expected: []any{float64(55)},
+		},
+		"tuple_single_string": {
+			input: `
+				name = ("Picard",)
+				name
+				`,
+			expected: []any{"Picard"},
+		},
+		"tuple_single_bool": {
+			input: `
+				(true,)
+				`,
+			expected: []any{true},
+		},
+		"tuple_two_values": {
+			input: `
+				person = ("Picard", 55)
+				person
+				`,
+			expected: []any{"Picard", float64(55)},
+		},
+		"tuple_two_values_same_kind": {
+			input: `
+				(1, 2)
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"tuple_multiple_values": {
+			input: `
+				ship = ("Enterprise", 1701, "D", true, 5)
+				ship
+				`,
+			expected: []any{"Enterprise", float64(1701), "D", true, float64(5)},
+		},
+		"tuple_all_kinds": {
+			input: `
+				("Picard", 55, false, {"Riker", "Data"}, ("Enterprise",))
+				`,
+			expected: []any{"Picard", float64(55), false, []any{"Riker", "Data"}, []any{"Enterprise"}},
+		},
+		"tuple_multiline": {
+			input: `
+				(
+					"Picard",
+					55,
+					true
+				)
+				`,
+			expected: []any{"Picard", float64(55), true},
+		},
+		"tuple_expressions": {
+			input: `
+				(1 + 2, "Jean".."-".."Luc", (3 * 4), {1, 2}.(1))
+				`,
+			expected: []any{float64(3), "Jean-Luc", float64(12), float64(2)},
+		},
+		"tuple_variables": {
+			input: `
+				name = "Picard"
+				age = 55
+				(name, age)
+				`,
+			expected: []any{"Picard", float64(55)},
+		},
+		"tuple_paren_without_comma_is_block": {
+			input: `
+				(1
+				 2)
+				`,
+			expected: float64(2),
+		},
+		"tuple_of_tuples": {
+			input: `
+				crew = (("Picard", 55), ("Kirk", 34))
+				crew
+				`,
+			expected: []any{[]any{"Picard", float64(55)}, []any{"Kirk", float64(34)}},
+		},
+		"tuple_nested_deep": {
+			input: `
+				(1, (2, (3, ("four",))))
+				`,
+			expected: []any{float64(1), []any{float64(2), []any{float64(3), []any{"four"}}}},
+		},
+		"tuple_containing_list": {
+			input: `
+				({1, 2, 3}, "nums")
+				`,
+			expected: []any{[]any{float64(1), float64(2), float64(3)}, "nums"},
+		},
+		"tuple_containing_list_of_tuples": {
+			input: `
+				("crew", {("Picard", 55), ("Kirk", 34)})
+				`,
+			expected: []any{"crew", []any{[]any{"Picard", float64(55)}, []any{"Kirk", float64(34)}}},
+		},
+		"list_of_tuples": {
+			input: `
+				{("Picard", 55), ("Kirk", 34), ("Janeway", 41)}
+				`,
+			expected: []any{
+				[]any{"Picard", float64(55)},
+				[]any{"Kirk", float64(34)},
+				[]any{"Janeway", float64(41)},
+			},
+		},
+		"tuple_variable_copy": {
+			input: `
+				a = ("Picard", 55)
+				b = a
+				b
+				`,
+			expected: []any{"Picard", float64(55)},
+		},
+		"tuple_reassign": {
+			input: `
+				person mutable = ("Picard", 55)
+				person = ("Kirk", 34)
+				person
+				`,
+			expected: []any{"Kirk", float64(34)},
+		},
+		"tuple_get_first": {
+			input: `
+				person = ("Picard", 55)
+				person.(0)
+				`,
+			expected: "Picard",
+		},
+		"tuple_get_second": {
+			input: `
+				person = ("Picard", 55)
+				person.(1)
+				`,
+			expected: float64(55),
+		},
+		"tuple_get_last_of_many": {
+			input: `
+				ship = ("Enterprise", 1701, "D", true, 5)
+				ship.(4)
+				`,
+			expected: float64(5),
+		},
+		"tuple_get_bool": {
+			input: `
+				ship = ("Enterprise", 1701, "D", true, 5)
+				ship.(3)
+				`,
+			expected: true,
+		},
+		"tuple_get_list": {
+			input: `
+				t = ({1, 2, 3}, "nums")
+				t.(0)
+				`,
+			expected: []any{float64(1), float64(2), float64(3)},
+		},
+		"tuple_get_single": {
+			input: `
+				name = ("Picard",)
+				name.(0)
+				`,
+			expected: "Picard",
+		},
+		"tuple_get_literal": {
+			input: `
+				("Picard", 55).(1)
+				`,
+			expected: float64(55),
+		},
+		"tuple_get_arithmetic": {
+			input: `
+				person = ("Picard", 55)
+				person.(1) + 1
+				`,
+			expected: float64(56),
+		},
+		"tuple_get_concat": {
+			input: `
+				name = ("Jean-Luc", "Picard")
+				name.(0).." "..name.(1)
+				`,
+			expected: "Jean-Luc Picard",
+		},
+		"tuple_get_assign_variable": {
+			input: `
+				person = ("Picard", 55)
+				age = person.(1)
+				age
+				`,
+			expected: float64(55),
+		},
+		"tuple_get_into_tuple": {
+			input: `
+				person = ("Picard", 55)
+				(person.(1), person.(0))
+				`,
+			expected: []any{float64(55), "Picard"},
+		},
+		"tuple_get_nested_tuple": {
+			input: `
+				crew = (("Picard", 55), ("Kirk", 34))
+				crew.(1)
+				`,
+			expected: []any{"Kirk", float64(34)},
+		},
+		"tuple_get_nested_value": {
+			input: `
+				crew = (("Picard", 55), ("Kirk", 34))
+				crew.(1).(0)
+				`,
+			expected: "Kirk",
+		},
+		"tuple_get_deep_nested_value": {
+			input: `
+				(1, (2, (3, ("four",)))).(1).(1).(1).(0)
+				`,
+			expected: "four",
+		},
+		"tuple_get_list_value": {
+			input: `
+				t = ({10, 20, 30}, "nums")
+				t.(0).(2)
+				`,
+			expected: float64(30),
+		},
+		"list_of_tuples_get_value": {
+			input: `
+				crew = {("Picard", 55), ("Kirk", 34)}
+				crew.(1).(0)
+				`,
+			expected: "Kirk",
+		},
+		"tuple_set_first": {
+			input: `
+				person mutable = ("Picard", 55)
+				person.(0) = "Kirk"
+				`,
+			expected: []any{"Kirk", float64(55)},
+		},
+		"tuple_set_second": {
+			input: `
+				person mutable = ("Picard", 55)
+				person.(1) = 34
+				`,
+			expected: []any{"Picard", float64(34)},
+		},
+		"tuple_set_single": {
+			input: `
+				name mutable = ("Picard",)
+				name.(0) = "Kirk"
+				`,
+			expected: []any{"Kirk"},
+		},
+		"tuple_set_bool": {
+			input: `
+				ship mutable = ("Enterprise", true)
+				ship.(1) = false
+				`,
+			expected: []any{"Enterprise", false},
+		},
+		"tuple_set_list": {
+			input: `
+				t mutable = ({1, 2}, "nums")
+				t.(0) = {3, 4, 5}
+				`,
+			expected: []any{[]any{float64(3), float64(4), float64(5)}, "nums"},
+		},
+		"tuple_set_then_get": {
+			input: `
+				person mutable = ("Picard", 55)
+				person.(0) = "Kirk"
+				person.(0)
+				`,
+			expected: "Kirk",
+		},
+		"tuple_set_all": {
+			input: `
+				person mutable = ("Picard", 55)
+				person.(0) = "Kirk"
+				person.(1) = 34
+				person
+				`,
+			expected: []any{"Kirk", float64(34)},
+		},
+		"tuple_set_overwrite": {
+			input: `
+				person mutable = ("Picard", 55)
+				person.(0) = "Kirk"
+				person.(0) = "Janeway"
+				person
+				`,
+			expected: []any{"Janeway", float64(55)},
+		},
+		"tuple_set_expression": {
+			input: `
+				person mutable = ("Picard", 55)
+				person.(1) = person.(1) + 1
+				person
+				`,
+			expected: []any{"Picard", float64(56)},
+		},
+		"tuple_set_variable": {
+			input: `
+				name = "Kirk"
+				person mutable = ("Picard", 55)
+				person.(0) = name
+				`,
+			expected: []any{"Kirk", float64(55)},
+		},
+		"tuple_set_nested_tuple": {
+			input: `
+				crew mutable = (("Picard", 55), ("Kirk", 34))
+				crew.(1) = ("Janeway", 41)
+				`,
+			expected: []any{[]any{"Picard", float64(55)}, []any{"Janeway", float64(41)}},
+		},
+		"tuple_set_nested_value": {
+			input: `
+				crew mutable = (("Picard", 55), ("Kirk", 34))
+				crew.(1).(0) = "Janeway"
+				crew
+				`,
+			expected: []any{[]any{"Picard", float64(55)}, []any{"Janeway", float64(34)}},
+		},
+		"tuple_set_deep_nested_value": {
+			input: `
+				t mutable = (1, (2, (3, ("four",))))
+				t.(1).(1).(1).(0) = "five"
+				t
+				`,
+			expected: []any{float64(1), []any{float64(2), []any{float64(3), []any{"five"}}}},
+		},
+		"tuple_set_nested_then_get": {
+			input: `
+				crew mutable = (("Picard", 55), ("Kirk", 34))
+				crew.(0).(1) = 60
+				crew.(0).(1)
+				`,
+			expected: float64(60),
+		},
+		"tuple_set_list_value": {
+			input: `
+				t mutable = ({1, 2, 3}, "nums")
+				t.(0).(1) = 20
+				t
+				`,
+			expected: []any{[]any{float64(1), float64(20), float64(3)}, "nums"},
+		},
+		"list_of_tuples_set_tuple": {
+			input: `
+				crew mutable = {("Picard", 55), ("Kirk", 34)}
+				crew.(0) = ("Janeway", 41)
+				`,
+			expected: []any{[]any{"Janeway", float64(41)}, []any{"Kirk", float64(34)}},
+		},
+		"list_of_tuples_set_value": {
+			input: `
+				crew mutable = {("Picard", 55), ("Kirk", 34)}
+				crew.(1).(1) = 35
+				crew
+				`,
+			expected: []any{[]any{"Picard", float64(55)}, []any{"Kirk", float64(35)}},
+		},
 	}
 
 	for name, tc := range testCases {
@@ -279,6 +648,207 @@ func Test_Run_Error(t *testing.T) {
 				{1, 2, 3}.("hello world")
 				`,
 			expected: shared.ErrRegisterNotNumber,
+		},
+		"index_not_indexable": {
+			input: `
+				x = 5
+				x.(0)
+				`,
+			expected: shared.ErrNotIndexable,
+		},
+		"list_set_tuple_wrong_kind": {
+			input: `
+				crew mutable = {("Picard", 55)}
+				crew.(0) = (55, "Picard")
+				`,
+			expected: shared.ErrRegisterNotListKind,
+		},
+		"list_mixed_tuple_kinds": {
+			input: `
+				{("Picard", 55), (55, "Picard")}
+				`,
+			expected: shared.ErrListMixedKinds,
+		},
+		"list_mixed_tuple_lengths": {
+			input: `
+				{("Picard", 55), ("Kirk", 34, true)}
+				`,
+			expected: shared.ErrListMixedKinds,
+		},
+		"tuple_empty": {
+			input: `
+				()
+				`,
+			expected: shared.ErrEmptyBlock,
+		},
+		"tuple_trailing_comma_multiple": {
+			input: `
+				(1, 2,)
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"tuple_leading_comma": {
+			input: `
+				(, 1)
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"tuple_double_comma": {
+			input: `
+				(1,, 2)
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"tuple_unclosed": {
+			input: `
+				(1, 2
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"tuple_comma_after_block_statements": {
+			input: `
+				(1 2, 3)
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"tuple_assignment_first_value": {
+			input: `
+				(x = 1, 2)
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"tuple_assignment_second_value": {
+			input: `
+				(1, x = 2)
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"tuple_reassign_different_kinds": {
+			input: `
+				person mutable = ("Picard", 55)
+				person = (55, "Picard")
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"tuple_reassign_different_length": {
+			input: `
+				person mutable = ("Picard", 55)
+				person = ("Picard", 55, true)
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"tuple_get_out_of_bounds": {
+			input: `
+				("Picard", 55).(2)
+				`,
+			expected: shared.ErrTupleIndexOutOfBounds,
+		},
+		"tuple_get_single_out_of_bounds": {
+			input: `
+				("Picard",).(1)
+				`,
+			expected: shared.ErrTupleIndexOutOfBounds,
+		},
+		"tuple_get_nested_out_of_bounds": {
+			input: `
+				crew = (("Picard", 55), ("Kirk", 34))
+				crew.(1).(2)
+				`,
+			expected: shared.ErrTupleIndexOutOfBounds,
+		},
+		"tuple_get_index_variable": {
+			input: `
+				i = 0
+				("Picard", 55).(i)
+				`,
+			expected: shared.ErrTupleIndexNotLiteral,
+		},
+		"tuple_get_index_arithmetic": {
+			input: `
+				("Picard", 55).(0 + 1)
+				`,
+			expected: shared.ErrTupleIndexNotLiteral,
+		},
+		"tuple_get_index_decimal": {
+			input: `
+				("Picard", 55).(0.5)
+				`,
+			expected: shared.ErrTupleIndexNotLiteral,
+		},
+		"tuple_get_index_string": {
+			input: `
+				("Picard", 55).("0")
+				`,
+			expected: shared.ErrTupleIndexNotLiteral,
+		},
+		"tuple_set_immutable": {
+			input: `
+				person = ("Picard", 55)
+				person.(0) = "Kirk"
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"tuple_set_nested_immutable": {
+			input: `
+				crew = (("Picard", 55), ("Kirk", 34))
+				crew.(1).(0) = "Janeway"
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"tuple_set_not_defined": {
+			input: `
+				person.(0) = "Kirk"
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"tuple_set_literal": {
+			input: `
+				("Picard", 55).(0) = "Kirk"
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"tuple_set_mutable_keyword": {
+			input: `
+				person mutable = ("Picard", 55)
+				person.(0) mutable = "Kirk"
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"tuple_set_wrong_kind": {
+			input: `
+				person mutable = ("Picard", 55)
+				person.(0) = 55
+				`,
+			expected: shared.ErrRegisterNotTupleKind,
+		},
+		"tuple_set_wrong_tuple_kind": {
+			input: `
+				crew mutable = (("Picard", 55), ("Kirk", 34))
+				crew.(0) = (55, "Picard")
+				`,
+			expected: shared.ErrRegisterNotTupleKind,
+		},
+		"tuple_set_nested_wrong_kind": {
+			input: `
+				crew mutable = (("Picard", 55), ("Kirk", 34))
+				crew.(0).(1) = "55"
+				`,
+			expected: shared.ErrRegisterNotTupleKind,
+		},
+		"tuple_set_out_of_bounds": {
+			input: `
+				person mutable = ("Picard", 55)
+				person.(2) = "Kirk"
+				`,
+			expected: shared.ErrTupleIndexOutOfBounds,
+		},
+		"tuple_set_index_variable": {
+			input: `
+				i = 0
+				person mutable = ("Picard", 55)
+				person.(i) = "Kirk"
+				`,
+			expected: shared.ErrTupleIndexNotLiteral,
 		},
 	}
 

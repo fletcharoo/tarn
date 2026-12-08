@@ -2,6 +2,7 @@ package frontend
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/fletcharoo/tarn/internal/ir"
 	"github.com/fletcharoo/tarn/internal/shared"
@@ -173,57 +174,169 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		}
 
 		return listReg, nil
-	case ListIndex:
-		var listReg int
-		switch lst := e.List.(type) {
-		case ListLiteral, VariableReturn:
-			reg, err := c.compileExpr(b, lst)
-			if err != nil {
-				return 0, err
-			}
-			listReg = reg
-		default:
-			return 0, fmt.Errorf("%w: indexing %T", shared.ErrExprNotSupported, e.List)
-		}
-
-		indexReg, err := c.compileExpr(b, e.Index)
-		if err != nil {
-			return 0, err
-		}
-
-		listKind := b.getRegisterKind(listReg)
-		resultReg := b.declareRegister(ir.Value{Kind: listKind.Params[0]})
-		b.addInstruction(ir.MakeInstructionListGet(listReg, resultReg, indexReg))
-		return resultReg, nil
-	case ListSet:
-		target, ok := e.List.(VariableReturn)
-		if !ok {
-			return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, e.List)
-		}
-
-		varInfo, ok := b.variables[target.Label]
-		if !ok {
-			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotDefined, target.Label)
-		}
-		if !varInfo.mutable {
-			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotMutable, target.Label)
-		}
-
-		indexReg, err := c.compileExpr(b, e.Index)
-		if err != nil {
-			return 0, err
-		}
-
-		valueReg, err := c.compileExpr(b, e.Value)
-		if err != nil {
-			return 0, err
-		}
-
-		b.addInstruction(ir.MakeInstructionListSet(varInfo.register, indexReg, valueReg))
-		return varInfo.register, nil
+	case TupleLiteral:
+		return c.compileTupleLiteral(b, e)
+	case Index:
+		return c.compileIndex(b, e)
+	case IndexSet:
+		return c.compileIndexSet(b, e)
 	default:
 		return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, expr)
 	}
+}
+
+func (c *Compiler) compileTupleLiteral(b *blockBuilder, tuple TupleLiteral) (int, error) {
+	if len(tuple.Values) == 0 {
+		return 0, shared.ErrEmptyTupleLiteral
+	}
+
+	regNums := make([]int, len(tuple.Values))
+	subKinds := make([]ir.KindInfo, len(tuple.Values))
+	for i, value := range tuple.Values {
+		reg, err := c.compileExpr(b, value)
+		if err != nil {
+			return 0, err
+		}
+		regNums[i] = reg
+		subKinds[i] = b.getRegisterKind(reg)
+	}
+
+	tupleReg := b.declareRegister(ir.MakeValueTuple(subKinds, nil))
+	b.addInstruction(ir.MakeInstructionTupleNew(tupleReg))
+	for i, reg := range regNums {
+		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
+		b.addInstruction(ir.MakeInstructionTupleSet(tupleReg, indexReg, reg))
+	}
+
+	return tupleReg, nil
+}
+
+func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
+	targetReg, err := c.compileExpr(b, index.Target)
+	if err != nil {
+		return 0, err
+	}
+
+	targetKind := b.getRegisterKind(targetReg)
+	switch targetKind.KindType {
+	case ir.Kind_List:
+		indexReg, err := c.compileExpr(b, index.Index)
+		if err != nil {
+			return 0, err
+		}
+
+		resultReg := b.declareRegister(ir.Value{Kind: targetKind.Params[0]})
+		b.addInstruction(ir.MakeInstructionListGet(targetReg, resultReg, indexReg))
+		return resultReg, nil
+	case ir.Kind_Tuple:
+		i, err := tupleIndex(targetKind, index.Index)
+		if err != nil {
+			return 0, err
+		}
+
+		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
+		resultReg := b.declareRegister(ir.Value{Kind: targetKind.Params[i]})
+		b.addInstruction(ir.MakeInstructionTupleGet(targetReg, resultReg, indexReg))
+		return resultReg, nil
+	}
+
+	return 0, fmt.Errorf("%w: %T", shared.ErrNotIndexable, index.Target)
+}
+
+func tupleIndex(tupleKind ir.KindInfo, expr Expr) (int, error) {
+	lit, ok := expr.(NumberLiteral)
+	if !ok || lit.Value != math.Trunc(lit.Value) {
+		return 0, fmt.Errorf("%w: %T", shared.ErrTupleIndexNotLiteral, expr)
+	}
+
+	if lit.Value < 0 || lit.Value >= float64(len(tupleKind.Params)) {
+		return 0, fmt.Errorf("%w: index %v, length %d", shared.ErrTupleIndexOutOfBounds, lit.Value, len(tupleKind.Params))
+	}
+
+	return int(lit.Value), nil
+}
+
+func (c *Compiler) compileIndexSet(b *blockBuilder, set IndexSet) (int, error) {
+	if err := c.checkAssignable(b, set.Target); err != nil {
+		return 0, err
+	}
+
+	valueReg, err := c.compileExpr(b, set.Value)
+	if err != nil {
+		return 0, err
+	}
+
+	return c.compileSet(b, set.Target, set.Index, valueReg)
+}
+
+func (c *Compiler) checkAssignable(b *blockBuilder, target Expr) error {
+	switch t := target.(type) {
+	case VariableReturn:
+		varInfo, ok := b.variables[t.Label]
+		if !ok {
+			return fmt.Errorf("%w: %s", shared.ErrVariableNotDefined, t.Label)
+		}
+		if !varInfo.mutable {
+			return fmt.Errorf("%w: %s", shared.ErrVariableNotMutable, t.Label)
+		}
+		return nil
+	case Index:
+		return c.checkAssignable(b, t.Target)
+	}
+
+	return fmt.Errorf("%w: %T", shared.ErrInvalidAssignment, target)
+}
+
+func (c *Compiler) compileSet(b *blockBuilder, target Expr, index Expr, valueReg int) (int, error) {
+	var targetReg int
+	switch t := target.(type) {
+	case VariableReturn:
+		targetReg = b.variables[t.Label].register
+	case Index:
+		reg, err := c.compileIndex(b, t)
+		if err != nil {
+			return 0, err
+		}
+		targetReg = reg
+	default:
+		return 0, fmt.Errorf("%w: %T", shared.ErrInvalidAssignment, target)
+	}
+
+	targetKind := b.getRegisterKind(targetReg)
+	valueKind := b.getRegisterKind(valueReg)
+	switch targetKind.KindType {
+	case ir.Kind_List:
+		if !ir.IsSameKind(targetKind.Params[0], valueKind) {
+			return 0, shared.ErrRegisterNotListKind
+		}
+
+		indexReg, err := c.compileExpr(b, index)
+		if err != nil {
+			return 0, err
+		}
+
+		b.addInstruction(ir.MakeInstructionListSet(targetReg, indexReg, valueReg))
+	case ir.Kind_Tuple:
+		i, err := tupleIndex(targetKind, index)
+		if err != nil {
+			return 0, err
+		}
+
+		if !ir.IsSameKind(targetKind.Params[i], valueKind) {
+			return 0, fmt.Errorf("%w: index %d", shared.ErrRegisterNotTupleKind, i)
+		}
+
+		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
+		b.addInstruction(ir.MakeInstructionTupleSet(targetReg, indexReg, valueReg))
+	default:
+		return 0, fmt.Errorf("%w: %T", shared.ErrNotIndexable, target)
+	}
+
+	if parent, ok := target.(Index); ok {
+		return c.compileSet(b, parent.Target, parent.Index, targetReg)
+	}
+
+	return targetReg, nil
 }
 
 func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, error) {

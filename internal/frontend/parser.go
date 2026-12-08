@@ -15,9 +15,13 @@ import (
 // postfix    = base ( ".(" expression ")" )*
 // base       = NUMBER | STRING | "true" | "false" | LABEL
 //            | "(" statement* ")"
+//            | "(" expression "," ")"
+//            | "(" expression ( "," expression )+ ")"
 //            | "[" statement* "]"
 //            | "{" expression ( "," expression )* "}"
 // operator   = "+" | "-" | "*" | "/" | ".."
+//
+// "(" is a tuple if its first expression is followed by ",", else a block.
 
 func Parse(l *Lexer) (program BlockEval, err error) {
 	p := &Parser{
@@ -66,7 +70,10 @@ func (p *Parser) parseStatements(closer int) []Expr {
 }
 
 func (p *Parser) parseStatement() Expr {
-	target := p.parseExpression()
+	return p.finishStatement(p.parseExpression())
+}
+
+func (p *Parser) finishStatement(target Expr) Expr {
 	switch {
 	case p.match(TokenType_Mutable):
 		p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
@@ -87,14 +94,14 @@ func (p *Parser) parseAssignment(target Expr, mutable bool) Expr {
 			Value:   value,
 			Mutable: mutable,
 		}
-	case ListIndex:
+	case Index:
 		if mutable {
 			p.fail(shared.ErrInvalidAssignment, target, t)
 		}
-		return ListSet{
-			List:  t.List,
-			Index: t.Index,
-			Value: value,
+		return IndexSet{
+			Target: t.Target,
+			Index:  t.Index,
+			Value:  value,
 		}
 	}
 
@@ -122,9 +129,9 @@ func (p *Parser) parsePostfix() Expr {
 	for p.match(TokenType_OpenListIndex) {
 		index := p.parseExpression()
 		p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
-		expr = ListIndex{
-			List:  expr,
-			Index: index,
+		expr = Index{
+			Target: expr,
+			Index:  index,
 		}
 	}
 
@@ -151,9 +158,7 @@ func (p *Parser) parseBase() Expr {
 			Label: tok.Value,
 		}
 	case TokenType_OpenParan:
-		return BlockEval{
-			Expressions: p.parseStatements(TokenType_CloseParan),
-		}
+		return p.parseParen()
 	case TokenType_OpenBracket:
 		return BlockDefer{
 			Expressions: p.parseStatements(TokenType_CloseBracket),
@@ -164,6 +169,43 @@ func (p *Parser) parseBase() Expr {
 		p.fail(shared.ErrUnexpectedToken, tok.Type)
 	}
 	return nil
+}
+
+func (p *Parser) parseParen() Expr {
+	if p.check(TokenType_CloseParan) || p.check(TokenType_EOF) || p.check(TokenType_CloseBracket) {
+		return BlockEval{
+			Expressions: p.parseStatements(TokenType_CloseParan),
+		}
+	}
+
+	first := p.parseExpression()
+	if p.match(TokenType_Comma) {
+		return p.parseTuple(first)
+	}
+
+	statements := []Expr{p.finishStatement(first)}
+	return BlockEval{
+		Expressions: append(statements, p.parseStatements(TokenType_CloseParan)...),
+	}
+}
+
+func (p *Parser) parseTuple(first Expr) Expr {
+	values := []Expr{first}
+	if p.match(TokenType_CloseParan) {
+		return TupleLiteral{
+			Values: values,
+		}
+	}
+
+	values = append(values, p.parseExpression())
+	for p.match(TokenType_Comma) {
+		values = append(values, p.parseExpression())
+	}
+
+	p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
+	return TupleLiteral{
+		Values: values,
+	}
 }
 
 func (p *Parser) parseList() Expr {
