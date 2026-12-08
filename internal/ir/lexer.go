@@ -124,6 +124,12 @@ var (
 		"tuple_set": {Type: TokenType_TupleSet},
 		"tuple_get": {Type: TokenType_TupleGet},
 	}
+
+	TokenTypeSymbolMap map[rune]Token = map[rune]Token{
+		'<': {Type: TokenType_LessThan},
+		'>': {Type: TokenType_GreaterThan},
+		',': {Type: TokenType_Comma},
+	}
 )
 
 type Token struct {
@@ -206,6 +212,11 @@ func (l *Lexer) GetToken() (Token, error) {
 			return Token{}, fmt.Errorf("%w: %s", shared.ErrUnknownOpcode, label)
 		}
 
+		if tok, ok := TokenTypeSymbolMap[r]; ok {
+			l.index++
+			return tok, nil
+		}
+
 		switch r {
 		case '"':
 			l.index++
@@ -234,21 +245,6 @@ func (l *Lexer) GetToken() (Token, error) {
 			if err = l.skipComments(); err != nil {
 				return Token{}, nil
 			}
-		case '>':
-			l.index++
-			return Token{
-				Type: TokenType_GreaterThan,
-			}, nil
-		case '<':
-			l.index++
-			return Token{
-				Type: TokenType_LessThan,
-			}, nil
-		case ',':
-			l.index++
-			return Token{
-				Type: TokenType_Comma,
-			}, nil
 		}
 
 		return Token{}, fmt.Errorf("%w: %v", shared.ErrInvalidRune, r)
