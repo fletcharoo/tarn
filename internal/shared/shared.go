@@ -39,6 +39,9 @@ var (
 	ErrInvalidRune            = errors.New("invalid rune")
 	ErrNumberHasDecimal       = errors.New("number already has a decimal")
 	ErrUnknownOpcode          = errors.New("unknown opcode")
+	ErrUnknownType            = errors.New("unknown type")
+	ErrInvalidTypeParams      = errors.New("invalid type parameters")
+	ErrTypeMismatch           = errors.New("value does not match declared type")
 )
 
 type ParseError struct {

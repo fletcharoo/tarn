@@ -1,5 +1,7 @@
 package frontend
 
+import "strings"
+
 const (
 	ExprType_Undefined = iota
 	ExprType_BlockEval
@@ -60,9 +62,27 @@ type VariableReturn struct {
 }
 
 type VariableAssign struct {
-	Label   string
-	Value   Expr
-	Mutable bool
+	Label      string
+	Value      Expr
+	Mutable    bool
+	Annotation *TypeAnnotation
+}
+
+type TypeAnnotation struct {
+	Name   string
+	Params []TypeAnnotation
+}
+
+func (t TypeAnnotation) String() string {
+	if len(t.Params) == 0 {
+		return t.Name
+	}
+
+	params := make([]string, len(t.Params))
+	for i, p := range t.Params {
+		params[i] = p.String()
+	}
+	return t.Name + "<" + strings.Join(params, ", ") + ">"
 }
 
 type ListLiteral struct {
@@ -73,13 +93,11 @@ type TupleLiteral struct {
 	Values []Expr
 }
 
-// Index gets a value from a list or tuple: target.(index)
 type Index struct {
 	Target Expr
 	Index  Expr
 }
 
-// IndexSet sets a value in a list or tuple: target.(index) = value
 type IndexSet struct {
 	Target Expr
 	Index  Expr

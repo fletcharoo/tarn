@@ -127,6 +127,10 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 				return 0, err
 			}
 
+			if err := checkAnnotation(b, e, value); err != nil {
+				return 0, err
+			}
+
 			register := b.declareRegister(b.block.Declarations[value])
 			b.variables[e.Label] = variableInfo{
 				register: register,
@@ -142,6 +146,10 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 
 		value, err := c.compileExpr(b, e.Value)
 		if err != nil {
+			return 0, err
+		}
+
+		if err := checkAnnotation(b, e, value); err != nil {
 			return 0, err
 		}
 		b.addInstruction(ir.MakeInstructionCopy(varInfo.register, value))
@@ -183,6 +191,64 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	default:
 		return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, expr)
 	}
+}
+
+func checkAnnotation(b *blockBuilder, assign VariableAssign, value int) error {
+	if assign.Annotation == nil {
+		return nil
+	}
+
+	kind, err := resolveType(*assign.Annotation)
+	if err != nil {
+		return err
+	}
+
+	if !ir.IsSameKind(kind, b.getRegisterKind(value)) {
+		return fmt.Errorf("%w: %s is declared as %s", shared.ErrTypeMismatch, assign.Label, assign.Annotation)
+	}
+
+	return nil
+}
+
+func resolveType(t TypeAnnotation) (ir.KindInfo, error) {
+	params := make([]ir.KindInfo, len(t.Params))
+	for i, p := range t.Params {
+		kind, err := resolveType(p)
+		if err != nil {
+			return ir.KindInfo{}, err
+		}
+		params[i] = kind
+	}
+
+	switch t.Name {
+	case "number", "string", "bool":
+		if len(params) != 0 {
+			return ir.KindInfo{}, fmt.Errorf("%w: %s takes no type parameters", shared.ErrInvalidTypeParams, t)
+		}
+	case "list":
+		if len(params) != 1 {
+			return ir.KindInfo{}, fmt.Errorf("%w: %s takes exactly 1 type parameter", shared.ErrInvalidTypeParams, t)
+		}
+	case "tuple":
+		if len(params) == 0 {
+			return ir.KindInfo{}, fmt.Errorf("%w: %s takes at least 1 type parameter", shared.ErrInvalidTypeParams, t)
+		}
+	}
+
+	switch t.Name {
+	case "number":
+		return ir.MakeKindNumber(), nil
+	case "string":
+		return ir.MakeKindString(), nil
+	case "bool":
+		return ir.MakeKindBool(), nil
+	case "list":
+		return ir.MakeKindList(params[0]), nil
+	case "tuple":
+		return ir.MakeKindTuple(params), nil
+	}
+
+	return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnknownType, t.Name)
 }
 
 func (c *Compiler) compileTupleLiteral(b *blockBuilder, tuple TupleLiteral) (int, error) {

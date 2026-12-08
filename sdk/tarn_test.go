@@ -698,6 +698,136 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(200),
 		},
+		"typed_number": {
+			input: `
+				n number = 10
+				n
+				`,
+			expected: float64(10),
+		},
+		"typed_string": {
+			input: `
+				name string = "Picard"
+				name
+				`,
+			expected: "Picard",
+		},
+		"typed_bool": {
+			input: `
+				alive bool = true
+				alive
+				`,
+			expected: true,
+		},
+		"typed_mutable": {
+			input: `
+				name mutable string = "Picard"
+				name = "Kirk"
+				name
+				`,
+			expected: "Kirk",
+		},
+		"typed_expression": {
+			input: `
+				n number = 1 + 2
+				n
+				`,
+			expected: float64(3),
+		},
+		"typed_from_variable": {
+			input: `
+				x = 5
+				y number = x
+				y
+				`,
+			expected: float64(5),
+		},
+		"typed_no_spaces": {
+			input: `
+				n number=1
+				n
+				`,
+			expected: float64(1),
+		},
+		"typed_list": {
+			input: `
+				names list<string> = {"Picard", "Kirk"}
+				names
+				`,
+			expected: []any{"Picard", "Kirk"},
+		},
+		"typed_list_nested": {
+			input: `
+				l list<list<number>> = {{1, 2}, {3}}
+				l
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, []any{float64(3)}},
+		},
+		"typed_tuple": {
+			input: `
+				t tuple<string, number, bool> = ("Picard", 55, true)
+				t
+				`,
+			expected: []any{"Picard", float64(55), true},
+		},
+		"typed_tuple_single": {
+			input: `
+				t tuple<string> = ("Picard",)
+				t
+				`,
+			expected: []any{"Picard"},
+		},
+		"typed_tuple_no_spaces": {
+			input: `
+				t tuple<string,number> = ("Picard", 55)
+				t
+				`,
+			expected: []any{"Picard", float64(55)},
+		},
+		"typed_tuple_containing_list": {
+			input: `
+				t tuple<list<number>, string> = ({1, 2}, "nums")
+				t
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, "nums"},
+		},
+		"typed_list_of_tuples": {
+			input: `
+				crew list<tuple<string, number>> = {("Picard", 55), ("Kirk", 34)}
+				crew
+				`,
+			expected: []any{[]any{"Picard", float64(55)}, []any{"Kirk", float64(34)}},
+		},
+		"typed_close_greater_equal": {
+			input: `
+				l list<number>= {1, 2}
+				l
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"typed_nested_close_greater_equal": {
+			input: `
+				l list<list<number>>= {{1}}
+				l
+				`,
+			expected: []any{[]any{float64(1)}},
+		},
+		"typed_mutable_list_set_index": {
+			input: `
+				names mutable list<string> = {"Picard", "Kirk"}
+				names.(1) = "Spock"
+				names
+				`,
+			expected: []any{"Picard", "Spock"},
+		},
+		"typed_in_block": {
+			input:    `( width number = 10; width * 2 )`,
+			expected: float64(20),
+		},
+		"typed_semicolons": {
+			input:    `a number = 1; b string = "x"; a`,
+			expected: float64(1),
+		},
 	}
 
 	for name, tc := range testCases {
@@ -1128,6 +1258,129 @@ func Test_Run_Error(t *testing.T) {
 				(1, 2; 3)
 				`,
 			expected: shared.ErrUnexpectedToken,
+		},
+		"typed_bare_declaration": {
+			input:    `name string`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"typed_bare_mutable_declaration": {
+			input:    `name mutable string`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"typed_bare_declaration_then_statement": {
+			input: `
+				name string
+				name
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"typed_mutable_after_type": {
+			input:    `n number mutable = 1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"typed_newline_before_equal": {
+			input: `
+				n number
+				= 1
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"typed_newline_inside_type": {
+			input: `
+				l list<
+				number> = {1}
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"typed_unclosed_type": {
+			input:    `l list<number = {1}`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"typed_empty_type_params": {
+			input:    `t tuple<> = (1,)`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"typed_trailing_comma_type_params": {
+			input:    `t tuple<number,> = (1,)`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"typed_mismatch_number_string": {
+			input:    `n number = "hello"`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"typed_mismatch_string_number": {
+			input:    `s string = 1`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"typed_mismatch_bool": {
+			input:    `b bool = 1`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"typed_mismatch_mutable": {
+			input:    `name mutable string = 5`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"typed_mismatch_list_sub_kind": {
+			input:    `l list<string> = {1, 2}`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"typed_mismatch_list_not_list": {
+			input:    `l list<number> = 1`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"typed_mismatch_tuple_order": {
+			input:    `t tuple<number, string> = ("Picard", 55)`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"typed_mismatch_tuple_length": {
+			input:    `t tuple<string> = ("Picard", 55)`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"typed_mismatch_tuple_is_list": {
+			input:    `t tuple<number> = {1}`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"typed_mismatch_reassign": {
+			input: `
+				x mutable number = 1
+				x number = "a"
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"typed_unknown_type": {
+			input:    `x foo = 1`,
+			expected: shared.ErrUnknownType,
+		},
+		"typed_unknown_nested_type": {
+			input:    `l list<foo> = {1}`,
+			expected: shared.ErrUnknownType,
+		},
+		"typed_list_no_params": {
+			input:    `l list = {1}`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"typed_list_two_params": {
+			input:    `l list<number, string> = {1}`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"typed_tuple_no_params": {
+			input:    `t tuple = (1,)`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"typed_number_with_params": {
+			input:    `n number<string> = 1`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"typed_index_set": {
+			input: `
+				l mutable = {1}
+				l.(0) number = 2
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"typed_literal_target": {
+			input:    `1 number = 1`,
+			expected: shared.ErrInvalidAssignment,
 		},
 	}
 

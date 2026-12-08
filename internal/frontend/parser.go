@@ -12,7 +12,7 @@ import (
 // program    = statements EOF
 // statements = NEWLINE? ( statement ( separator statement )* NEWLINE? )?
 // separator  = NEWLINE | ";"
-// statement  = expression ( "mutable"? "=" expression )?
+// statement  = expression ( "mutable"? type? "=" expression )?
 // expression = postfix ( operator postfix )*
 // postfix    = base ( ".(" expression ")" )*
 // base       = NUMBER | STRING | "true" | "false" | LABEL
@@ -21,12 +21,14 @@ import (
 //            | "(" NEWLINE? expression ( "," NEWLINE? expression NEWLINE? )+ ")"
 //            | "[" statements "]"
 //            | "{" NEWLINE? expression NEWLINE? ( "," NEWLINE? expression NEWLINE? )* "}"
+// type       = LABEL ( "<" type ( "," type )* ">" )?
 // operator   = "+" | "-" | "*" | "/" | ".."
 //
 // NEWLINE is one or more consecutive line breaks.
 // Statements must end with a NEWLINE, or its block's close token.
 // A ";" must be followed by another statement on the same line.
 // "(" is a tuple only if its first expression is directly followed by ",", else a block.
+// "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
 
 func Parse(l *Lexer) (program BlockEval, err error) {
 	p := &Parser{
@@ -96,28 +98,62 @@ func (p *Parser) parseStatement() Expr {
 }
 
 func (p *Parser) finishStatement(target Expr) Expr {
-	switch {
-	case p.match(TokenType_Mutable):
+	mutable := p.match(TokenType_Mutable)
+
+	var annotation *TypeAnnotation
+	if p.check(TokenType_Label) {
+		t := p.parseType()
+		annotation = &t
+	}
+
+	if mutable || annotation != nil {
 		p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
-		return p.parseAssignment(target, true)
-	case p.match(TokenType_Equal):
-		return p.parseAssignment(target, false)
+		return p.parseAssignment(target, mutable, annotation)
+	}
+
+	if p.match(TokenType_Equal) {
+		return p.parseAssignment(target, false, nil)
 	}
 
 	return target
 }
 
-func (p *Parser) parseAssignment(target Expr, mutable bool) Expr {
+func (p *Parser) parseType() TypeAnnotation {
+	name := p.expect(TokenType_Label, shared.ErrUnexpectedToken)
+	t := TypeAnnotation{
+		Name: name.Value,
+	}
+
+	if !p.match(TokenType_LessThan) {
+		return t
+	}
+
+	t.Params = append(t.Params, p.parseType())
+	for p.match(TokenType_Comma) {
+		t.Params = append(t.Params, p.parseType())
+	}
+
+	if p.check(TokenType_GreaterThanEqual) {
+		p.buffer = &Token{Type: TokenType_Equal}
+		return t
+	}
+
+	p.expect(TokenType_GreaterThan, shared.ErrUnexpectedToken)
+	return t
+}
+
+func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnnotation) Expr {
 	value := p.parseExpression()
 	switch t := target.(type) {
 	case VariableReturn:
 		return VariableAssign{
-			Label:   t.Label,
-			Value:   value,
-			Mutable: mutable,
+			Label:      t.Label,
+			Value:      value,
+			Mutable:    mutable,
+			Annotation: annotation,
 		}
 	case Index:
-		if mutable {
+		if mutable || annotation != nil {
 			p.fail(shared.ErrInvalidAssignment, target, t)
 		}
 		return IndexSet{
