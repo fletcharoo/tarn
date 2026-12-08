@@ -248,6 +248,91 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: float64(2),
 		},
+		"tuple_new": {
+			input: `
+					start @0
+					  result tuple<str,num>
+					  local tuple<str,num>
+					  tuple_new %0
+					  exit %0
+					end
+				`,
+			expected: []any{"", float64(0)},
+		},
+		"tuple_set": {
+			input: `
+					start @0
+					  result tuple<str,num>
+					  local tuple<str,num>
+					  local "hello"
+					  local 10
+					  local 0
+					  local 1
+					  tuple_new %0
+					  tuple_set %0 %3 %1
+					  tuple_set %0 %4 %2
+					  exit %0
+					end
+				`,
+			expected: []any{"hello", float64(10)},
+		},
+		"tuple_set_overwrite": {
+			input: `
+					start @0
+					  result tuple<str,num>
+					  local tuple<str,num>
+					  local "hello"
+					  local "world"
+					  local 10
+					  local 0
+					  local 1
+					  tuple_new %0
+					  tuple_set %0 %4 %1
+					  tuple_set %0 %5 %3
+					  tuple_set %0 %4 %2
+					  exit %0
+					end
+				`,
+			expected: []any{"world", float64(10)},
+		},
+		"tuple_get_str": {
+			input: `
+					start @0
+					  result str
+					  local tuple<str,num>
+					  local str
+					  local "hello"
+					  local 10
+					  local 0
+					  local 1
+					  tuple_new %0
+					  tuple_set %0 %4 %2
+					  tuple_set %0 %5 %3
+					  tuple_get %0 %1 %4
+					  exit %1
+					end
+				`,
+			expected: "hello",
+		},
+		"tuple_get_num": {
+			input: `
+					start @0
+					  result num
+					  local tuple<str,num>
+					  local num
+					  local "hello"
+					  local 10
+					  local 0
+					  local 1
+					  tuple_new %0
+					  tuple_set %0 %4 %2
+					  tuple_set %0 %5 %3
+					  tuple_get %0 %1 %5
+					  exit %1
+					end
+				`,
+			expected: float64(10),
+		},
 	}
 
 	for name, tc := range testCases {

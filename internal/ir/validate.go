@@ -208,6 +208,64 @@ func (b BlockInfo) validateBlock() error {
 			if index.Kind.KindType != Kind_Number {
 				return fmt.Errorf("%w: %d", shared.ErrRegisterNotNumber, instr.Param2)
 			}
+		case Opcode_TupleNew:
+			target, err := b.getDeclaration(instr.Param1)
+			if err != nil {
+				return err
+			}
+			if len(target.Kind.Params) < 1 {
+				return fmt.Errorf("%w: %d", shared.ErrTupleNoSubKind, instr.Param1)
+			}
+
+			if target.Kind.KindType != Kind_Tuple {
+				return fmt.Errorf("%w: %d", shared.ErrRegisterNotList, instr.Param1)
+			}
+		case Opcode_TupleSet:
+			target, err := b.getDeclaration(instr.Param1)
+			if err != nil {
+				return err
+			}
+			if target.Kind.KindType != Kind_Tuple {
+				return fmt.Errorf("%w: %d", shared.ErrRegisterNotTuple, instr.Param1)
+			}
+			if len(target.Kind.Params) < 1 {
+				return fmt.Errorf("%w: %d", shared.ErrTupleNoSubKind, instr.Param1)
+			}
+
+			index, err := b.getDeclaration(instr.Param2)
+			if err != nil {
+				return err
+			}
+			if index.Kind.KindType != Kind_Number {
+				return fmt.Errorf("%w: %d", shared.ErrRegisterNotNumber, instr.Param2)
+			}
+
+			if _, err := b.getDeclaration(instr.Param3); err != nil {
+				return err
+			}
+		case Opcode_TupleGet:
+			from, err := b.getDeclaration(instr.Param1)
+			if err != nil {
+				return err
+			}
+			if from.Kind.KindType != Kind_Tuple {
+				return fmt.Errorf("%w: %d", shared.ErrRegisterNotTuple, instr.Param1)
+			}
+			if len(from.Kind.Params) < 1 {
+				return fmt.Errorf("%w: %d", shared.ErrTupleNoSubKind, instr.Param1)
+			}
+
+			if _, err := b.getDeclaration(instr.Param2); err != nil {
+				return err
+			}
+
+			index, err := b.getDeclaration(instr.Param3)
+			if err != nil {
+				return err
+			}
+			if index.Kind.KindType != Kind_Number {
+				return fmt.Errorf("%w: %d", shared.ErrRegisterNotNumber, instr.Param3)
+			}
 		}
 	}
 

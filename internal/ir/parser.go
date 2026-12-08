@@ -153,6 +153,11 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 						return BlockInfo{}, shared.ErrListNoSubKind
 					}
 					b.Declarations = append(b.Declarations, MakeValueList(localKind.Params[0], nil))
+				case Kind_Tuple:
+					if len(localKind.Params) < 1 {
+						return BlockInfo{}, shared.ErrTupleNoSubKind
+					}
+					b.Declarations = append(b.Declarations, MakeValueTuple(localKind.Params, nil))
 				default:
 					return BlockInfo{}, fmt.Errorf("%w: %d", shared.ErrUnsupportedKind, localKind.KindType)
 				}
@@ -308,6 +313,40 @@ func (p *Parser) parseBlock() (BlockInfo, error) {
 				return BlockInfo{}, err
 			}
 			b.Instructions = append(b.Instructions, MakeInstructionListLen(p1, p2))
+		case TokenType_TupleNew:
+			p1, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			b.Instructions = append(b.Instructions, MakeInstructionTupleNew(p1))
+		case TokenType_TupleSet:
+			p1, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			p2, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			p3, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			b.Instructions = append(b.Instructions, MakeInstructionTupleSet(p1, p2, p3))
+		case TokenType_TupleGet:
+			p1, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			p2, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			p3, err := p.parseRegisterLabel()
+			if err != nil {
+				return BlockInfo{}, err
+			}
+			b.Instructions = append(b.Instructions, MakeInstructionTupleGet(p1, p2, p3))
 		default:
 			return BlockInfo{}, fmt.Errorf("%w: %s", shared.ErrUnexpectedToken, tok.Type.String())
 		}
@@ -373,6 +412,42 @@ func (p *Parser) parseKind(typ tokenType) (KindInfo, error) {
 		}
 
 		return MakeKindList(subKind), nil
+	case TokenType_TupleType:
+		openPointy, err := p.next()
+		if err != nil {
+			return KindInfo{}, err
+		}
+		if openPointy.Type != TokenType_LessThan {
+			return KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnexpectedToken, openPointy.Type.String())
+		}
+
+		subKinds := make([]KindInfo, 0)
+		for {
+			tok, err := p.next()
+			if err != nil {
+				return KindInfo{}, err
+			}
+			subKind, err := p.parseKind(tok.Type)
+			if err != nil {
+				return KindInfo{}, err
+			}
+			subKinds = append(subKinds, subKind)
+
+			tok, err = p.next()
+			if err != nil {
+				return KindInfo{}, err
+			}
+
+			if tok.Type == TokenType_GreaterThan {
+				break
+			} else if tok.Type == TokenType_Comma {
+				continue
+			} else {
+				return KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnexpectedToken, tok.Type.String())
+			}
+		}
+
+		return MakeKindTuple(subKinds), nil
 	default:
 		return KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnexpectedToken, typ.String())
 	}

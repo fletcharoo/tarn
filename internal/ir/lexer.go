@@ -33,6 +33,7 @@ const (
 	TokenType_Mul
 	TokenType_Div
 	TokenType_Concat
+	TokenType_Comma
 	TokenType_Copy
 	TokenType_StringLiteral
 	TokenType_StringType
@@ -50,6 +51,10 @@ const (
 	TokenType_ListGet
 	TokenType_ListDel
 	TokenType_ListLen
+	TokenType_TupleType
+	TokenType_TupleNew
+	TokenType_TupleSet
+	TokenType_TupleGet
 )
 
 var (
@@ -68,6 +73,7 @@ var (
 		TokenType_Mul:           "Mul",
 		TokenType_Div:           "Div",
 		TokenType_Concat:        "Concat",
+		TokenType_Comma:         "Comma",
 		TokenType_Copy:          "Copy",
 		TokenType_StringLiteral: "StringLiteral",
 		TokenType_StringType:    "StringType",
@@ -83,32 +89,40 @@ var (
 		TokenType_ListGet:       "ListGet",
 		TokenType_ListDel:       "ListDel",
 		TokenType_ListLen:       "ListLen",
+		TokenType_TupleType:     "TupleType",
+		TokenType_TupleNew:      "TupleNew",
+		TokenType_TupleSet:      "TupleSet",
+		TokenType_TupleGet:      "TupleGet",
 	}
 
 	TokenTypeKeywords map[string]Token = map[string]Token{
-		"result":   {Type: TokenType_Result},
-		"local":    {Type: TokenType_Local},
-		"exit":     {Type: TokenType_Exit},
-		"start":    {Type: TokenType_BlockStart},
-		"end":      {Type: TokenType_BlockEnd},
-		"add":      {Type: TokenType_Add},
-		"sub":      {Type: TokenType_Sub},
-		"mul":      {Type: TokenType_Mul},
-		"div":      {Type: TokenType_Div},
-		"concat":   {Type: TokenType_Concat},
-		"copy":     {Type: TokenType_Copy},
-		"str":      {Type: TokenType_StringType},
-		"num":      {Type: TokenType_NumberType},
-		"true":     {Type: TokenType_BoolTrue},
-		"false":    {Type: TokenType_BoolFalse},
-		"bool":     {Type: TokenType_BoolType},
-		"list":     {Type: TokenType_ListType},
-		"list_new": {Type: TokenType_ListNew},
-		"list_add": {Type: TokenType_ListAdd},
-		"list_set": {Type: TokenType_ListSet},
-		"list_get": {Type: TokenType_ListGet},
-		"list_del": {Type: TokenType_ListDel},
-		"list_len": {Type: TokenType_ListLen},
+		"result":    {Type: TokenType_Result},
+		"local":     {Type: TokenType_Local},
+		"exit":      {Type: TokenType_Exit},
+		"start":     {Type: TokenType_BlockStart},
+		"end":       {Type: TokenType_BlockEnd},
+		"add":       {Type: TokenType_Add},
+		"sub":       {Type: TokenType_Sub},
+		"mul":       {Type: TokenType_Mul},
+		"div":       {Type: TokenType_Div},
+		"concat":    {Type: TokenType_Concat},
+		"copy":      {Type: TokenType_Copy},
+		"str":       {Type: TokenType_StringType},
+		"num":       {Type: TokenType_NumberType},
+		"true":      {Type: TokenType_BoolTrue},
+		"false":     {Type: TokenType_BoolFalse},
+		"bool":      {Type: TokenType_BoolType},
+		"list":      {Type: TokenType_ListType},
+		"list_new":  {Type: TokenType_ListNew},
+		"list_add":  {Type: TokenType_ListAdd},
+		"list_set":  {Type: TokenType_ListSet},
+		"list_get":  {Type: TokenType_ListGet},
+		"list_del":  {Type: TokenType_ListDel},
+		"list_len":  {Type: TokenType_ListLen},
+		"tuple":     {Type: TokenType_TupleType},
+		"tuple_new": {Type: TokenType_TupleNew},
+		"tuple_set": {Type: TokenType_TupleSet},
+		"tuple_get": {Type: TokenType_TupleGet},
 	}
 )
 
@@ -229,6 +243,11 @@ func (l *Lexer) GetToken() (Token, error) {
 			l.index++
 			return Token{
 				Type: TokenType_LessThan,
+			}, nil
+		case ',':
+			l.index++
+			return Token{
+				Type: TokenType_Comma,
 			}, nil
 		}
 

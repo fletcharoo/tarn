@@ -40,7 +40,7 @@ func (p *Program) runBlock(b BlockInfo) any {
 			value := b.Registers[instr.Param2].Value
 			b.Registers[instr.Param1].Value = value
 		case Opcode_ListNew:
-			b.Registers[instr.Param1].Value = make([]any, 0)
+			b.Registers[instr.Param1].Value = zeroValue(b.Registers[instr.Param1].Kind)
 		case Opcode_ListAdd:
 			value := b.Registers[instr.Param2].Value
 			target := b.Registers[instr.Param1].Value.([]any)
@@ -64,8 +64,41 @@ func (p *Program) runBlock(b BlockInfo) any {
 		case Opcode_ListLen:
 			length := len(b.Registers[instr.Param1].Value.([]any))
 			b.Registers[instr.Param2].Value = float64(length)
+		case Opcode_TupleNew:
+			b.Registers[instr.Param1].Value = zeroValue(b.Registers[instr.Param1].Kind)
+		case Opcode_TupleSet:
+			index := int(b.Registers[instr.Param2].Value.(float64))
+			value := b.Registers[instr.Param3].Value
+			target := b.Registers[instr.Param1].Value.([]any)
+			target[index] = value
+			b.Registers[instr.Param1].Value = target
+		case Opcode_TupleGet:
+			index := int(b.Registers[instr.Param3].Value.(float64))
+			value := b.Registers[instr.Param1].Value.([]any)[index]
+			b.Registers[instr.Param2].Value = value
 		}
 	}
 
 	return nil
+}
+
+func zeroValue(k KindInfo) any {
+	switch k.KindType {
+	case Kind_String:
+		return ""
+	case Kind_Number:
+		return float64(0)
+	case Kind_Bool:
+		return false
+	case Kind_List:
+		return make([]any, 0)
+	case Kind_Tuple:
+		tuple := make([]any, len(k.Params))
+		for i, subKind := range k.Params {
+			tuple[i] = zeroValue(subKind)
+		}
+		return tuple
+	default:
+		return nil
+	}
 }

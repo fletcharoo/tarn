@@ -18,6 +18,9 @@ const (
 	Opcode_ListGet
 	Opcode_ListDel
 	Opcode_ListLen
+	Opcode_TupleNew
+	Opcode_TupleSet
+	Opcode_TupleGet
 )
 
 type Instruction struct {
@@ -88,6 +91,18 @@ func MakeInstructionListLen(param1, param2 int) Instruction {
 	return makeInstruction(Opcode_ListLen, param1, param2, 0)
 }
 
+func MakeInstructionTupleNew(param1 int) Instruction {
+	return makeInstruction(Opcode_TupleNew, param1, 0, 0)
+}
+
+func MakeInstructionTupleSet(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_TupleSet, param1, param2, param3)
+}
+
+func MakeInstructionTupleGet(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_TupleGet, param1, param2, param3)
+}
+
 // Values
 type kindType int
 
@@ -152,6 +167,13 @@ func MakeKindList(subKind KindInfo) KindInfo {
 	return KindInfo{
 		KindType: Kind_List,
 		Params:   []KindInfo{subKind},
+	}
+}
+
+func MakeKindTuple(subKinds []KindInfo) KindInfo {
+	return KindInfo{
+		KindType: Kind_Tuple,
+		Params:   subKinds,
 	}
 }
 
@@ -239,6 +261,13 @@ func MakeValueBool(value bool) Value {
 func MakeValueList(subKind KindInfo, value []any) Value {
 	return Value{
 		Kind:  MakeKindList(subKind),
+		Value: value,
+	}
+}
+
+func MakeValueTuple(subKinds []KindInfo, value []any) Value {
+	return Value{
+		Kind:  MakeKindTuple(subKinds),
 		Value: value,
 	}
 }
