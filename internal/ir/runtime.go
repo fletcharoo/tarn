@@ -1,6 +1,10 @@
 package ir
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/fletcharoo/tarn/internal/shared"
+)
 
 func (p *Program) Run() any {
 	return p.runBlock(p.Blocks[0])
@@ -38,7 +42,7 @@ func (p *Program) runBlock(b BlockInfo) any {
 			b.Registers[instr.Param1].Value = str1 + str2
 		case Opcode_Copy:
 			value := b.Registers[instr.Param2].Value
-			b.Registers[instr.Param1].Value = value
+			b.Registers[instr.Param1].Value = shared.DeepCopy(value)
 		case Opcode_ListNew:
 			b.Registers[instr.Param1].Value = zeroValue(b.Registers[instr.Param1].Kind)
 		case Opcode_ListAdd:

@@ -48,3 +48,19 @@ var (
 type ParseError struct {
 	Err error
 }
+
+func DeepCopy(from any) any {
+	switch f := from.(type) {
+	case []any:
+		if f == nil {
+			return f
+		}
+		to := make([]any, len(f))
+		for i := range len(f) {
+			to[i] = DeepCopy(f[i])
+		}
+		return to
+	default:
+		return from
+	}
+}

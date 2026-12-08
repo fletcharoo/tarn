@@ -828,6 +828,24 @@ func Test_Run(t *testing.T) {
 			input:    `a number = 1; b string = "x"; a`,
 			expected: float64(1),
 		},
+		"deepcopy_list": {
+			input: `
+					a mutable = {1, 2, 3}
+					b mutable = a
+					b.(1) = 10
+					a
+				`,
+			expected: []any{float64(1), float64(2), float64(3)},
+		},
+		"deepcopy_tuple": {
+			input: `
+					a mutable = ("name", 2, true)
+					b mutable = a
+					b.(1) = 10
+					a
+				`,
+			expected: []any{"name", float64(2), true},
+		},
 	}
 
 	for name, tc := range testCases {
