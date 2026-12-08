@@ -1,6 +1,19 @@
 # Makefile
 
-.PHONY: help test
+.PHONY: help test com
+
+ifeq (com,$(firstword $(MAKECMDGOALS)))
+export COM_MSG := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
+
+com: ## Run tests; if pass, stage all + commit.
+	@if [ -z "$$COM_MSG" ]; then echo 'error: no commit message. usage: make com "msg"'; exit 1; fi
+	@$(MAKE) --no-print-directory test || { echo 'error: tests failed, not committing'; exit 1; }
+	@git add -A
+	@git commit -m "$$COM_MSG"
+
+%:
+	@:
+else
 
 default: help
 
@@ -9,3 +22,8 @@ help: ## Show this help.
 
 test: ## Run all tests.
 	go test -count 1 ./...
+
+com:
+	@echo 'error: no commit message. usage: make com "msg"'; exit 1
+
+endif
