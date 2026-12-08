@@ -347,3 +347,19 @@ func Test_ir(t *testing.T) {
 		})
 	}
 }
+
+func Test_ir_ParseError(t *testing.T) {
+
+	testCases := map[string]struct {
+		input    string
+		expected error
+	}{}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			l := NewLexer(tc.input)
+			_, err := Parse(l)
+			require.ErrorIs(t, err, tc.expected)
+		})
+	}
+}

@@ -96,6 +96,11 @@ func (p *Parser) parse() Program {
 	for !p.match(TokenType_EOF) {
 		p.expect(TokenType_BlockStart, shared.ErrUnexpectedToken)
 		b := p.parseBlock()
+		for _, v := range program.Blocks {
+			if v.BlockID == b.BlockID {
+				p.fail(shared.ErrBlockAlreadyExists, v.BlockID)
+			}
+		}
 		for {
 			if b.BlockID < len(program.Blocks) {
 				break
