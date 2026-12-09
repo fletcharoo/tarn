@@ -24,172 +24,189 @@ func (p *Program) Run() any {
 }
 
 func (p *Program) runBlock(b BlockInfo, arg any, parent *frame) any {
-	b.Registers = make([]Value, len(b.Declarations))
-	for i := range len(b.Declarations) {
-		b.Registers[i] = Value{Kind: b.Declarations[i].Kind, Value: shared.DeepCopy(b.Declarations[i].Value)}
-	}
+blockLoop:
+	for {
+		b.Registers = make([]Value, len(b.Declarations))
+		for i := range len(b.Declarations) {
+			b.Registers[i] = Value{Kind: b.Declarations[i].Kind, Value: shared.DeepCopy(b.Declarations[i].Value)}
+		}
 
-	if b.HasParam {
-		b.Registers[0].Value = shared.DeepCopy(arg)
-	}
+		if b.HasParam {
+			b.Registers[0].Value = shared.DeepCopy(arg)
+		}
 
-	current := &frame{registers: b.Registers, parent: parent}
+		current := &frame{registers: b.Registers, parent: parent}
 
-	for pc := 0; pc < len(b.Instructions); pc++ {
-		instr := b.Instructions[pc]
+		for pc := 0; pc < len(b.Instructions); pc++ {
+			instr := b.Instructions[pc]
 
-		switch instr.Type {
-		case Opcode_Exit:
-			return b.Registers[instr.Param1].Value
-		case Opcode_Add:
-			num1 := b.Registers[instr.Param2].Value.(float64)
-			num2 := b.Registers[instr.Param3].Value.(float64)
-			b.Registers[instr.Param1].Value = num1 + num2
-		case Opcode_Subtract:
-			num1 := b.Registers[instr.Param2].Value.(float64)
-			num2 := b.Registers[instr.Param3].Value.(float64)
-			b.Registers[instr.Param1].Value = num1 - num2
-		case Opcode_Multiply:
-			num1 := b.Registers[instr.Param2].Value.(float64)
-			num2 := b.Registers[instr.Param3].Value.(float64)
-			b.Registers[instr.Param1].Value = num1 * num2
-		case Opcode_Divide:
-			num1 := b.Registers[instr.Param2].Value.(float64)
-			num2 := b.Registers[instr.Param3].Value.(float64)
-			b.Registers[instr.Param1].Value = num1 / num2
-		case Opcode_Concat:
-			str1 := b.Registers[instr.Param2].Value.(string)
-			str2 := b.Registers[instr.Param3].Value.(string)
-			b.Registers[instr.Param1].Value = str1 + str2
-		case Opcode_Copy:
-			value := b.Registers[instr.Param2].Value
-			b.Registers[instr.Param1].Value = shared.DeepCopy(value)
-		case Opcode_ListNew:
-			b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
-		case Opcode_ListAdd:
-			value := b.Registers[instr.Param2].Value
-			target := b.Registers[instr.Param1].Value.([]any)
-			target = append(target, value)
-			b.Registers[instr.Param1].Value = target
-		case Opcode_ListSet:
-			index := int(b.Registers[instr.Param2].Value.(float64))
-			value := b.Registers[instr.Param3].Value
-			target := b.Registers[instr.Param1].Value.([]any)
-			target[index] = value
-			b.Registers[instr.Param1].Value = target
-		case Opcode_ListGet:
-			index := int(b.Registers[instr.Param3].Value.(float64))
-			value := b.Registers[instr.Param1].Value.([]any)[index]
-			b.Registers[instr.Param2].Value = value
-		case Opcode_ListDel:
-			index := int(b.Registers[instr.Param2].Value.(float64))
-			target := b.Registers[instr.Param1].Value.([]any)
-			target = slices.Delete(target, index, index+1)
-			b.Registers[instr.Param1].Value = target
-		case Opcode_ListLen:
-			length := len(b.Registers[instr.Param1].Value.([]any))
-			b.Registers[instr.Param2].Value = float64(length)
-		case Opcode_TupleNew:
-			b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
-		case Opcode_TupleSet:
-			index := int(b.Registers[instr.Param2].Value.(float64))
-			value := b.Registers[instr.Param3].Value
-			target := b.Registers[instr.Param1].Value.([]any)
-			target[index] = value
-			b.Registers[instr.Param1].Value = target
-		case Opcode_TupleGet:
-			index := int(b.Registers[instr.Param3].Value.(float64))
-			value := b.Registers[instr.Param1].Value.([]any)[index]
-			b.Registers[instr.Param2].Value = value
-		case Opcode_UnionSet:
-			union := b.Registers[instr.Param1]
-			value := b.Registers[instr.Param2]
-			tag := unionMemberIndex(union.Kind, value.Kind)
-			b.Registers[instr.Param1].Value = shared.UnionValue{Tag: tag, Value: shared.DeepCopy(value.Value)}
-		case Opcode_UnionGet:
-			union := b.Registers[instr.Param1]
-			to := b.Registers[instr.Param2]
-			unionValue := union.Value.(shared.UnionValue)
-			if unionValue.Tag != unionMemberIndex(union.Kind, to.Kind) {
-				panic(shared.ErrUnionWrongMember)
-			}
-			b.Registers[instr.Param2].Value = shared.DeepCopy(unionValue.Value)
-		case Opcode_UnionIs:
-			union := b.Registers[instr.Param2]
-			witness := b.Registers[instr.Param3]
-			unionValue := union.Value.(shared.UnionValue)
-			b.Registers[instr.Param1].Value = unionValue.Tag == unionMemberIndex(union.Kind, witness.Kind)
-		case Opcode_RecordNew:
-			b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
-		case Opcode_RecordSet:
-			value := b.Registers[instr.Param3].Value
-			target := b.Registers[instr.Param1].Value.([]any)
-			target[instr.Param2] = shared.DeepCopy(value)
-		case Opcode_RecordGet:
-			value := b.Registers[instr.Param1].Value.([]any)[instr.Param3]
-			b.Registers[instr.Param2].Value = shared.DeepCopy(value)
-		case Opcode_Equal:
-			v1 := b.Registers[instr.Param2].Value
-			v2 := b.Registers[instr.Param3].Value
-			b.Registers[instr.Param1].Value = shared.DeepEqual(v1, v2)
-		case Opcode_NotEqual:
-			v1 := b.Registers[instr.Param2].Value
-			v2 := b.Registers[instr.Param3].Value
-			b.Registers[instr.Param1].Value = !shared.DeepEqual(v1, v2)
-		case Opcode_LessThan:
-			v1 := b.Registers[instr.Param2].Value.(float64)
-			v2 := b.Registers[instr.Param3].Value.(float64)
-			b.Registers[instr.Param1].Value = v1 < v2
-		case Opcode_LessThanEqual:
-			v1 := b.Registers[instr.Param2].Value.(float64)
-			v2 := b.Registers[instr.Param3].Value.(float64)
-			b.Registers[instr.Param1].Value = v1 <= v2
-		case Opcode_GreaterThan:
-			v1 := b.Registers[instr.Param2].Value.(float64)
-			v2 := b.Registers[instr.Param3].Value.(float64)
-			b.Registers[instr.Param1].Value = v1 > v2
-		case Opcode_GreaterThanEqual:
-			v1 := b.Registers[instr.Param2].Value.(float64)
-			v2 := b.Registers[instr.Param3].Value.(float64)
-			b.Registers[instr.Param1].Value = v1 >= v2
-		case Opcode_Not:
-			v1 := b.Registers[instr.Param2].Value.(bool)
-			b.Registers[instr.Param1].Value = !v1
-		case Opcode_FunctionNew:
-			b.Registers[instr.Param1].Value = FunctionValue{BlockID: instr.Param2, Env: current}
-		case Opcode_Call:
-			function, ok := b.Registers[instr.Param2].Value.(FunctionValue)
-			if !ok {
-				panic(shared.ErrFunctionNotSet)
-			}
+			switch instr.Type {
+			case Opcode_Exit:
+				return b.Registers[instr.Param1].Value
+			case Opcode_Add:
+				num1 := b.Registers[instr.Param2].Value.(float64)
+				num2 := b.Registers[instr.Param3].Value.(float64)
+				b.Registers[instr.Param1].Value = num1 + num2
+			case Opcode_Subtract:
+				num1 := b.Registers[instr.Param2].Value.(float64)
+				num2 := b.Registers[instr.Param3].Value.(float64)
+				b.Registers[instr.Param1].Value = num1 - num2
+			case Opcode_Multiply:
+				num1 := b.Registers[instr.Param2].Value.(float64)
+				num2 := b.Registers[instr.Param3].Value.(float64)
+				b.Registers[instr.Param1].Value = num1 * num2
+			case Opcode_Divide:
+				num1 := b.Registers[instr.Param2].Value.(float64)
+				num2 := b.Registers[instr.Param3].Value.(float64)
+				b.Registers[instr.Param1].Value = num1 / num2
+			case Opcode_Concat:
+				str1 := b.Registers[instr.Param2].Value.(string)
+				str2 := b.Registers[instr.Param3].Value.(string)
+				b.Registers[instr.Param1].Value = str1 + str2
+			case Opcode_Copy:
+				value := b.Registers[instr.Param2].Value
+				b.Registers[instr.Param1].Value = shared.DeepCopy(value)
+			case Opcode_ListNew:
+				b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
+			case Opcode_ListAdd:
+				value := b.Registers[instr.Param2].Value
+				target := b.Registers[instr.Param1].Value.([]any)
+				target = append(target, value)
+				b.Registers[instr.Param1].Value = target
+			case Opcode_ListSet:
+				index := int(b.Registers[instr.Param2].Value.(float64))
+				value := b.Registers[instr.Param3].Value
+				target := b.Registers[instr.Param1].Value.([]any)
+				target[index] = value
+				b.Registers[instr.Param1].Value = target
+			case Opcode_ListGet:
+				index := int(b.Registers[instr.Param3].Value.(float64))
+				value := b.Registers[instr.Param1].Value.([]any)[index]
+				b.Registers[instr.Param2].Value = value
+			case Opcode_ListDel:
+				index := int(b.Registers[instr.Param2].Value.(float64))
+				target := b.Registers[instr.Param1].Value.([]any)
+				target = slices.Delete(target, index, index+1)
+				b.Registers[instr.Param1].Value = target
+			case Opcode_ListLen:
+				length := len(b.Registers[instr.Param1].Value.([]any))
+				b.Registers[instr.Param2].Value = float64(length)
+			case Opcode_TupleNew:
+				b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
+			case Opcode_TupleSet:
+				index := int(b.Registers[instr.Param2].Value.(float64))
+				value := b.Registers[instr.Param3].Value
+				target := b.Registers[instr.Param1].Value.([]any)
+				target[index] = value
+				b.Registers[instr.Param1].Value = target
+			case Opcode_TupleGet:
+				index := int(b.Registers[instr.Param3].Value.(float64))
+				value := b.Registers[instr.Param1].Value.([]any)[index]
+				b.Registers[instr.Param2].Value = value
+			case Opcode_UnionSet:
+				union := b.Registers[instr.Param1]
+				value := b.Registers[instr.Param2]
+				tag := unionMemberIndex(union.Kind, value.Kind)
+				b.Registers[instr.Param1].Value = shared.UnionValue{Tag: tag, Value: shared.DeepCopy(value.Value)}
+			case Opcode_UnionGet:
+				union := b.Registers[instr.Param1]
+				to := b.Registers[instr.Param2]
+				unionValue := union.Value.(shared.UnionValue)
+				if unionValue.Tag != unionMemberIndex(union.Kind, to.Kind) {
+					panic(shared.ErrUnionWrongMember)
+				}
+				b.Registers[instr.Param2].Value = shared.DeepCopy(unionValue.Value)
+			case Opcode_UnionIs:
+				union := b.Registers[instr.Param2]
+				witness := b.Registers[instr.Param3]
+				unionValue := union.Value.(shared.UnionValue)
+				b.Registers[instr.Param1].Value = unionValue.Tag == unionMemberIndex(union.Kind, witness.Kind)
+			case Opcode_RecordNew:
+				b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
+			case Opcode_RecordSet:
+				value := b.Registers[instr.Param3].Value
+				target := b.Registers[instr.Param1].Value.([]any)
+				target[instr.Param2] = shared.DeepCopy(value)
+			case Opcode_RecordGet:
+				value := b.Registers[instr.Param1].Value.([]any)[instr.Param3]
+				b.Registers[instr.Param2].Value = shared.DeepCopy(value)
+			case Opcode_Equal:
+				v1 := b.Registers[instr.Param2].Value
+				v2 := b.Registers[instr.Param3].Value
+				b.Registers[instr.Param1].Value = shared.DeepEqual(v1, v2)
+			case Opcode_NotEqual:
+				v1 := b.Registers[instr.Param2].Value
+				v2 := b.Registers[instr.Param3].Value
+				b.Registers[instr.Param1].Value = !shared.DeepEqual(v1, v2)
+			case Opcode_LessThan:
+				v1 := b.Registers[instr.Param2].Value.(float64)
+				v2 := b.Registers[instr.Param3].Value.(float64)
+				b.Registers[instr.Param1].Value = v1 < v2
+			case Opcode_LessThanEqual:
+				v1 := b.Registers[instr.Param2].Value.(float64)
+				v2 := b.Registers[instr.Param3].Value.(float64)
+				b.Registers[instr.Param1].Value = v1 <= v2
+			case Opcode_GreaterThan:
+				v1 := b.Registers[instr.Param2].Value.(float64)
+				v2 := b.Registers[instr.Param3].Value.(float64)
+				b.Registers[instr.Param1].Value = v1 > v2
+			case Opcode_GreaterThanEqual:
+				v1 := b.Registers[instr.Param2].Value.(float64)
+				v2 := b.Registers[instr.Param3].Value.(float64)
+				b.Registers[instr.Param1].Value = v1 >= v2
+			case Opcode_Not:
+				v1 := b.Registers[instr.Param2].Value.(bool)
+				b.Registers[instr.Param1].Value = !v1
+			case Opcode_FunctionNew:
+				b.Registers[instr.Param1].Value = FunctionValue{BlockID: instr.Param2, Env: current}
+			case Opcode_Call:
+				function, ok := b.Registers[instr.Param2].Value.(FunctionValue)
+				if !ok {
+					panic(shared.ErrFunctionNotSet)
+				}
 
-			var arg any
-			if instr.Param3 != -1 {
-				arg = b.Registers[instr.Param3].Value
-			}
-			result := p.runBlock(p.Blocks[function.BlockID], arg, function.Env)
-			b.Registers[instr.Param1].Value = shared.DeepCopy(result)
-		case Opcode_OuterGet:
-			value := current.ancestor(instr.Param2).registers[instr.Param3].Value
-			b.Registers[instr.Param1].Value = shared.DeepCopy(value)
-		case Opcode_OuterSet:
-			value := b.Registers[instr.Param3].Value
-			current.ancestor(instr.Param1).registers[instr.Param2].Value = shared.DeepCopy(value)
-		case Opcode_LineLabel:
-			continue
-		case Opcode_Jump:
-			pc = b.LineLabels[instr.Param1]
-		case Opcode_JumpIf:
-			v1 := b.Registers[instr.Param1].Value.(bool)
-			if v1 {
-				pc = b.LineLabels[instr.Param2]
-			} else {
-				pc = b.LineLabels[instr.Param3]
+				var arg any
+				if instr.Param3 != -1 {
+					arg = b.Registers[instr.Param3].Value
+				}
+				result := p.runBlock(p.Blocks[function.BlockID], arg, function.Env)
+				b.Registers[instr.Param1].Value = shared.DeepCopy(result)
+			case Opcode_TailCall:
+				function, ok := b.Registers[instr.Param1].Value.(FunctionValue)
+				if !ok {
+					panic(shared.ErrFunctionNotSet)
+				}
+
+				var nextArg any
+				if instr.Param2 != -1 {
+					nextArg = b.Registers[instr.Param2].Value
+				}
+				b = p.Blocks[function.BlockID]
+				arg = nextArg
+				parent = function.Env
+				continue blockLoop
+			case Opcode_OuterGet:
+				value := current.ancestor(instr.Param2).registers[instr.Param3].Value
+				b.Registers[instr.Param1].Value = shared.DeepCopy(value)
+			case Opcode_OuterSet:
+				value := b.Registers[instr.Param3].Value
+				current.ancestor(instr.Param1).registers[instr.Param2].Value = shared.DeepCopy(value)
+			case Opcode_LineLabel:
+				continue
+			case Opcode_Jump:
+				pc = b.LineLabels[instr.Param1]
+			case Opcode_JumpIf:
+				v1 := b.Registers[instr.Param1].Value.(bool)
+				if v1 {
+					pc = b.LineLabels[instr.Param2]
+				} else {
+					pc = b.LineLabels[instr.Param3]
+				}
 			}
 		}
-	}
 
-	return nil
+		return nil
+	}
 }
 
 func ZeroValue(k KindInfo) any {

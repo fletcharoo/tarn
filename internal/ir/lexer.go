@@ -80,6 +80,7 @@ const (
 	TokenType_Call
 	TokenType_OuterGet
 	TokenType_OuterSet
+	TokenType_TailCall
 	TokenType_EqualSign
 	TokenType_FieldLabel
 	TokenType_Identifier
@@ -146,6 +147,7 @@ var (
 		TokenType_Call:             "Call",
 		TokenType_OuterGet:         "OuterGet",
 		TokenType_OuterSet:         "OuterSet",
+		TokenType_TailCall:         "TailCall",
 		TokenType_EqualSign:        "EqualSign",
 		TokenType_FieldLabel:       "FieldLabel",
 		TokenType_Identifier:       "Identifier",
@@ -203,6 +205,7 @@ var (
 		"call":       {Type: TokenType_Call},
 		"outer_get":  {Type: TokenType_OuterGet},
 		"outer_set":  {Type: TokenType_OuterSet},
+		"tail_call":  {Type: TokenType_TailCall},
 	}
 
 	TokenTypeSymbolMap map[rune]Token = map[rune]Token{

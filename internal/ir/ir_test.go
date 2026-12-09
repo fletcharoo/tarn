@@ -1,6 +1,7 @@
 package ir
 
 import (
+	"runtime/debug"
 	"testing"
 
 	"github.com/fletcharoo/tarn/internal/shared"
@@ -748,6 +749,260 @@ func Test_ir(t *testing.T) {
 					end
 				`,
 			expected: []any{float64(1)},
+		},
+		"tail_call_from_entry_block": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local 2
+					  func_new %0 @1
+					  tail_call %0 %1
+					end
+
+					start @1
+					  result num
+					  param num
+					  parent @0
+					  local 1
+					  add %1 %0 %1
+					  exit %1
+					end
+				`,
+			expected: float64(3),
+		},
+		"tail_call_function": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local 2
+					  local num
+					  func_new %0 @1
+					  call %2 %0 %1
+					  exit %2
+					end
+
+					start @1
+					  result num
+					  param num
+					  parent @0
+					  local func<num, num>
+					  local 10
+					  local num
+					  func_new %1 @2
+					  add %3 %0 %2
+					  tail_call %1 %3
+					end
+
+					start @2
+					  result num
+					  param num
+					  parent @1
+					  local 1
+					  add %1 %0 %1
+					  exit %1
+					end
+				`,
+			expected: float64(13),
+		},
+		"tail_call_no_param_function": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  local num
+					  func_new %0 @1
+					  call %1 %0
+					  exit %1
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local func<num>
+					  func_new %0 @2
+					  tail_call %0
+					end
+
+					start @2
+					  result num
+					  parent @1
+					  local 10
+					  exit %0
+					end
+				`,
+			expected: float64(10),
+		},
+		"tail_call_recursion": {
+			input: `
+					start @0
+					  result str
+					  local func<num, str>
+					  local 10000
+					  local str
+					  func_new %0 @1
+					  call %2 %0 %1
+					  exit %2
+					end
+
+					start @1
+					  result str
+					  param num
+					  parent @0
+					  local 0
+					  local bool
+					  local "done"
+					  local 1
+					  local num
+					  local func<num, str>
+					  lte %2 %0 %1
+					  jif %2 :base :recurse
+					  :base
+					  exit %3
+					  :recurse
+					  sub %5 %0 %4
+					  outer_get %6 1 %0
+					  tail_call %6 %5
+					end
+				`,
+			expected: "done",
+		},
+		"tail_call_tuple_param": {
+			input: `
+					start @0
+					  result num
+					  local func<tuple<num, num>, num>
+					  local tuple<num, num>
+					  local 0
+					  local 1
+					  local 100
+					  local num
+					  func_new %0 @1
+					  tuple_new %1
+					  tuple_set %1 %2 %4
+					  tuple_set %1 %3 %2
+					  call %5 %0 %1
+					  exit %5
+					end
+
+					start @1
+					  result num
+					  param tuple<num, num>
+					  parent @0
+					  local num
+					  local num
+					  local 0
+					  local 1
+					  local bool
+					  local tuple<num, num>
+					  local func<tuple<num, num>, num>
+					  tuple_get %0 %1 %3
+					  tuple_get %0 %2 %4
+					  lte %5 %1 %3
+					  jif %5 :base :recurse
+					  :base
+					  exit %2
+					  :recurse
+					  add %2 %2 %1
+					  sub %1 %1 %4
+					  tuple_new %6
+					  tuple_set %6 %3 %1
+					  tuple_set %6 %4 %2
+					  outer_get %7 1 %0
+					  tail_call %7 %6
+					end
+				`,
+			expected: float64(5050),
+		},
+		"tail_call_mutual_recursion": {
+			input: `
+					start @0
+					  result bool
+					  local func<num, bool>
+					  local func<num, bool>
+					  local 10001
+					  local bool
+					  func_new %0 @1
+					  func_new %1 @2
+					  call %3 %0 %2
+					  exit %3
+					end
+
+					start @1
+					  result bool
+					  param num
+					  parent @0
+					  local 0
+					  local 1
+					  local bool
+					  local true
+					  local num
+					  local func<num, bool>
+					  eq %3 %0 %1
+					  jif %3 :base :recurse
+					  :base
+					  exit %4
+					  :recurse
+					  sub %5 %0 %2
+					  outer_get %6 1 %1
+					  tail_call %6 %5
+					end
+
+					start @2
+					  result bool
+					  param num
+					  parent @0
+					  local 0
+					  local 1
+					  local bool
+					  local false
+					  local num
+					  local func<num, bool>
+					  eq %3 %0 %1
+					  jif %3 :base :recurse
+					  :base
+					  exit %4
+					  :recurse
+					  sub %5 %0 %2
+					  outer_get %6 1 %0
+					  tail_call %6 %5
+					end
+				`,
+			expected: false,
+		},
+		"tail_call_closure_env": {
+			input: `
+					start @0
+					  result num
+					  local 100
+					  local func<num>
+					  local func<num>
+					  local num
+					  func_new %1 @1
+					  func_new %2 @2
+					  call %3 %1
+					  exit %3
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local 7
+					  local func<num>
+					  outer_get %1 1 %2
+					  tail_call %1
+					end
+
+					start @2
+					  result num
+					  parent @0
+					  local num
+					  outer_get %0 1 %0
+					  exit %0
+					end
+				`,
+			expected: float64(100),
 		},
 		"list_number": {
 			input: `
@@ -2451,6 +2706,17 @@ func Test_ir_ParseError(t *testing.T) {
 				`,
 			expected: shared.ErrUnknownOpcode,
 		},
+		"tail_call_no_function": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  tail_call
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -3101,6 +3367,67 @@ func Test_ir_ValidateError(t *testing.T) {
 				`,
 			expected: shared.ErrExitKindNotResultKind,
 		},
+		"no_exit": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					end
+				`,
+			expected: shared.ErrNoExit,
+		},
+		"tail_call_not_function": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  tail_call %0
+					end
+				`,
+			expected: shared.ErrRegisterNotFunction,
+		},
+		"tail_call_result_kind_mismatch": {
+			input: `
+					start @0
+					  result num
+					  local func<str>
+					  tail_call %0
+					end
+				`,
+			expected: shared.ErrTailCallResultKind,
+		},
+		"tail_call_missing_arg": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  tail_call %0
+					end
+				`,
+			expected: shared.ErrCallArgMismatch,
+		},
+		"tail_call_extra_arg": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  local 1
+					  tail_call %0 %1
+					end
+				`,
+			expected: shared.ErrCallArgMismatch,
+		},
+		"tail_call_wrong_arg_kind": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local "a"
+					  tail_call %0 %1
+					end
+				`,
+			expected: shared.ErrRegisterNotParamKind,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -3155,6 +3482,69 @@ func Test_ir_CallFunctionNotSet(t *testing.T) {
 	err = program.Validate()
 	require.NoError(t, err)
 	assert.PanicsWithValue(t, shared.ErrFunctionNotSet, func() { program.Run() })
+}
+
+func Test_ir_TailCallFunctionNotSet(t *testing.T) {
+	input := `
+		start @0
+		  result num
+		  local func<num>
+		  tail_call %0
+		end
+	`
+
+	l := NewLexer(input)
+	program, err := Parse(l)
+	require.NoError(t, err)
+	program.Preprocess()
+	err = program.Validate()
+	require.NoError(t, err)
+	assert.PanicsWithValue(t, shared.ErrFunctionNotSet, func() { program.Run() })
+}
+
+func Test_ir_TailCallConstantStack(t *testing.T) {
+	previousMaxStack := debug.SetMaxStack(1 << 20)
+	defer debug.SetMaxStack(previousMaxStack)
+
+	input := `
+		start @0
+		  result str
+		  local func<num, str>
+		  local 100000
+		  local str
+		  func_new %0 @1
+		  call %2 %0 %1
+		  exit %2
+		end
+
+		start @1
+		  result str
+		  param num
+		  parent @0
+		  local 0
+		  local bool
+		  local "done"
+		  local 1
+		  local num
+		  local func<num, str>
+		  lte %2 %0 %1
+		  jif %2 :base :recurse
+		  :base
+		  exit %3
+		  :recurse
+		  sub %5 %0 %4
+		  outer_get %6 1 %0
+		  tail_call %6 %5
+		end
+	`
+
+	l := NewLexer(input)
+	program, err := Parse(l)
+	require.NoError(t, err)
+	program.Preprocess()
+	err = program.Validate()
+	require.NoError(t, err)
+	assert.Equal(t, "done", program.Run())
 }
 
 func Test_ir_RecordFieldOutOfBounds(t *testing.T) {

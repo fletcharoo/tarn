@@ -359,6 +359,13 @@ func (p *Parser) parseBlock() BlockInfo {
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionOuterSet(p1, p2, p3))
+		case TokenType_TailCall:
+			p1 := p.parseRegisterLabel()
+			p2 := -1
+			if p.check(TokenType_RegisterLabel) {
+				p2 = p.parseRegisterLabel()
+			}
+			b.Instructions.Add(MakeInstructionTailCall(p1, p2))
 		case TokenType_Identifier:
 			p.fail(shared.ErrUnknownOpcode, tok.Value)
 		default:

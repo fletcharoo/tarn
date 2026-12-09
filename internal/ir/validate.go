@@ -124,6 +124,19 @@ func functionKindOfBlock(block BlockInfo) KindInfo {
 	return MakeKindFunction([]KindInfo{block.ResultKind})
 }
 
+func (b BlockInfo) checkCallArg(functionRegNum, argRegNum int) {
+	function := b.getDeclaration(functionRegNum)
+	hasParam := len(function.Kind.Params) == 2
+	hasArg := argRegNum != -1
+	if hasParam != hasArg {
+		b.fail(shared.ErrCallArgMismatch, functionRegNum)
+	}
+	if hasArg {
+		arg := b.getDeclaration(argRegNum)
+		b.expectSameKind(arg.Kind, function.Kind.Params[0], shared.ErrRegisterNotParamKind, functionRegNum, argRegNum)
+	}
+}
+
 func (b BlockInfo) checkLineLabel(labelNum int) {
 	if len(b.LineLabels) <= labelNum {
 		b.fail(shared.ErrLineLabelNotDeclared, labelNum)
@@ -147,6 +160,7 @@ func (b BlockInfo) expectSameKind(k1 KindInfo, k2 KindInfo, err error, params ..
 
 func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 	exitFound := false
+	tailCallFound := false
 
 	if b.BlockID == 0 && b.HasParam {
 		b.fail(shared.ErrEntryBlockHasParam)
@@ -320,15 +334,16 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			resultKind := function.Kind.Params[len(function.Kind.Params)-1]
 			b.expectSameKind(to.Kind, resultKind, shared.ErrRegisterNotResultKind, instr.Param2, instr.Param1)
 
-			hasParam := len(function.Kind.Params) == 2
-			hasArg := instr.Param3 != -1
-			if hasParam != hasArg {
-				b.fail(shared.ErrCallArgMismatch, instr.Param2)
-			}
-			if hasArg {
-				arg := b.getDeclaration(instr.Param3)
-				b.expectSameKind(arg.Kind, function.Kind.Params[0], shared.ErrRegisterNotParamKind, instr.Param2, instr.Param3)
-			}
+			b.checkCallArg(instr.Param2, instr.Param3)
+		case Opcode_TailCall:
+			function := b.getDeclaration(instr.Param1)
+			b.expectKind(function.Kind.KindType, Kind_Function, shared.ErrRegisterNotFunction, instr.Param1)
+
+			resultKind := function.Kind.Params[len(function.Kind.Params)-1]
+			b.expectSameKind(b.ResultKind, resultKind, shared.ErrTailCallResultKind, instr.Param1)
+
+			b.checkCallArg(instr.Param1, instr.Param2)
+			tailCallFound = true
 		case Opcode_OuterGet:
 			to := b.getDeclaration(instr.Param1)
 			from := b.getOuterDeclaration(blocks, instr.Param2, instr.Param3)
@@ -349,7 +364,7 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 		}
 	}
 
-	if !exitFound {
+	if !exitFound && !tailCallFound {
 		b.fail(shared.ErrNoExit)
 	}
 }
