@@ -30,7 +30,8 @@ import (
 // each       = "each" binding "," binding "in" expression "[" statements "]"
 //            | "each" binding "in" expression "to" expression "[" statements "]"
 // binding    = LABEL | "_"
-// type       = LABEL ( "<" type ( "," type )* ">" )?
+// type       = simpleType ( "or" simpleType )*
+// simpleType = LABEL ( "<" type ( "," type )* ">" )?
 // operator   = "+" | "-" | "*" | "/" | ".."
 //
 // NEWLINE is one or more consecutive line breaks.
@@ -133,6 +134,22 @@ func (p *Parser) finishStatement(target Expr) Expr {
 }
 
 func (p *Parser) parseType() TypeAnnotation {
+	first := p.parseSingleType()
+	if !p.check(TokenType_Or) {
+		return first
+	}
+
+	members := []TypeAnnotation{first}
+	for p.match(TokenType_Or) {
+		members = append(members, p.parseSingleType())
+	}
+
+	return TypeAnnotation{
+		Members: members,
+	}
+}
+
+func (p *Parser) parseSingleType() TypeAnnotation {
 	name := p.expect(TokenType_Label, shared.ErrUnexpectedToken)
 	t := TypeAnnotation{
 		Name: name.Value,

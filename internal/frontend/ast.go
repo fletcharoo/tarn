@@ -75,11 +75,20 @@ type VariableAssign struct {
 }
 
 type TypeAnnotation struct {
-	Name   string
-	Params []TypeAnnotation
+	Name    string
+	Params  []TypeAnnotation
+	Members []TypeAnnotation
 }
 
 func (t TypeAnnotation) String() string {
+	if len(t.Members) != 0 {
+		members := make([]string, len(t.Members))
+		for i, m := range t.Members {
+			members[i] = m.String()
+		}
+		return strings.Join(members, " or ")
+	}
+
 	if len(t.Params) == 0 {
 		return t.Name
 	}
@@ -118,8 +127,8 @@ type Match struct {
 type MatchArm struct {
 	Default bool
 	Pattern Expr
-	Binding string          // not yet implemented
-	Type    *TypeAnnotation // not yet implemented
+	Binding string
+	Type    *TypeAnnotation
 	Body    Expr
 }
 

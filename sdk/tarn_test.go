@@ -1089,6 +1089,170 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: []any{"name", float64(2), true},
 		},
+		"union_assign_number": {
+			input: `
+					x string or number = 5
+					x
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(5)},
+		},
+		"union_assign_string": {
+			input: `
+					x string or number = "hi"
+					x
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "hi"},
+		},
+		"union_member_order": {
+			input: `
+					x mutable number or string = 5
+					y string or number = "a"
+					x = y
+					x
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "a"},
+		},
+		"union_reassign_member": {
+			input: `
+					x mutable string or number = 5
+					x = "hi"
+					x
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "hi"},
+		},
+		"union_copy_variable": {
+			input: `
+					x string or number = 5
+					y = x
+					y
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(5)},
+		},
+		"union_list_annotation": {
+			input: `
+					a string or number = 1
+					l list<number or string> = {a}
+					l.(0)
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(1)},
+		},
+		"union_list_index_set": {
+			input: `
+					a string or number = "a"
+					l mutable = {a}
+					l.(0) = 3
+					l
+				`,
+			expected: []any{shared.UnionValue{Tag: 1, Value: float64(3)}},
+		},
+		"union_tuple_index_set": {
+			input: `
+					b string or bool = "a"
+					t mutable tuple<number, string or bool> = (1, b)
+					t.(1) = true
+					t
+				`,
+			expected: []any{float64(1), shared.UnionValue{Tag: 1, Value: true}},
+		},
+		"match_union_type_arms_number": {
+			input: `
+					x string or number = 5
+					match x [
+						s string "str"
+						n number "num"
+					]
+				`,
+			expected: "num",
+		},
+		"match_union_type_arms_string": {
+			input: `
+					x string or number = "a"
+					match x [
+						s string "str"
+						n number "num"
+					]
+				`,
+			expected: "str",
+		},
+		"match_union_binding_string": {
+			input: `
+					x string or number = "hi"
+					match x [
+						s string s .. "!"
+						n number "num"
+					]
+				`,
+			expected: "hi!",
+		},
+		"match_union_binding_number": {
+			input: `
+					x string or number = 4
+					match x [
+						s string 0
+						n number n + 1
+					]
+				`,
+			expected: float64(5),
+		},
+		"match_union_three_members": {
+			input: `
+					x number or string or bool = true
+					match x [
+						s string 1
+						n number 2
+						b bool 3
+					]
+				`,
+			expected: float64(3),
+		},
+		"match_union_default": {
+			input: `
+					x number or string or bool = true
+					match x [
+						n number 1
+						_ 2
+					]
+				`,
+			expected: float64(2),
+		},
+		"match_union_list_member": {
+			input: `
+					x list<number> or string = {1, 2}
+					match x [
+						l list<number> l.(1)
+						s string 0
+					]
+				`,
+			expected: float64(2),
+		},
+		"match_union_binding_shadows": {
+			input: `
+					n = "outer"
+					x string or number = 4
+					match x [
+						n number n * 2
+						_ 0
+					]
+				`,
+			expected: float64(8),
+		},
+		"match_type_arm_non_union": {
+			input: `
+					match 5 [
+						n number n * 2
+					]
+				`,
+			expected: float64(10),
+		},
+		"match_type_arm_whole_union": {
+			input: `
+					x string or number = 4
+					match x [
+						v number or string v
+					]
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(4)},
+		},
 	}
 
 	for name, tc := range testCases {
@@ -1193,14 +1357,6 @@ func Test_Run_Error(t *testing.T) {
 				]
 				`,
 			expected: shared.ErrMatchArmKindMismatch,
-		},
-		"match_type_arm": {
-			input: `
-				match 1 [
-					n number 2
-				]
-				`,
-			expected: shared.ErrMatchTypeArmNotSupport,
 		},
 		"match_arm_scope": {
 			input: `
@@ -1354,14 +1510,14 @@ func Test_Run_Error(t *testing.T) {
 				person mutable = ("Picard", 55)
 				person = (55, "Picard")
 				`,
-			expected: shared.ErrRegistersNotSameKind,
+			expected: shared.ErrTypeMismatch,
 		},
 		"tuple_reassign_different_length": {
 			input: `
 				person mutable = ("Picard", 55)
 				person = ("Picard", 55, true)
 				`,
-			expected: shared.ErrRegistersNotSameKind,
+			expected: shared.ErrTypeMismatch,
 		},
 		"tuple_get_out_of_bounds": {
 			input: `
@@ -1744,6 +1900,135 @@ func Test_Run_Error(t *testing.T) {
 		"typed_literal_target": {
 			input:    `1 number = 1`,
 			expected: shared.ErrInvalidAssignment,
+		},
+		"union_duplicate_kind": {
+			input: `
+				x string or string = "a"
+				`,
+			expected: shared.ErrUnionDuplicateKind,
+		},
+		"union_duplicate_nested_kind": {
+			input: `
+				x list<number or bool> or list<bool or number> = 1
+				`,
+			expected: shared.ErrUnionDuplicateKind,
+		},
+		"union_unknown_member": {
+			input: `
+				x string or foo = 1
+				`,
+			expected: shared.ErrUnknownType,
+		},
+		"union_missing_member": {
+			input: `
+				x string or = 1
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"union_assign_not_member": {
+			input: `
+				x string or number = true
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"union_reassign_not_member": {
+			input: `
+				x mutable string or number = 1
+				x = true
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"union_reassign_annotation_mismatch": {
+			input: `
+				x mutable string or number = 1
+				x string = "a"
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"union_list_set_not_member": {
+			input: `
+				a string or number = "a"
+				l mutable = {a}
+				l.(0) = true
+				`,
+			expected: shared.ErrRegisterNotListKind,
+		},
+		"union_tuple_set_not_member": {
+			input: `
+				b string or bool = "a"
+				t mutable = (1, b)
+				t.(1) = 2
+				`,
+			expected: shared.ErrRegisterNotTupleKind,
+		},
+		"match_union_arm_not_member": {
+			input: `
+				x string or number = 1
+				match x [
+					b bool 1
+					_ 0
+				]
+				`,
+			expected: shared.ErrMatchPatternKind,
+		},
+		"match_type_arm_non_union_mismatch": {
+			input: `
+				match 5 [
+					s string 1
+					_ 0
+				]
+				`,
+			expected: shared.ErrMatchPatternKind,
+		},
+		"match_union_literal_arm": {
+			input: `
+				x string or number = 1
+				match x [
+					1 "one"
+					_ "other"
+				]
+				`,
+			expected: shared.ErrMatchPatternKind,
+		},
+		"match_union_not_exhaustive": {
+			input: `
+				x string or number = 1
+				match x [
+					s string 1
+				]
+				`,
+			expected: shared.ErrMatchNotExhaustive,
+		},
+		"match_union_duplicate_arms_not_exhaustive": {
+			input: `
+				x string or number = 1
+				match x [
+					s string 1
+					t string 2
+				]
+				`,
+			expected: shared.ErrMatchNotExhaustive,
+		},
+		"match_union_binding_scope": {
+			input: `
+				x string or number = 1
+				match x [
+					n number 1
+					s string 2
+				]
+				n
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"match_union_arm_kind_mismatch": {
+			input: `
+				x string or number = 1
+				match x [
+					n number n
+					s string s
+				]
+				`,
+			expected: shared.ErrMatchArmKindMismatch,
 		},
 	}
 

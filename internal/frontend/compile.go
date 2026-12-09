@@ -3,6 +3,8 @@ package frontend
 import (
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 
 	"github.com/fletcharoo/tarn/internal/ir"
 	"github.com/fletcharoo/tarn/internal/shared"
@@ -71,6 +73,31 @@ func (b *blockBuilder) getRegisterKind(regNum int) ir.KindInfo {
 
 func (b *blockBuilder) addInstruction(instr ir.Instruction) {
 	b.block.Instructions = append(b.block.Instructions, instr)
+}
+
+func (b *blockBuilder) convertToKind(kind ir.KindInfo, valueReg int) (int, error) {
+	valueKind := b.getRegisterKind(valueReg)
+	if ir.IsSameKind(kind, valueKind) {
+		return valueReg, nil
+	}
+
+	if !isUnionMember(kind, valueKind) {
+		return 0, shared.ErrTypeMismatch
+	}
+
+	unionReg := b.declareRegister(ir.Value{Kind: kind})
+	b.addInstruction(ir.MakeInstructionUnionSet(unionReg, valueReg))
+	return unionReg, nil
+}
+
+func isUnionMember(unionKind, kind ir.KindInfo) bool {
+	if unionKind.KindType != ir.Kind_Union {
+		return false
+	}
+
+	return slices.ContainsFunc(unionKind.Params, func(member ir.KindInfo) bool {
+		return ir.IsSameKind(member, kind)
+	})
 }
 
 type variableInfo struct {
@@ -146,16 +173,22 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 				return 0, err
 			}
 
-			if err := checkAnnotation(b, e, value); err != nil {
+			kind, err := variableKind(b, e, value)
+			if err != nil {
 				return 0, err
 			}
 
-			register := b.declareRegister(b.block.Declarations[value])
+			converted, err := b.convertToKind(kind, value)
+			if err != nil {
+				return 0, fmt.Errorf("%w: %s is declared as %s", err, e.Label, e.Annotation)
+			}
+
+			register := b.declareRegister(ir.Value{Kind: kind})
 			b.declareVariable(e.Label, variableInfo{
 				register: register,
 				mutable:  e.Mutable,
 			})
-			b.addInstruction(ir.MakeInstructionCopy(register, value))
+			b.addInstruction(ir.MakeInstructionCopy(register, converted))
 			return register, nil
 		}
 
@@ -168,10 +201,16 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 			return 0, err
 		}
 
-		if err := checkAnnotation(b, e, value); err != nil {
+		if err := checkAnnotation(b, e, varInfo.register); err != nil {
 			return 0, err
 		}
-		b.addInstruction(ir.MakeInstructionCopy(varInfo.register, value))
+
+		converted, err := b.convertToKind(b.getRegisterKind(varInfo.register), value)
+		if err != nil {
+			return 0, fmt.Errorf("%w: %s", err, e.Label)
+		}
+
+		b.addInstruction(ir.MakeInstructionCopy(varInfo.register, converted))
 		return varInfo.register, nil
 	case ListLiteral:
 		if len(e.Values) == 0 {
@@ -218,6 +257,14 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	}
 }
 
+func variableKind(b *blockBuilder, assign VariableAssign, value int) (ir.KindInfo, error) {
+	if assign.Annotation == nil {
+		return b.getRegisterKind(value), nil
+	}
+
+	return resolveType(*assign.Annotation)
+}
+
 func checkAnnotation(b *blockBuilder, assign VariableAssign, value int) error {
 	if assign.Annotation == nil {
 		return nil
@@ -236,6 +283,10 @@ func checkAnnotation(b *blockBuilder, assign VariableAssign, value int) error {
 }
 
 func resolveType(t TypeAnnotation) (ir.KindInfo, error) {
+	if len(t.Members) != 0 {
+		return resolveUnionType(t)
+	}
+
 	params := make([]ir.KindInfo, len(t.Params))
 	for i, p := range t.Params {
 		kind, err := resolveType(p)
@@ -274,6 +325,29 @@ func resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 	}
 
 	return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnknownType, t.Name)
+}
+
+func resolveUnionType(t TypeAnnotation) (ir.KindInfo, error) {
+	members := make([]ir.KindInfo, len(t.Members))
+	for i, m := range t.Members {
+		kind, err := resolveType(m)
+		if err != nil {
+			return ir.KindInfo{}, err
+		}
+		members[i] = kind
+	}
+
+	slices.SortFunc(members, func(a, b ir.KindInfo) int {
+		return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
+	})
+
+	for i := 1; i < len(members); i++ {
+		if ir.IsSameKind(members[i-1], members[i]) {
+			return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnionDuplicateKind, t)
+		}
+	}
+
+	return ir.MakeKindUnion(members), nil
 }
 
 func (c *Compiler) compileTupleLiteral(b *blockBuilder, tuple TupleLiteral) (int, error) {
@@ -395,10 +469,10 @@ func (c *Compiler) compileSet(b *blockBuilder, target Expr, index Expr, valueReg
 	}
 
 	targetKind := b.getRegisterKind(targetReg)
-	valueKind := b.getRegisterKind(valueReg)
 	switch targetKind.KindType {
 	case ir.Kind_List:
-		if !ir.IsSameKind(targetKind.Params[0], valueKind) {
+		elementReg, err := b.convertToKind(targetKind.Params[0], valueReg)
+		if err != nil {
 			return 0, shared.ErrRegisterNotListKind
 		}
 
@@ -407,19 +481,20 @@ func (c *Compiler) compileSet(b *blockBuilder, target Expr, index Expr, valueReg
 			return 0, err
 		}
 
-		b.addInstruction(ir.MakeInstructionListSet(targetReg, indexReg, valueReg))
+		b.addInstruction(ir.MakeInstructionListSet(targetReg, indexReg, elementReg))
 	case ir.Kind_Tuple:
 		i, err := tupleIndex(targetKind, index)
 		if err != nil {
 			return 0, err
 		}
 
-		if !ir.IsSameKind(targetKind.Params[i], valueKind) {
+		elementReg, err := b.convertToKind(targetKind.Params[i], valueReg)
+		if err != nil {
 			return 0, fmt.Errorf("%w: index %d", shared.ErrRegisterNotTupleKind, i)
 		}
 
 		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
-		b.addInstruction(ir.MakeInstructionTupleSet(targetReg, indexReg, valueReg))
+		b.addInstruction(ir.MakeInstructionTupleSet(targetReg, indexReg, elementReg))
 	default:
 		return 0, fmt.Errorf("%w: %T", shared.ErrNotIndexable, target)
 	}
@@ -433,12 +508,14 @@ func (c *Compiler) compileSet(b *blockBuilder, target Expr, index Expr, valueReg
 
 func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 	subjectReg := -1
+	var subjectKind ir.KindInfo
 	if match.Subject != nil {
 		reg, err := c.compileExpr(b, match.Subject)
 		if err != nil {
 			return 0, err
 		}
 		subjectReg = reg
+		subjectKind = b.getRegisterKind(reg)
 	}
 
 	resultReg := -1
@@ -456,7 +533,7 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 			b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
 		}
 
-		bodyReg, err := c.compileExpr(b, arm.Body)
+		bodyReg, err := c.compileMatchArmBody(b, arm, subjectReg)
 		if err != nil {
 			return 0, err
 		}
@@ -475,7 +552,7 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 	}
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
 
-	if !isMatchExhaustive(match) {
+	if !isMatchExhaustive(match, subjectKind) {
 		return 0, shared.ErrMatchNotExhaustive
 	}
 
@@ -484,7 +561,7 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 
 func (c *Compiler) compileMatchCondition(b *blockBuilder, arm MatchArm, subjectReg int) (int, error) {
 	if arm.Type != nil {
-		return 0, shared.ErrMatchTypeArmNotSupport
+		return c.compileMatchTypeCondition(b, arm, subjectReg)
 	}
 
 	patternReg, err := c.compileExpr(b, arm.Pattern)
@@ -508,15 +585,69 @@ func (c *Compiler) compileMatchCondition(b *blockBuilder, arm MatchArm, subjectR
 	return condReg, nil
 }
 
-func isMatchExhaustive(match Match) bool {
+func (c *Compiler) compileMatchTypeCondition(b *blockBuilder, arm MatchArm, subjectReg int) (int, error) {
+	armKind, err := resolveType(*arm.Type)
+	if err != nil {
+		return 0, err
+	}
+
+	subjectKind := b.getRegisterKind(subjectReg)
+	if isUnionMember(subjectKind, armKind) {
+		witnessReg := b.declareRegister(ir.Value{Kind: armKind})
+		condReg := b.declareRegister(ir.MakeValueBool(false))
+		b.addInstruction(ir.MakeInstructionUnionIs(condReg, subjectReg, witnessReg))
+		return condReg, nil
+	}
+
+	if !ir.IsSameKind(subjectKind, armKind) {
+		return 0, fmt.Errorf("%w: %s", shared.ErrMatchPatternKind, arm.Type)
+	}
+
+	return b.declareRegister(ir.MakeValueBool(true)), nil
+}
+
+func (c *Compiler) compileMatchArmBody(b *blockBuilder, arm MatchArm, subjectReg int) (int, error) {
+	if arm.Type == nil {
+		return c.compileExpr(b, arm.Body)
+	}
+
+	armKind, err := resolveType(*arm.Type)
+	if err != nil {
+		return 0, err
+	}
+
+	bindingReg := subjectReg
+	if isUnionMember(b.getRegisterKind(subjectReg), armKind) {
+		bindingReg = b.declareRegister(ir.Value{Kind: armKind})
+		b.addInstruction(ir.MakeInstructionUnionGet(subjectReg, bindingReg))
+	}
+
+	b.pushScope()
+	b.declareBinding(arm.Binding, bindingReg)
+	bodyReg, err := c.compileExpr(b, arm.Body)
+	b.popScope()
+	return bodyReg, err
+}
+
+func isMatchExhaustive(match Match, subjectKind ir.KindInfo) bool {
 	hasTrue := false
 	hasFalse := false
+	var coveredKinds []ir.KindInfo
 	for _, arm := range match.Arms {
 		if arm.Default {
 			return true
 		}
 
 		if match.Subject == nil {
+			continue
+		}
+
+		if arm.Type != nil {
+			armKind, _ := resolveType(*arm.Type)
+			if !isUnionMember(subjectKind, armKind) {
+				return true
+			}
+			coveredKinds = append(coveredKinds, armKind)
 			continue
 		}
 
@@ -528,7 +659,23 @@ func isMatchExhaustive(match Match) bool {
 		}
 	}
 
-	return hasTrue && hasFalse
+	return (hasTrue && hasFalse) || coversAllMembers(subjectKind, coveredKinds)
+}
+
+func coversAllMembers(unionKind ir.KindInfo, kinds []ir.KindInfo) bool {
+	if unionKind.KindType != ir.Kind_Union {
+		return false
+	}
+
+	for _, member := range unionKind.Params {
+		if !slices.ContainsFunc(kinds, func(kind ir.KindInfo) bool {
+			return ir.IsSameKind(kind, member)
+		}) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) {
