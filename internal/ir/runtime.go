@@ -46,7 +46,7 @@ func (p *Program) runBlock(b BlockInfo) any {
 			value := b.Registers[instr.Param2].Value
 			b.Registers[instr.Param1].Value = shared.DeepCopy(value)
 		case Opcode_ListNew:
-			b.Registers[instr.Param1].Value = zeroValue(b.Registers[instr.Param1].Kind)
+			b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
 		case Opcode_ListAdd:
 			value := b.Registers[instr.Param2].Value
 			target := b.Registers[instr.Param1].Value.([]any)
@@ -71,7 +71,7 @@ func (p *Program) runBlock(b BlockInfo) any {
 			length := len(b.Registers[instr.Param1].Value.([]any))
 			b.Registers[instr.Param2].Value = float64(length)
 		case Opcode_TupleNew:
-			b.Registers[instr.Param1].Value = zeroValue(b.Registers[instr.Param1].Kind)
+			b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
 		case Opcode_TupleSet:
 			index := int(b.Registers[instr.Param2].Value.(float64))
 			value := b.Registers[instr.Param3].Value
@@ -101,7 +101,7 @@ func (p *Program) runBlock(b BlockInfo) any {
 			unionValue := union.Value.(shared.UnionValue)
 			b.Registers[instr.Param1].Value = unionValue.Tag == unionMemberIndex(union.Kind, witness.Kind)
 		case Opcode_RecordNew:
-			b.Registers[instr.Param1].Value = zeroValue(b.Registers[instr.Param1].Kind)
+			b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
 		case Opcode_RecordSet:
 			value := b.Registers[instr.Param3].Value
 			target := b.Registers[instr.Param1].Value.([]any)
@@ -153,7 +153,7 @@ func (p *Program) runBlock(b BlockInfo) any {
 	return nil
 }
 
-func zeroValue(k KindInfo) any {
+func ZeroValue(k KindInfo) any {
 	switch k.KindType {
 	case Kind_String:
 		return ""
@@ -166,11 +166,11 @@ func zeroValue(k KindInfo) any {
 	case Kind_Tuple, Kind_Record:
 		tuple := make([]any, len(k.Params))
 		for i, subKind := range k.Params {
-			tuple[i] = zeroValue(subKind)
+			tuple[i] = ZeroValue(subKind)
 		}
 		return tuple
 	case Kind_Union:
-		return shared.UnionValue{Tag: 0, Value: zeroValue(k.Params[0])}
+		return shared.UnionValue{Tag: 0, Value: ZeroValue(k.Params[0])}
 	default:
 		return nil
 	}

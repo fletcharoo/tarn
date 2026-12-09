@@ -1253,6 +1253,785 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: shared.UnionValue{Tag: 1, Value: float64(4)},
 		},
+		"declare_number": {
+			input: `
+					n number
+					n
+				`,
+			expected: float64(0),
+		},
+		"declare_string": {
+			input: `
+					s string
+					s
+				`,
+			expected: "",
+		},
+		"declare_bool": {
+			input: `
+					b bool
+					b
+				`,
+			expected: false,
+		},
+		"declare_list": {
+			input: `
+					l list<number>
+					l
+				`,
+			expected: []any{},
+		},
+		"declare_tuple": {
+			input: `
+					t tuple<number, string>
+					t
+				`,
+			expected: []any{float64(0), ""},
+		},
+		"declare_union": {
+			input: `
+					u string or number
+					u
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: ""},
+		},
+		"declare_is_result": {
+			input:    `n number`,
+			expected: float64(0),
+		},
+		"declare_semicolon": {
+			input:    `n number; n`,
+			expected: float64(0),
+		},
+		"declare_mutable_assign": {
+			input: `
+					n mutable number
+					n = 5
+					n
+				`,
+			expected: float64(5),
+		},
+		"declare_mutable_list_set": {
+			input: `
+					t mutable tuple<number, string>
+					t.(1) = "a"
+					t
+				`,
+			expected: []any{float64(0), "a"},
+		},
+		"declare_resets_in_loop": {
+			input: `
+					each i in 1 to 3 [
+						n mutable number
+						n = n + i
+						n
+					]
+				`,
+			expected: float64(3),
+		},
+		"record_declare": {
+			input: `
+					point record = [ x number y number ]
+					p point
+					p
+				`,
+			expected: []any{float64(0), float64(0)},
+		},
+		"record_declare_multiline": {
+			input: `
+					person record = [
+						name string
+						age number
+					]
+					p person
+					p
+				`,
+			expected: []any{"", float64(0)},
+		},
+		"record_declare_semicolon": {
+			input:    `point record = [x number]; p point; p`,
+			expected: []any{float64(0)},
+		},
+		"record_declare_mutable": {
+			input: `
+					point record = [x number]
+					p mutable point
+					p
+				`,
+			expected: []any{float64(0)},
+		},
+		"record_nested_type": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line
+					l
+				`,
+			expected: []any{[]any{float64(0), float64(0)}, []any{float64(0), float64(0)}},
+		},
+		"record_list_field": {
+			input: `
+					scores record = [values list<number>]
+					s scores
+					s
+				`,
+			expected: []any{[]any{}},
+		},
+		"record_union_field": {
+			input: `
+					item record = [value string or number]
+					i item
+					i
+				`,
+			expected: []any{shared.UnionValue{Tag: 0, Value: ""}},
+		},
+		"record_list_of_records": {
+			input: `
+					point record = [x number]
+					ps list<point>
+					ps
+				`,
+			expected: []any{},
+		},
+		"record_tuple_of_records": {
+			input: `
+					point record = [x number]
+					t tuple<point, number>
+					t
+				`,
+			expected: []any{[]any{float64(0)}, float64(0)},
+		},
+		"record_copy_variable": {
+			input: `
+					point record = [x number]
+					p point
+					q = p
+					q
+				`,
+			expected: []any{float64(0)},
+		},
+		"record_annotated_copy": {
+			input: `
+					point record = [x number]
+					p point
+					q point = p
+					q
+				`,
+			expected: []any{float64(0)},
+		},
+		"record_match_type": {
+			input: `
+					point record = [x number]
+					p point
+					match p [
+						v point "point"
+					]
+				`,
+			expected: "point",
+		},
+		"record_match_union": {
+			input: `
+					point record = [x number]
+					size record = [w number]
+					s size
+					u point or size = s
+					match u [
+						p point "point"
+						z size "size"
+					]
+				`,
+			expected: "size",
+		},
+		"record_inner_scope": {
+			input: `
+					(
+						point record = [x number]
+						p point
+						p
+					)
+				`,
+			expected: []any{float64(0)},
+		},
+		"record_each_body": {
+			input: `
+					each i in 1 to 2 [
+						point record = [x number]
+						p point
+						p
+					]
+				`,
+			expected: []any{float64(0)},
+		},
+		"record_outer_type_in_inner_scope": {
+			input: `
+					point record = [x number]
+					(
+						p point
+						p
+					)
+				`,
+			expected: []any{float64(0)},
+		},
+		"record_type_and_variable_same_label": {
+			input: `
+					point record = [x number]
+					point = 1
+					p point
+					point
+				`,
+			expected: float64(1),
+		},
+		"record_literal": {
+			input: `
+					point record = [x number y number]
+					p point = {x=1, y=2}
+					p
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"record_literal_field_order": {
+			input: `
+					point record = [x number y number]
+					p point = {y=2, x=1}
+					p
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"record_literal_missing_field": {
+			input: `
+					person record = [name string age number]
+					p person = {age=55}
+					p
+				`,
+			expected: []any{"", float64(55)},
+		},
+		"record_literal_multiline": {
+			input: `
+					person record = [name string age number]
+					p person = {
+						name="Picard",
+						age=55
+					}
+					p
+				`,
+			expected: []any{"Picard", float64(55)},
+		},
+		"record_literal_expression_values": {
+			input: `
+					person record = [name string age number]
+					n = 50
+					p person = {name="Jean-Luc" .. " Picard", age=n + 5}
+					p
+				`,
+			expected: []any{"Jean-Luc Picard", float64(55)},
+		},
+		"record_literal_nested": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					l
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, []any{float64(3), float64(4)}},
+		},
+		"record_literal_nested_partial": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {end={y=4}}
+					l
+				`,
+			expected: []any{[]any{float64(0), float64(0)}, []any{float64(0), float64(4)}},
+		},
+		"record_literal_record_variable_field": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					p point = {x=1, y=2}
+					l line = {start=p}
+					l
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, []any{float64(0), float64(0)}},
+		},
+		"record_literal_union_field": {
+			input: `
+					item record = [value string or number]
+					i item = {value=5}
+					i
+				`,
+			expected: []any{shared.UnionValue{Tag: 1, Value: float64(5)}},
+		},
+		"record_literal_list_field": {
+			input: `
+					scores record = [values list<number>]
+					s scores = {values={1, 2}}
+					s
+				`,
+			expected: []any{[]any{float64(1), float64(2)}},
+		},
+		"record_literal_tuple_field": {
+			input: `
+					pair record = [value tuple<number, string>]
+					p pair = {value=(1, "a")}
+					p
+				`,
+			expected: []any{[]any{float64(1), "a"}},
+		},
+		"record_literal_reassign": {
+			input: `
+					point record = [x number y number]
+					p mutable point = {x=1, y=1}
+					p = {y=2}
+					p
+				`,
+			expected: []any{float64(0), float64(2)},
+		},
+		"record_literal_reassign_declared": {
+			input: `
+					point record = [x number y number]
+					p mutable point
+					p = {x=3}
+					p
+				`,
+			expected: []any{float64(3), float64(0)},
+		},
+		"record_literal_reassign_annotated": {
+			input: `
+					point record = [x number]
+					p mutable point
+					p point = {x=3}
+					p
+				`,
+			expected: []any{float64(3)},
+		},
+		"record_literal_in_loop": {
+			input: `
+					point record = [x number y number]
+					each i in 1 to 3 [
+						p point = {x=i}
+						p
+					]
+				`,
+			expected: []any{float64(3), float64(0)},
+		},
+		"record_literal_copied_into_union": {
+			input: `
+					point record = [x number]
+					p point = {x=1}
+					u point or number = p
+					u
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: []any{float64(1)}},
+		},
+		"record_literal_list_still_list": {
+			input: `
+					x = 1
+					l = {x, 2}
+					l
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"field_access": {
+			input: `
+					point record = [x number y number]
+					p point = {x=1, y=2}
+					p.y
+				`,
+			expected: float64(2),
+		},
+		"field_access_string": {
+			input: `
+					person record = [name string age number]
+					p person = {name="Picard", age=55}
+					p.name
+				`,
+			expected: "Picard",
+		},
+		"field_access_zero_value": {
+			input: `
+					point record = [x number]
+					p point
+					p.x
+				`,
+			expected: float64(0),
+		},
+		"field_access_nested": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					l.end.y
+				`,
+			expected: float64(4),
+		},
+		"field_access_record_value": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}}
+					l.start
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"field_access_assign_annotated": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}}
+					p point = l.start
+					p.x
+				`,
+			expected: float64(1),
+		},
+		"field_access_in_list_literal": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1}, end={x=2}}
+					ps list<point> = {l.start, l.end}
+					ps.(1).x
+				`,
+			expected: float64(2),
+		},
+		"field_access_list_field_index": {
+			input: `
+					scores record = [values list<number>]
+					s scores = {values={1, 2, 3}}
+					s.values.(1)
+				`,
+			expected: float64(2),
+		},
+		"field_access_list_element": {
+			input: `
+					point record = [x number]
+					a point = {x=1}
+					b point = {x=2}
+					ps = {a, b}
+					ps.(1).x
+				`,
+			expected: float64(2),
+		},
+		"field_access_tuple_element": {
+			input: `
+					point record = [x number]
+					p point = {x=7}
+					t = (p, 1)
+					t.(0).x
+				`,
+			expected: float64(7),
+		},
+		"field_access_tuple_field": {
+			input: `
+					pair record = [value tuple<number, string>]
+					p pair = {value=(1, "a")}
+					p.value.(1)
+				`,
+			expected: "a",
+		},
+		"field_access_union_field": {
+			input: `
+					item record = [value string or number]
+					i item = {value=5}
+					i.value
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(5)},
+		},
+		"field_access_operation": {
+			input: `
+					point record = [x number y number]
+					p point = {x=1, y=2}
+					p.x + p.y
+				`,
+			expected: float64(3),
+		},
+		"field_access_concat": {
+			input: `
+					person record = [first string last string]
+					p person = {first="Jean-Luc", last="Picard"}
+					p.first .. " " .. p.last
+				`,
+			expected: "Jean-Luc Picard",
+		},
+		"field_access_block": {
+			input: `
+					point record = [x number]
+					p point = {x=3}
+					(p).x
+				`,
+			expected: float64(3),
+		},
+		"field_access_literal_value": {
+			input: `
+					point record = [x number]
+					a point = {x=3}
+					b point = {x=a.x + 1}
+					b
+				`,
+			expected: []any{float64(4)},
+		},
+		"field_access_match_value": {
+			input: `
+					point record = [x number]
+					p point = {x=1}
+					match p.x [
+						1 "one"
+						_ "other"
+					]
+				`,
+			expected: "one",
+		},
+		"field_access_match_union": {
+			input: `
+					item record = [value string or number]
+					i item = {value="a"}
+					match i.value [
+						n number "number"
+						s string s
+					]
+				`,
+			expected: "a",
+		},
+		"field_access_match_binding": {
+			input: `
+					point record = [x number]
+					size record = [w number]
+					z size = {w=4}
+					u point or size = z
+					match u [
+						p point p.x
+						s size s.w
+					]
+				`,
+			expected: float64(4),
+		},
+		"field_access_each": {
+			input: `
+					scores record = [values list<number>]
+					s scores = {values={1, 2, 3}}
+					total mutable = 0
+					each _, v in s.values [
+						total = total + v
+					]
+					total
+				`,
+			expected: float64(6),
+		},
+		"field_access_copy": {
+			input: `
+					point record = [x number]
+					line record = [start point]
+					l line = {start={x=1}}
+					p mutable = l.start
+					p = {x=2}
+					l.start.x
+				`,
+			expected: float64(1),
+		},
+		"field_set": {
+			input: `
+					point record = [x number y number]
+					p mutable point = {x=1, y=2}
+					p.x = 5
+					p
+				`,
+			expected: []any{float64(5), float64(2)},
+		},
+		"field_set_declared": {
+			input: `
+					person record = [ name string age number ]
+					picard mutable person
+					picard.name = "Picard"
+					picard
+				`,
+			expected: []any{"Picard", float64(0)},
+		},
+		"field_set_is_result": {
+			input: `
+					point record = [x number y number]
+					p mutable point
+					p.y = 3
+				`,
+			expected: []any{float64(0), float64(3)},
+		},
+		"field_set_uses_field": {
+			input: `
+					point record = [x number]
+					p mutable point = {x=1}
+					p.x = p.x + 1
+					p.x
+				`,
+			expected: float64(2),
+		},
+		"field_set_nested": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l mutable line = {start={x=1, y=2}, end={x=3, y=4}}
+					l.end.y = 9
+					l
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, []any{float64(3), float64(9)}},
+		},
+		"field_set_record_variable": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					p point = {x=5, y=6}
+					l mutable line
+					l.start = p
+					l
+				`,
+			expected: []any{[]any{float64(5), float64(6)}, []any{float64(0), float64(0)}},
+		},
+		"field_set_record_literal": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l mutable line = {start={x=1, y=2}}
+					l.start = {y=3}
+					l.start
+				`,
+			expected: []any{float64(0), float64(3)},
+		},
+		"field_set_from_own_field": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l mutable line = {end={x=1, y=2}}
+					l.start = l.end
+					l.start
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"field_set_union_field": {
+			input: `
+					item record = [value string or number]
+					i mutable item = {value=1}
+					i.value = "a"
+					i.value
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "a"},
+		},
+		"field_set_list_field_index": {
+			input: `
+					scores record = [values list<number>]
+					s mutable scores = {values={1, 2, 3}}
+					s.values.(1) = 9
+					s
+				`,
+			expected: []any{[]any{float64(1), float64(9), float64(3)}},
+		},
+		"field_set_list_field": {
+			input: `
+					scores record = [values list<number>]
+					s mutable scores
+					s.values = {4, 5}
+					s
+				`,
+			expected: []any{[]any{float64(4), float64(5)}},
+		},
+		"field_set_list_element": {
+			input: `
+					point record = [x number]
+					a point = {x=1}
+					b point = {x=2}
+					ps mutable = {a, b}
+					ps.(1).x = 9
+					ps
+				`,
+			expected: []any{[]any{float64(1)}, []any{float64(9)}},
+		},
+		"field_set_tuple_element": {
+			input: `
+					point record = [x number]
+					p point = {x=1}
+					t mutable = (p, 2)
+					t.(0).x = 9
+					t
+				`,
+			expected: []any{[]any{float64(9)}, float64(2)},
+		},
+		"field_set_tuple_field_index": {
+			input: `
+					pair record = [value tuple<number, string>]
+					p mutable pair = {value=(1, "a")}
+					p.value.(1) = "b"
+					p
+				`,
+			expected: []any{[]any{float64(1), "b"}},
+		},
+		"field_set_copy_independent": {
+			input: `
+					point record = [x number]
+					p1 point = {x=1}
+					p2 mutable = p1
+					p2.x = 9
+					p1
+				`,
+			expected: []any{float64(1)},
+		},
+		"field_set_copy_changed": {
+			input: `
+					point record = [x number]
+					p1 point = {x=1}
+					p2 mutable = p1
+					p2.x = 9
+					p2
+				`,
+			expected: []any{float64(9)},
+		},
+		"field_set_list_copy_independent": {
+			input: `
+					point record = [x number]
+					p mutable point = {x=1}
+					ps = {p}
+					p.x = 9
+					ps.(0).x
+				`,
+			expected: float64(1),
+		},
+		"field_set_in_loop": {
+			input: `
+					point record = [x number]
+					p mutable point
+					each i in 1 to 3 [
+						p.x = p.x + i
+					]
+					p.x
+				`,
+			expected: float64(6),
+		},
+		"field_set_inner_scope": {
+			input: `
+					point record = [x number]
+					p mutable point
+					(
+						p.x = 2
+						0
+					)
+					p.x
+				`,
+			expected: float64(2),
+		},
+		"list_set_record_literal": {
+			input: `
+					point record = [x number]
+					a point = {x=1}
+					ps mutable = {a}
+					ps.(0) = {x=5}
+					ps
+				`,
+			expected: []any{[]any{float64(5)}},
+		},
+		"tuple_set_record_literal": {
+			input: `
+					point record = [x number]
+					t mutable tuple<point, number>
+					t.(0) = {x=5}
+					t
+				`,
+			expected: []any{[]any{float64(5)}, float64(0)},
+		},
 	}
 
 	for name, tc := range testCases {
@@ -1778,21 +2557,6 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrUnexpectedToken,
 		},
-		"typed_bare_declaration": {
-			input:    `name string`,
-			expected: shared.ErrUnexpectedToken,
-		},
-		"typed_bare_mutable_declaration": {
-			input:    `name mutable string`,
-			expected: shared.ErrUnexpectedToken,
-		},
-		"typed_bare_declaration_then_statement": {
-			input: `
-				name string
-				name
-				`,
-			expected: shared.ErrUnexpectedToken,
-		},
 		"typed_mutable_after_type": {
 			input:    `n number mutable = 1`,
 			expected: shared.ErrUnexpectedToken,
@@ -2029,6 +2793,587 @@ func Test_Run_Error(t *testing.T) {
 				]
 				`,
 			expected: shared.ErrMatchArmKindMismatch,
+		},
+		"declare_immutable_assign": {
+			input: `
+				n number
+				n = 5
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"declare_existing_variable": {
+			input: `
+				n = 1
+				n number
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"declare_twice": {
+			input: `
+				n number
+				n number
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"declare_mutable_no_type": {
+			input:    `n mutable`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"declare_non_label": {
+			input:    `(1) number`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"declare_index": {
+			input: `
+				l mutable = {1}
+				l.(0) number
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"declare_unknown_type": {
+			input:    `n foo`,
+			expected: shared.ErrUnknownType,
+		},
+		"declare_invalid_type_params": {
+			input:    `n number<string>`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"record_mutable": {
+			input:    `point mutable record = [x number]`,
+			expected: shared.ErrRecordMutable,
+		},
+		"record_field_mutable": {
+			input:    `person record = [ name mutable string age number ]`,
+			expected: shared.ErrRecordFieldMutable,
+		},
+		"record_field_mutable_multiline": {
+			input: `
+				person record = [
+					name string
+					age mutable number
+				]
+				`,
+			expected: shared.ErrRecordFieldMutable,
+		},
+		"record_no_fields": {
+			input:    `point record = []`,
+			expected: shared.ErrRecordNoFields,
+		},
+		"record_no_fields_multiline": {
+			input: `
+				point record = [
+
+				]
+				`,
+			expected: shared.ErrRecordNoFields,
+		},
+		"record_duplicate_field": {
+			input:    `point record = [ x number x string ]`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"record_non_label_target": {
+			input:    `(1) record = [x number]`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"record_no_equal": {
+			input:    `point record`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_no_bracket": {
+			input:    `point record = 1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_field_no_type": {
+			input:    `point record = [x]`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_field_not_label": {
+			input:    `point record = [1 number]`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_field_semicolon": {
+			input:    `point record = [x number; y number]`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_unclosed": {
+			input:    `point record = [x number`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_block_ends_with_type": {
+			input:    `point record = [x number]`,
+			expected: shared.ErrBlockEndsWithType,
+		},
+		"record_paren_ends_with_type": {
+			input:    `x = (point record = [x number])`,
+			expected: shared.ErrBlockEndsWithType,
+		},
+		"record_each_ends_with_type": {
+			input:    `each i in 1 to 2 [point record = [x number]]`,
+			expected: shared.ErrBlockEndsWithType,
+		},
+		"record_redefined": {
+			input: `
+				point record = [x number]
+				point record = [y number]
+				1
+				`,
+			expected: shared.ErrTypeAlreadyDefined,
+		},
+		"record_redefined_inner_scope": {
+			input: `
+				point record = [x number]
+				(
+					point record = [y number]
+					1
+				)
+				`,
+			expected: shared.ErrTypeAlreadyDefined,
+		},
+		"record_builtin_label": {
+			input: `
+				number record = [x number]
+				1
+				`,
+			expected: shared.ErrTypeAlreadyDefined,
+		},
+		"record_record_label": {
+			input: `
+				record record = [x number]
+				1
+				`,
+			expected: shared.ErrTypeAlreadyDefined,
+		},
+		"record_type_scope": {
+			input: `
+				(
+					point record = [x number]
+					1
+				)
+				p point
+				`,
+			expected: shared.ErrUnknownType,
+		},
+		"record_used_before_defined": {
+			input: `
+				p point
+				point record = [x number]
+				1
+				`,
+			expected: shared.ErrUnknownType,
+		},
+		"record_unknown_field_type": {
+			input: `
+				point record = [x foo]
+				1
+				`,
+			expected: shared.ErrUnknownType,
+		},
+		"record_self_reference": {
+			input: `
+				node record = [next node]
+				1
+				`,
+			expected: shared.ErrUnknownType,
+		},
+		"record_field_invalid_type_params": {
+			input: `
+				point record = [x number<string>]
+				1
+				`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"record_type_params": {
+			input: `
+				point record = [x number]
+				p point<number>
+				`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"record_assign_wrong_kind": {
+			input: `
+				point record = [x number]
+				p point = 1
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"record_same_fields_different_label": {
+			input: `
+				point record = [x number]
+				size record = [x number]
+				p point
+				s size = p
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"record_immutable_reassign": {
+			input: `
+				point record = [x number]
+				p point
+				q point
+				p = q
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"record_literal_no_type": {
+			input: `
+				point record = [x number]
+				p = {x=1}
+				`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"record_literal_bare": {
+			input:    `{x=1}`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"record_literal_non_record_type": {
+			input:    `n number = {x=1}`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"record_literal_union_type": {
+			input: `
+				point record = [x number]
+				u point or number = {x=1}
+				`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"record_literal_in_list": {
+			input: `
+				point record = [x number]
+				ps list<point> = {{x=1}}
+				`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"record_literal_in_tuple": {
+			input: `
+				point record = [x number]
+				t tuple<point, number> = ({x=1}, 2)
+				`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"record_literal_non_record_field": {
+			input: `
+				point record = [x number]
+				p point = {x={y=1}}
+				`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"record_literal_unknown_field": {
+			input: `
+				point record = [x number]
+				p point = {y=1}
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"record_literal_nested_unknown_field": {
+			input: `
+				point record = [x number]
+				line record = [start point]
+				l line = {start={y=1}}
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"record_literal_duplicate_field": {
+			input: `
+				point record = [x number]
+				p point = {x=1, x=2}
+				`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"record_literal_wrong_field_kind": {
+			input: `
+				point record = [x number]
+				p point = {x="a"}
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"record_literal_nested_wrong_field_kind": {
+			input: `
+				point record = [x number]
+				line record = [start point]
+				l line = {start={x="a"}}
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"record_literal_wrong_record_variable": {
+			input: `
+				point record = [x number]
+				size record = [x number]
+				line record = [start point]
+				s size
+				l line = {start=s}
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"record_literal_undefined_variable": {
+			input: `
+				point record = [x number]
+				p point = {x=y}
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"record_literal_reassign_immutable": {
+			input: `
+				point record = [x number]
+				p point
+				p = {x=1}
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"record_literal_reassign_wrong_kind": {
+			input: `
+				n mutable = 1
+				n = {x=1}
+				`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"record_literal_missing_value": {
+			input: `
+				point record = [x number]
+				p point = {x=}
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_literal_mixed_with_list": {
+			input: `
+				point record = [x number]
+				p point = {x=1, 2}
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_literal_list_then_field": {
+			input: `
+				point record = [x number]
+				p point = {1, x=2}
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_literal_non_label_field": {
+			input: `
+				point record = [x number]
+				p point = {1=2}
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"field_access_unknown_field": {
+			input: `
+				point record = [x number]
+				p point
+				p.y
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"field_access_nested_unknown_field": {
+			input: `
+				point record = [x number]
+				line record = [start point]
+				l line
+				l.start.y
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"field_access_number": {
+			input: `
+				n = 1
+				n.x
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"field_access_list": {
+			input: `
+				l = {1}
+				l.x
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"field_access_tuple": {
+			input: `
+				t = (1, 2)
+				t.x
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"field_access_field_of_number": {
+			input: `
+				point record = [x number]
+				p point
+				p.x.y
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"field_access_union": {
+			input: `
+				point record = [x number]
+				p point
+				u point or number = p
+				u.x
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"field_access_undefined_variable": {
+			input:    `p.x`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"field_access_no_label": {
+			input: `
+				point record = [x number]
+				p point
+				p.
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"field_access_number_label": {
+			input: `
+				point record = [x number]
+				p point
+				p.1
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"field_access_wrong_kind": {
+			input: `
+				point record = [x number]
+				p point
+				s string = p.x
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"field_set_immutable": {
+			input: `
+				person record = [ name string age number ]
+				picard person
+				picard.name = "Picard"
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"field_set_immutable_literal": {
+			input: `
+				point record = [x number]
+				p point = {x=1}
+				p.x = 2
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"field_set_nested_immutable": {
+			input: `
+				point record = [x number]
+				line record = [start point]
+				l line
+				l.start.x = 2
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"field_set_list_element_immutable": {
+			input: `
+				point record = [x number]
+				a point
+				ps = {a}
+				ps.(0).x = 2
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"field_set_each_binding": {
+			input: `
+				point record = [x number]
+				a point
+				each _, v in {a} [
+					v.x = 2
+				]
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"field_set_undefined_variable": {
+			input:    `p.x = 1`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"field_set_unknown_field": {
+			input: `
+				point record = [x number]
+				p mutable point
+				p.y = 1
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"field_set_wrong_kind": {
+			input: `
+				point record = [x number]
+				p mutable point
+				p.x = "a"
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"field_set_wrong_record": {
+			input: `
+				point record = [x number]
+				size record = [x number]
+				line record = [start point]
+				s size
+				l mutable line
+				l.start = s
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"field_set_literal_unknown_field": {
+			input: `
+				point record = [x number]
+				line record = [start point]
+				l mutable line
+				l.start = {z=1}
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"field_set_not_record": {
+			input: `
+				n mutable = 1
+				n.x = 1
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"field_set_union_variable": {
+			input: `
+				point record = [x number]
+				u mutable point or number
+				u.x = 1
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"field_set_mutable_keyword": {
+			input: `
+				point record = [x number]
+				p mutable point
+				p.x mutable = 1
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"field_set_annotation": {
+			input: `
+				point record = [x number]
+				p mutable point
+				p.x number = 1
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"field_set_declaration": {
+			input: `
+				point record = [x number]
+				p mutable point
+				p.x number
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"field_set_block_target": {
+			input: `
+				point record = [x number]
+				p mutable point
+				(p).x = 1
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"list_set_record_literal_not_record": {
+			input: `
+				l mutable = {1}
+				l.(0) = {x=1}
+				`,
+			expected: shared.ErrRecordLiteralNoType,
 		},
 	}
 

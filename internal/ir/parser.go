@@ -173,10 +173,10 @@ func (p *Parser) parseBlock() BlockInfo {
 					}
 					b.Declarations = append(b.Declarations, MakeValueTuple(localKind.Params, nil))
 				case Kind_Union:
-					defaultValue := shared.UnionValue{Tag: 0, Value: zeroValue(localKind.Params[0])}
+					defaultValue := shared.UnionValue{Tag: 0, Value: ZeroValue(localKind.Params[0])}
 					b.Declarations = append(b.Declarations, MakeValueUnion(localKind.Params, defaultValue))
 				case Kind_Record:
-					b.Declarations = append(b.Declarations, MakeValueRecord(localKind, zeroValue(localKind).([]any)))
+					b.Declarations = append(b.Declarations, MakeValueRecord(localKind, ZeroValue(localKind).([]any)))
 				default:
 					p.fail(shared.ErrUnsupportedKind, localKind.KindType)
 				}
@@ -376,7 +376,7 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 		recordKind := MakeKindRecord(kindName, make([]KindInfo, 0))
 		for !p.match(TokenType_RightPointy) {
 			fieldName := p.expect(TokenType_FieldLabel, shared.ErrUnexpectedToken).Value
-			if recordFieldIndex(recordKind, fieldName) != -1 {
+			if RecordFieldIndex(recordKind, fieldName) != -1 {
 				p.fail(shared.ErrRecordDuplicateField, fieldName)
 			}
 			field := p.parseKind(p.next().Type)
@@ -420,7 +420,7 @@ func (p *Parser) parseFieldLabel(b BlockInfo, recordReg int) int {
 		p.fail(shared.ErrRegisterNotRecord, recordReg)
 	}
 
-	fieldIndex := recordFieldIndex(recordKind, fieldName)
+	fieldIndex := RecordFieldIndex(recordKind, fieldName)
 	if fieldIndex == -1 {
 		p.fail(shared.ErrRecordNoField, fieldName)
 	}

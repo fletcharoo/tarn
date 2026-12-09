@@ -2,6 +2,7 @@ package frontend
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/fletcharoo/tarn/internal/shared"
@@ -12,15 +13,18 @@ import (
 // program    = statements EOF
 // statements = NEWLINE? ( statement ( separator statement )* NEWLINE? )?
 // separator  = NEWLINE | ";"
-// statement  = expression ( "mutable"? type? "=" expression )?
+// statement  = recordDef
+//            | expression ( "mutable"? type? "=" expression | "mutable"? type )?
+// recordDef  = LABEL "record" "=" "[" NEWLINE? ( LABEL type NEWLINE? )+ "]"
 // expression = postfix ( operator postfix )*
-// postfix    = base ( ".(" expression ")" )*
+// postfix    = base ( ".(" expression ")" | "." LABEL )*
 // base       = NUMBER | STRING | "true" | "false" | LABEL
 //            | "(" statements ")"
 //            | "(" NEWLINE? expression "," NEWLINE? ")"
 //            | "(" NEWLINE? expression ( "," NEWLINE? expression NEWLINE? )+ ")"
 //            | "[" statements "]"
 //            | "{" NEWLINE? expression NEWLINE? ( "," NEWLINE? expression NEWLINE? )* "}"
+//            | "{" NEWLINE? LABEL "=" expression NEWLINE? ( "," NEWLINE? LABEL "=" expression NEWLINE? )* "}"
 //            | match
 //            | each
 // match      = "match" expression "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
@@ -44,6 +48,9 @@ import (
 // "_" is its own token, never a LABEL. In a match it matches anything and must be the last arm. In an each it ignores the binding.
 // "each" over a list binds the index then the value. "each" over a range binds each number from the first expression to the second, inclusive.
 // "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
+// A type without "=" declares a new LABEL holding the type's zero value.
+// A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
+// "{" is a record literal only if its first LABEL is directly followed by "=", else a list. A record literal's type comes from what it is assigned to.
 
 func Parse(l *Lexer) (program BlockEval, err error) {
 	p := &Parser{
@@ -121,6 +128,14 @@ func (p *Parser) finishStatement(target Expr) Expr {
 		annotation = &t
 	}
 
+	if annotation != nil && isRecordAnnotation(*annotation) {
+		return p.parseRecordDefinition(target, mutable)
+	}
+
+	if annotation != nil && !p.check(TokenType_Equal) {
+		return p.parseDeclaration(target, mutable, annotation)
+	}
+
 	if mutable || annotation != nil {
 		p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
 		return p.parseAssignment(target, mutable, annotation)
@@ -173,6 +188,68 @@ func (p *Parser) parseSingleType() TypeAnnotation {
 	return t
 }
 
+func isRecordAnnotation(t TypeAnnotation) bool {
+	return t.Name == "record" && len(t.Params) == 0 && len(t.Members) == 0
+}
+
+func (p *Parser) parseRecordDefinition(target Expr, mutable bool) Expr {
+	if mutable {
+		p.fail(shared.ErrRecordMutable)
+	}
+
+	variable, ok := target.(VariableReturn)
+	if !ok {
+		p.fail(shared.ErrInvalidAssignment, target)
+	}
+
+	p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
+	p.expect(TokenType_OpenBracket, shared.ErrUnexpectedToken)
+	return RecordDefinition{
+		Label:  variable.Label,
+		Fields: p.parseRecordFields(),
+	}
+}
+
+func (p *Parser) parseRecordFields() []RecordField {
+	var fields []RecordField
+	p.skipNewlines()
+	for !p.match(TokenType_CloseBracket) {
+		name := p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value
+		if p.check(TokenType_Mutable) {
+			p.fail(shared.ErrRecordFieldMutable, name)
+		}
+
+		if slices.ContainsFunc(fields, func(field RecordField) bool { return field.Name == name }) {
+			p.fail(shared.ErrRecordDuplicateField, name)
+		}
+
+		fields = append(fields, RecordField{
+			Name: name,
+			Type: p.parseType(),
+		})
+		p.skipNewlines()
+	}
+
+	if len(fields) == 0 {
+		p.fail(shared.ErrRecordNoFields)
+	}
+
+	return fields
+}
+
+func (p *Parser) parseDeclaration(target Expr, mutable bool, annotation *TypeAnnotation) Expr {
+	variable, ok := target.(VariableReturn)
+	if !ok {
+		p.fail(shared.ErrInvalidAssignment, target)
+	}
+
+	return VariableAssign{
+		Label:      variable.Label,
+		Mutable:    mutable,
+		Annotation: annotation,
+	}
+}
+
 func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnnotation) Expr {
 	value := p.parseExpression()
 	switch t := target.(type) {
@@ -190,6 +267,15 @@ func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnno
 		return IndexSet{
 			Target: t.Target,
 			Index:  t.Index,
+			Value:  value,
+		}
+	case FieldAccess:
+		if mutable || annotation != nil {
+			p.fail(shared.ErrInvalidAssignment, target, t)
+		}
+		return FieldSet{
+			Target: t.Target,
+			Field:  t.Field,
 			Value:  value,
 		}
 	}
@@ -215,16 +301,27 @@ func (p *Parser) parseExpression() Expr {
 
 func (p *Parser) parsePostfix() Expr {
 	expr := p.parseBase()
-	for p.match(TokenType_OpenListIndex) {
-		index := p.parseExpression()
-		p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
-		expr = Index{
-			Target: expr,
-			Index:  index,
+	for {
+		if p.match(TokenType_OpenListIndex) {
+			index := p.parseExpression()
+			p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
+			expr = Index{
+				Target: expr,
+				Index:  index,
+			}
+			continue
 		}
-	}
 
-	return expr
+		if p.match(TokenType_Period) {
+			expr = FieldAccess{
+				Target: expr,
+				Field:  p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
+			}
+			continue
+		}
+
+		return expr
+	}
 }
 
 func (p *Parser) parseBase() Expr {
@@ -309,7 +406,12 @@ func (p *Parser) parseTuple(first Expr) Expr {
 
 func (p *Parser) parseList() Expr {
 	p.skipNewlines()
-	values := []Expr{p.parseExpression()}
+	first := p.parseExpression()
+	if variable, ok := first.(VariableReturn); ok && p.match(TokenType_Equal) {
+		return p.parseRecordLiteral(variable.Label)
+	}
+
+	values := []Expr{first}
 	p.skipNewlines()
 	for p.match(TokenType_Comma) {
 		p.skipNewlines()
@@ -320,6 +422,29 @@ func (p *Parser) parseList() Expr {
 	p.expect(TokenType_CloseBrace, shared.ErrUnexpectedToken)
 	return ListLiteral{
 		Values: values,
+	}
+}
+
+func (p *Parser) parseRecordLiteral(firstName string) Expr {
+	fields := []RecordLiteralField{{
+		Name:  firstName,
+		Value: p.parseExpression(),
+	}}
+	p.skipNewlines()
+	for p.match(TokenType_Comma) {
+		p.skipNewlines()
+		name := p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value
+		p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
+		fields = append(fields, RecordLiteralField{
+			Name:  name,
+			Value: p.parseExpression(),
+		})
+		p.skipNewlines()
+	}
+
+	p.expect(TokenType_CloseBrace, shared.ErrUnexpectedToken)
+	return RecordLiteral{
+		Fields: fields,
 	}
 }
 

@@ -280,7 +280,7 @@ func MakeKindRecord(kindName string, fields []KindInfo) KindInfo {
 	}
 }
 
-func recordFieldIndex(recordKind KindInfo, fieldName string) int {
+func RecordFieldIndex(recordKind KindInfo, fieldName string) int {
 	for i, field := range recordKind.Params {
 		if field.FieldName == fieldName {
 			return i

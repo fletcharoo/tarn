@@ -65,6 +65,12 @@ var (
 	ErrRegisterNotRecord      = errors.New("register is not of kind record")
 	ErrRecordFieldOutOfBounds = errors.New("record field index is out of bounds")
 	ErrRegisterNotRecordKind  = errors.New("register is not the kind of the record field")
+	ErrRecordMutable          = errors.New("record type can't be mutable; mutability is set when declaring a variable")
+	ErrRecordFieldMutable     = errors.New("record field can't be mutable; mutability is set when declaring a variable")
+	ErrTypeAlreadyDefined     = errors.New("type is already defined")
+	ErrBlockEndsWithType      = errors.New("block ends with a type definition; blocks must end with an expression that has a value")
+	ErrRecordLiteralNoType    = errors.New("record literal has no record type; it must be assigned to something declared as a record type")
+	ErrNotRecord              = errors.New("expression is not a record; only records have fields")
 )
 
 type ParseError struct {

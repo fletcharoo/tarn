@@ -20,6 +20,10 @@ const (
 	ExprType_Match
 	ExprType_EachList
 	ExprType_EachRange
+	ExprType_RecordDefinition
+	ExprType_RecordLiteral
+	ExprType_FieldAccess
+	ExprType_FieldSet
 )
 
 type Expr interface {
@@ -42,6 +46,10 @@ func (IndexSet) Type() int         { return ExprType_IndexSet }
 func (Match) Type() int            { return ExprType_Match }
 func (EachList) Type() int         { return ExprType_EachList }
 func (EachRange) Type() int        { return ExprType_EachRange }
+func (RecordDefinition) Type() int { return ExprType_RecordDefinition }
+func (RecordLiteral) Type() int    { return ExprType_RecordLiteral }
+func (FieldAccess) Type() int      { return ExprType_FieldAccess }
+func (FieldSet) Type() int         { return ExprType_FieldSet }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -144,6 +152,36 @@ type EachRange struct {
 	From  Expr
 	To    Expr
 	Body  []Expr
+}
+
+type RecordDefinition struct {
+	Label  string
+	Fields []RecordField
+}
+
+type RecordField struct {
+	Name string
+	Type TypeAnnotation
+}
+
+type RecordLiteral struct {
+	Fields []RecordLiteralField
+}
+
+type RecordLiteralField struct {
+	Name  string
+	Value Expr
+}
+
+type FieldAccess struct {
+	Target Expr
+	Field  string
+}
+
+type FieldSet struct {
+	Target Expr
+	Field  string
+	Value  Expr
 }
 
 var validOperationSymbols map[tokenType]struct{} = map[tokenType]struct{}{
