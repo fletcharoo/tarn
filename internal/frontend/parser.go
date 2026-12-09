@@ -16,7 +16,8 @@ import (
 // statement  = recordDef
 //            | expression ( "mutable"? type? "=" expression | "mutable"? type )?
 // recordDef  = LABEL "record" "=" "[" NEWLINE? ( ( "use" LABEL | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
-// expression = postfix ( operator postfix )*
+// expression = unary ( operator unary )*
+// unary      = "not" unary | postfix
 // postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" )*
 // args       = expression NEWLINE? ( "," NEWLINE? expression NEWLINE? )*
 // withFields = "{" NEWLINE? path "=" expression NEWLINE? ( "," NEWLINE? path "=" expression NEWLINE? )* "}"
@@ -40,9 +41,15 @@ import (
 // type       = simpleType ( "or" simpleType )*
 // simpleType = "function" "<" ( LABEL type ( "," LABEL type )* )? "->" type ( "," type )* ">"
 //            | LABEL ( "<" type ( "," type )* ">" )?
-// operator   = "+" | "-" | "*" | "/" | ".."
+// operator   = "+" | "-" | "*" | "/" | ".." | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
 //
 // NEWLINE is one or more consecutive line breaks.
+// Operators have no precedence; they apply left to right.
+// "not" applies only to the unary after it, so "not a == b" is "(not a) == b".
+// "==" and "!=" deeply compare two values of the same kind. A value containing a function can't be compared.
+// "<", "<=", ">" and ">=" compare two numbers.
+// "and" and "or" take two bools and short-circuit: the right side is only evaluated if the left side doesn't decide the result.
+// "or" within a type joins a union; elsewhere it's an operator.
 // Statements must end with a NEWLINE, or its block's close token.
 // A ";" must be followed by another statement on the same line.
 // "(" is a tuple only if its first expression is directly followed by ",", else a block.
@@ -357,10 +364,10 @@ func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnno
 }
 
 func (p *Parser) parseExpression() Expr {
-	left := p.parsePostfix()
+	left := p.parseUnary()
 	for p.isOperator() {
 		operator := p.next()
-		right := p.parsePostfix()
+		right := p.parseUnary()
 		left = Operation{
 			OperatorType: operator.Type,
 			Left:         left,
@@ -369,6 +376,16 @@ func (p *Parser) parseExpression() Expr {
 	}
 
 	return left
+}
+
+func (p *Parser) parseUnary() Expr {
+	if p.match(TokenType_Not) {
+		return Not{
+			Value: p.parseUnary(),
+		}
+	}
+
+	return p.parsePostfix()
 }
 
 func (p *Parser) parsePostfix() Expr {

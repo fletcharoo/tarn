@@ -165,6 +165,10 @@ func (b *blockBuilder) convertToKind(kind ir.KindInfo, valueReg int) (int, error
 	return unionReg, nil
 }
 
+func containsFunctionKind(kind ir.KindInfo) bool {
+	return kind.KindType == ir.Kind_Function || slices.ContainsFunc(kind.Params, containsFunctionKind)
+}
+
 func isUnionMember(unionKind, kind ir.KindInfo) bool {
 	if unionKind.KindType != ir.Kind_Union {
 		return false
@@ -239,6 +243,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return regNum, err
 	case Operation:
 		return c.compileOperation(b, e)
+	case Not:
+		return c.compileNot(b, e)
 	case VariableReturn:
 		varInfo, ok := b.lookupVariable(e.Label)
 		if !ok {
@@ -1431,6 +1437,10 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 }
 
 func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, error) {
+	if operation.OperatorType == TokenType_And || operation.OperatorType == TokenType_Or {
+		return c.compileLogicalOperation(b, operation)
+	}
+
 	left, err := c.compileExpr(b, operation.Left)
 	if err != nil {
 		return 0, err
@@ -1439,6 +1449,11 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	right, err := c.compileExpr(b, operation.Right)
 	if err != nil {
 		return 0, err
+	}
+
+	isEquality := operation.OperatorType == TokenType_DoubleEqual || operation.OperatorType == TokenType_NotEqual
+	if isEquality && containsFunctionKind(b.getRegisterKind(left)) {
+		return 0, shared.ErrFunctionNotComparable
 	}
 
 	var instr ir.Instruction
@@ -1458,8 +1473,72 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	case TokenType_Concat:
 		param1 := b.declareRegister(ir.MakeValueString(""))
 		instr = ir.MakeInstructionConcat(param1, left, right)
+	case TokenType_DoubleEqual:
+		param1 := b.declareRegister(ir.MakeValueBool(false))
+		instr = ir.MakeInstructionEqual(param1, left, right)
+	case TokenType_NotEqual:
+		param1 := b.declareRegister(ir.MakeValueBool(false))
+		instr = ir.MakeInstructionNotEqual(param1, left, right)
+	case TokenType_LessThan:
+		param1 := b.declareRegister(ir.MakeValueBool(false))
+		instr = ir.MakeInstructionLessThan(param1, left, right)
+	case TokenType_LessThanEqual:
+		param1 := b.declareRegister(ir.MakeValueBool(false))
+		instr = ir.MakeInstructionLessThanEqual(param1, left, right)
+	case TokenType_GreaterThan:
+		param1 := b.declareRegister(ir.MakeValueBool(false))
+		instr = ir.MakeInstructionGreaterThan(param1, left, right)
+	case TokenType_GreaterThanEqual:
+		param1 := b.declareRegister(ir.MakeValueBool(false))
+		instr = ir.MakeInstructionGreaterThanEqual(param1, left, right)
 	}
 
 	b.addInstruction(instr)
 	return instr.Param1, nil
+}
+
+func (c *Compiler) compileLogicalOperation(b *blockBuilder, operation Operation) (int, error) {
+	left, err := c.compileExpr(b, operation.Left)
+	if err != nil {
+		return 0, err
+	}
+
+	if b.getRegisterKind(left).KindType != ir.Kind_Bool {
+		return 0, shared.ErrRegisterNotBool
+	}
+
+	resultReg := b.declareRegister(ir.MakeValueBool(false))
+	rightLabel := b.newLabel()
+	endLabel := b.newLabel()
+	b.addInstruction(ir.MakeInstructionCopy(resultReg, left))
+	if operation.OperatorType == TokenType_And {
+		b.addInstruction(ir.MakeInstructionJumpIf(left, rightLabel, endLabel))
+	} else {
+		b.addInstruction(ir.MakeInstructionJumpIf(left, endLabel, rightLabel))
+	}
+	b.addInstruction(ir.MakeInstructionLineLabel(rightLabel))
+
+	right, err := c.compileExpr(b, operation.Right)
+	if err != nil {
+		return 0, err
+	}
+
+	if b.getRegisterKind(right).KindType != ir.Kind_Bool {
+		return 0, shared.ErrRegisterNotBool
+	}
+
+	b.addInstruction(ir.MakeInstructionCopy(resultReg, right))
+	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	return resultReg, nil
+}
+
+func (c *Compiler) compileNot(b *blockBuilder, not Not) (int, error) {
+	valueReg, err := c.compileExpr(b, not.Value)
+	if err != nil {
+		return 0, err
+	}
+
+	resultReg := b.declareRegister(ir.MakeValueBool(false))
+	b.addInstruction(ir.MakeInstructionNot(resultReg, valueReg))
+	return resultReg, nil
 }

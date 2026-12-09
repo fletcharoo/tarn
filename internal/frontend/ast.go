@@ -26,6 +26,7 @@ const (
 	ExprType_FieldSet
 	ExprType_RecordWith
 	ExprType_Call
+	ExprType_Not
 )
 
 type Expr interface {
@@ -54,6 +55,7 @@ func (FieldAccess) Type() int      { return ExprType_FieldAccess }
 func (FieldSet) Type() int         { return ExprType_FieldSet }
 func (RecordWith) Type() int       { return ExprType_RecordWith }
 func (Call) Type() int             { return ExprType_Call }
+func (Not) Type() int              { return ExprType_Not }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -229,15 +231,27 @@ type RecordWithField struct {
 }
 
 var validOperationSymbols map[tokenType]struct{} = map[tokenType]struct{}{
-	TokenType_Plus:         {},
-	TokenType_Hyphen:       {},
-	TokenType_Asterisk:     {},
-	TokenType_ForwardSlash: {},
-	TokenType_Concat:       {},
+	TokenType_Plus:             {},
+	TokenType_Hyphen:           {},
+	TokenType_Asterisk:         {},
+	TokenType_ForwardSlash:     {},
+	TokenType_Concat:           {},
+	TokenType_DoubleEqual:      {},
+	TokenType_NotEqual:         {},
+	TokenType_LessThan:         {},
+	TokenType_LessThanEqual:    {},
+	TokenType_GreaterThan:      {},
+	TokenType_GreaterThanEqual: {},
+	TokenType_And:              {},
+	TokenType_Or:               {},
 }
 
 type Operation struct {
 	OperatorType tokenType
 	Left         Expr
 	Right        Expr
+}
+
+type Not struct {
+	Value Expr
 }

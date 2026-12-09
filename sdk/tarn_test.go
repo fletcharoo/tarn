@@ -3168,6 +3168,187 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(2),
 		},
+		"equal_number_true": {
+			input:    `1 + 2 == 3`,
+			expected: true,
+		},
+		"equal_number_false": {
+			input:    `1 == 2`,
+			expected: false,
+		},
+		"equal_bool": {
+			input:    `true == false`,
+			expected: false,
+		},
+		"not_equal_string": {
+			input:    `"a".."b" != "ab"`,
+			expected: false,
+		},
+		"equal_list": {
+			input:    `{1, 2} == {1, 2}`,
+			expected: true,
+		},
+		"not_equal_list": {
+			input:    `{1, 2} != {1, 3}`,
+			expected: true,
+		},
+		"equal_tuple": {
+			input:    `(1, "a") == (1, "b")`,
+			expected: false,
+		},
+		"equal_record": {
+			input: `
+				point record = [
+					x number
+					y number
+				]
+				a point = {x = 1, y = 2}
+				b point = {x = 1, y = 2}
+				a == b
+				`,
+			expected: true,
+		},
+		"equal_union": {
+			input: `
+				a number or string = 5
+				b number or string = 5
+				a == b
+				`,
+			expected: true,
+		},
+		"equal_union_different_member": {
+			input: `
+				a number or string = 5
+				b number or string = "5"
+				a == b
+				`,
+			expected: false,
+		},
+		"equal_chain": {
+			input:    `true == true == true`,
+			expected: true,
+		},
+		"less_than": {
+			input:    `3 < 4`,
+			expected: true,
+		},
+		"less_than_false": {
+			input:    `4 < 4`,
+			expected: false,
+		},
+		"less_than_equal": {
+			input:    `4 <= 4`,
+			expected: true,
+		},
+		"greater_than": {
+			input:    `5 > 6`,
+			expected: false,
+		},
+		"greater_than_equal": {
+			input:    `7 >= 6`,
+			expected: true,
+		},
+		"comparison_assign_bool": {
+			input: `
+				b bool = 1 < 2
+				b
+				`,
+			expected: true,
+		},
+		"comparison_match_guard": {
+			input: `
+				x = 0
+				match [
+					x < 0 "negative"
+					x == 0 "zero"
+					_ "positive"
+				]
+				`,
+			expected: "zero",
+		},
+		"not": {
+			input:    `(not true, not false, not not true)`,
+			expected: []any{false, true, true},
+		},
+		"not_applies_to_unary": {
+			input:    `not true == false`,
+			expected: true,
+		},
+		"not_parenthesized": {
+			input: `
+				x = 4
+				not (x == 4)
+				`,
+			expected: false,
+		},
+		"and": {
+			input:    `(true and true, true and false, false and true, false and false)`,
+			expected: []any{true, false, false, false},
+		},
+		"or": {
+			input:    `(true or true, true or false, false or true, false or false)`,
+			expected: []any{true, true, true, false},
+		},
+		"logical_left_to_right": {
+			input:    `(true and false or true, not true or true)`,
+			expected: []any{true, true},
+		},
+		"logical_comparisons": {
+			input: `
+				x = 4
+				(x > 0) and (x < 10)
+				`,
+			expected: true,
+		},
+		"and_short_circuit": {
+			input: `
+				count mutable = 0
+				result = false and (count = 1; true)
+				(result, count)
+				`,
+			expected: []any{false, float64(0)},
+		},
+		"and_evaluates_right": {
+			input: `
+				count mutable = 0
+				result = true and (count = 1; false)
+				(result, count)
+				`,
+			expected: []any{false, float64(1)},
+		},
+		"or_short_circuit": {
+			input: `
+				count mutable = 0
+				result = true or (count = 1; false)
+				(result, count)
+				`,
+			expected: []any{true, float64(0)},
+		},
+		"or_evaluates_right": {
+			input: `
+				count mutable = 0
+				result = false or (count = 1; true)
+				(result, count)
+				`,
+			expected: []any{true, float64(1)},
+		},
+		"logical_in_function": {
+			input: `
+				inRange function<x number -> bool> = [(x > 0) and (x < 10)]
+				(inRange(5), inRange(11), inRange(0))
+				`,
+			expected: []any{true, false, false},
+		},
+		"or_in_type_is_union": {
+			input: `
+				x bool or number = true
+				match x [
+					b bool b
+					_ false
+				]
+				`,
+			expected: true,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -5056,6 +5237,63 @@ func Test_Run_Error(t *testing.T) {
 		},
 		"call_missing_close": {
 			input:    `f(1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"equal_different_kinds": {
+			input:    `1 == "a"`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"equal_union_and_member": {
+			input: `
+				x number or string = 5
+				x == 5
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"equal_function": {
+			input: `
+				f function<x number -> number> = [x]
+				f == f
+				`,
+			expected: shared.ErrFunctionNotComparable,
+		},
+		"not_equal_list_of_functions": {
+			input: `
+				f function<x number -> number> = [x]
+				{f} != {f}
+				`,
+			expected: shared.ErrFunctionNotComparable,
+		},
+		"less_than_not_number": {
+			input:    `"a" < "b"`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"greater_than_equal_not_number": {
+			input:    `true >= false`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"comparison_chain": {
+			input:    `1 < 2 < 3`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"comparison_missing_right": {
+			input:    `1 <`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"and_left_not_bool": {
+			input:    `1 and true`,
+			expected: shared.ErrRegisterNotBool,
+		},
+		"or_right_not_bool": {
+			input:    `true or 1`,
+			expected: shared.ErrRegisterNotBool,
+		},
+		"not_not_bool": {
+			input:    `not 1`,
+			expected: shared.ErrRegisterNotBool,
+		},
+		"not_missing_value": {
+			input:    `not`,
 			expected: shared.ErrUnexpectedToken,
 		},
 	}

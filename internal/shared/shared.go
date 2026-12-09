@@ -83,6 +83,7 @@ var (
 	ErrRegisterNotParamKind   = errors.New("register is not the param kind of the function")
 	ErrRegisterNotResultKind  = errors.New("register is not the result kind of the function")
 	ErrFunctionNotSet         = errors.New("function value is not set")
+	ErrFunctionNotComparable  = errors.New("value contains a function; functions can't be compared")
 	ErrOuterDepthInvalid      = errors.New("outer depth is invalid; depth must be at least 1")
 	ErrBlockNoParent          = errors.New("block has no parent; outer depth is deeper than the block's parents")
 	ErrFunctionNoOutput       = errors.New("function has no output; functions must have at least 1 output")
