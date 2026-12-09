@@ -92,6 +92,9 @@ var (
 	ErrFunctionLiteralNoType  = errors.New("block has no function type; it must be assigned to something declared as a function type")
 	ErrNotFunction            = errors.New("expression is not a function; only functions can be called")
 	ErrCallArgCount           = errors.New("call has the wrong number of args for the function")
+	ErrDestructureNotTuple    = errors.New("destructured value is not of kind tuple; only tuples can be destructured")
+	ErrDestructureCount       = errors.New("destructure has the wrong number of targets for the tuple")
+	ErrDestructureDuplicate   = errors.New("destructure has duplicate labels; every label in a destructure must be unique")
 )
 
 type ParseError struct {

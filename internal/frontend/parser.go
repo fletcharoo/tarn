@@ -14,7 +14,10 @@ import (
 // statements = NEWLINE? ( statement ( separator statement )* NEWLINE? )?
 // separator  = NEWLINE | ";"
 // statement  = recordDef
+//            | destructure
 //            | expression ( "mutable"? type? "=" expression | "mutable"? type )?
+// destructure = target ( "," target )+ "=" expression
+// target     = "_" | LABEL "mutable"? type?
 // recordDef  = LABEL "record" "=" "[" NEWLINE? ( ( "use" LABEL | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
 // expression = unary ( operator unary )*
 // unary      = "not" unary | postfix
@@ -66,6 +69,10 @@ import (
 // A recordDef field's default is evaluated once where the record is defined.
 // A recordDef "use" copies the named record's fields and defaults into the record where it appears. The copy is flat: there is no nested field, and the records are unrelated types.
 // A field name can't repeat across a recordDef's own and "use" fields.
+// A destructure assigns each value of a tuple to its target in order. The tuple's length must equal the number of targets.
+// A destructure LABEL target follows the same rules as assigning to a LABEL. A "_" target skips its value. A LABEL can't repeat across targets.
+// A destructure evaluates its expression before assigning any target, so "a, b = (b, a)" swaps the values.
+// The first statement of a "(" block can't be a destructure whose first target is "_" or a bare LABEL, as it's read as a tuple.
 // "{" is a record literal only if its first LABEL is directly followed by "=", else a list. A record literal's type comes from what it is assigned to.
 // "with" copies a record then sets each path on the copy, leaving the original unchanged. The record doesn't need to be "mutable".
 // A "with" path reaches nested record fields with ".". Values are evaluated in order and see the original record. A path can't repeat or overlap another path.
@@ -134,6 +141,10 @@ func (p *Parser) endStatement() {
 }
 
 func (p *Parser) parseStatement() Expr {
+	if p.match(TokenType_Underscore) {
+		return p.parseDestructure(DestructureTarget{Label: "_"})
+	}
+
 	return p.finishStatement(p.parseExpression())
 }
 
@@ -144,6 +155,10 @@ func (p *Parser) finishStatement(target Expr) Expr {
 	if p.check(TokenType_Label) {
 		t := p.parseType()
 		annotation = &t
+	}
+
+	if p.check(TokenType_Comma) {
+		return p.parseDestructure(p.destructureTarget(target, mutable, annotation))
 	}
 
 	if annotation != nil && isRecordAnnotation(*annotation) {
@@ -361,6 +376,58 @@ func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnno
 
 	p.fail(shared.ErrInvalidAssignment, target)
 	return nil
+}
+
+func (p *Parser) parseDestructure(first DestructureTarget) Expr {
+	targets := []DestructureTarget{first}
+	p.expect(TokenType_Comma, shared.ErrUnexpectedToken)
+	for {
+		target := p.parseDestructureTarget()
+		if target.Label != "_" && slices.ContainsFunc(targets, func(t DestructureTarget) bool { return t.Label == target.Label }) {
+			p.fail(shared.ErrDestructureDuplicate, target.Label)
+		}
+
+		targets = append(targets, target)
+		if !p.match(TokenType_Comma) {
+			break
+		}
+	}
+
+	p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
+	return DestructureAssign{
+		Targets: targets,
+		Value:   p.parseExpression(),
+	}
+}
+
+func (p *Parser) parseDestructureTarget() DestructureTarget {
+	if p.match(TokenType_Underscore) {
+		return DestructureTarget{Label: "_"}
+	}
+
+	label := p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value
+	mutable := p.match(TokenType_Mutable)
+
+	var annotation *TypeAnnotation
+	if p.check(TokenType_Label) {
+		t := p.parseType()
+		annotation = &t
+	}
+
+	return p.destructureTarget(VariableReturn{Label: label}, mutable, annotation)
+}
+
+func (p *Parser) destructureTarget(target Expr, mutable bool, annotation *TypeAnnotation) DestructureTarget {
+	variable, ok := target.(VariableReturn)
+	if !ok || (annotation != nil && isRecordAnnotation(*annotation)) {
+		p.fail(shared.ErrInvalidAssignment, target)
+	}
+
+	return DestructureTarget{
+		Label:      variable.Label,
+		Mutable:    mutable,
+		Annotation: annotation,
+	}
 }
 
 func (p *Parser) parseExpression() Expr {

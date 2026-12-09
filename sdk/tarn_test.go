@@ -3349,6 +3349,222 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: true,
 		},
+		"destructure_tuple_literal": {
+			input: `
+					a, b = (1, 2)
+					(a, b)
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"destructure_function_outputs": {
+			input: `
+					incDec function<n number -> number, number> = [(n - 1, n + 1)]
+					lo, hi = incDec(10)
+					(lo, hi)
+				`,
+			expected: []any{float64(9), float64(11)},
+		},
+		"destructure_function_call_with_args": {
+			input: `
+					f function<a number, b number -> number, number> = [(a * 2, b * 3)]
+					a, b = (1, 2)
+					x, y = f(a, b)
+					(x, y)
+				`,
+			expected: []any{float64(2), float64(6)},
+		},
+		"destructure_three_values": {
+			input: `
+					a, b, c = (1, "two", true)
+					(c, b, a)
+				`,
+			expected: []any{true, "two", float64(1)},
+		},
+		"destructure_skip_underscore": {
+			input: `
+					incDec function<n number -> number, number> = [(n - 1, n + 1)]
+					_, hi = incDec(10)
+					hi
+				`,
+			expected: float64(11),
+		},
+		"destructure_skip_middle": {
+			input: `
+					a, _, c = (1, 2, 3)
+					a + c
+				`,
+			expected: float64(4),
+		},
+		"destructure_skip_all": {
+			input:    `_, _ = (1, 2)`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"destructure_nested_tuple_element": {
+			input: `
+					a, inner = (1, (2, 3))
+					inner.(1)
+				`,
+			expected: float64(3),
+		},
+		"destructure_list_element": {
+			input: `
+					l, n = ({1, 2}, 3)
+					l.(1) + n
+				`,
+			expected: float64(5),
+		},
+		"destructure_record_element": {
+			input: `
+					point record = [ x number y number ]
+					p point = {x = 1}
+					q, n = (p, 2)
+					q.x + n
+				`,
+			expected: float64(3),
+		},
+		"destructure_variable_tuple": {
+			input: `
+					pair = (3, 4)
+					a, b = pair
+					a * b
+				`,
+			expected: float64(12),
+		},
+		"destructure_copies_value": {
+			input: `
+					pair = ({1}, 2)
+					l mutable, _ = pair
+					l.(0) = 9
+					(pair.(0).(0), l.(0))
+				`,
+			expected: []any{float64(1), float64(9)},
+		},
+		"destructure_mutable_target": {
+			input: `
+					a mutable, b = (1, 2)
+					a = a + b
+					a
+				`,
+			expected: float64(3),
+		},
+		"destructure_existing_mutable": {
+			input: `
+					a mutable = 1
+					a, b = (5, 6)
+					a + b
+				`,
+			expected: float64(11),
+		},
+		"destructure_swap": {
+			input: `
+					a mutable = 1
+					b mutable = 2
+					a, b = (b, a)
+					(a, b)
+				`,
+			expected: []any{float64(2), float64(1)},
+		},
+		"destructure_annotated": {
+			input: `
+					a number, b string = (1, "s")
+					(a, b)
+				`,
+			expected: []any{float64(1), "s"},
+		},
+		"destructure_union_annotation": {
+			input: `
+					v number or string, n = ("s", 2)
+					v
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "s"},
+		},
+		"destructure_existing_union": {
+			input: `
+					v mutable number or string = 1
+					v, n = ("s", 2)
+					v
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "s"},
+		},
+		"destructure_function_element": {
+			input: `
+					add function<a number, b number -> number> = [a + b]
+					f, x = (add, 3)
+					f(x, x)
+				`,
+			expected: float64(6),
+		},
+		"destructure_function_type_annotation": {
+			input: `
+					inc function<n number -> number> = [n + 1]
+					f function<n number -> number>, x = (inc, 1)
+					f(x)
+				`,
+			expected: float64(2),
+		},
+		"destructure_type_closing_greater_equal": {
+			input: `
+					a, b list<number>= (1, {2})
+					b.(0)
+				`,
+			expected: float64(2),
+		},
+		"destructure_in_block": {
+			input: `
+					(
+						n = 0
+						a, b = (1, 2)
+						a + b
+					)
+				`,
+			expected: float64(3),
+		},
+		"destructure_paren_block_first_statement_mutable": {
+			input:    `(a mutable, b = (1, 2); a + b)`,
+			expected: float64(3),
+		},
+		"destructure_in_function_body": {
+			input: `
+					f function<n number -> number> = [
+						lo, hi = (n - 1, n + 1)
+						lo * hi
+					]
+					f(3)
+				`,
+			expected: float64(8),
+		},
+		"destructure_closure_outer_mutable": {
+			input: `
+					count mutable = 0
+					inc function<-> number> = [
+						count, _ = (count + 1, 0)
+						count
+					]
+					inc()
+					inc()
+					count
+				`,
+			expected: float64(2),
+		},
+		"destructure_in_each": {
+			input: `
+					total mutable = 0
+					each i in 1 to 3 [
+						lo, hi = (i, i * 10)
+						total = total + lo + hi
+					]
+					total
+				`,
+			expected: float64(66),
+		},
+		"destructure_result_is_tuple": {
+			input:    `a, b = (1, 2)`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"destructure_semicolon": {
+			input:    `a, b = (1, 2); a + b`,
+			expected: float64(3),
+		},
 	}
 
 	for name, tc := range testCases {
@@ -5295,6 +5511,123 @@ func Test_Run_Error(t *testing.T) {
 		"not_missing_value": {
 			input:    `not`,
 			expected: shared.ErrUnexpectedToken,
+		},
+		"destructure_not_tuple": {
+			input:    `a, b = 5`,
+			expected: shared.ErrDestructureNotTuple,
+		},
+		"destructure_not_tuple_list": {
+			input:    `a, b = {1, 2}`,
+			expected: shared.ErrDestructureNotTuple,
+		},
+		"destructure_too_few_targets": {
+			input:    `a, b = (1, 2, 3)`,
+			expected: shared.ErrDestructureCount,
+		},
+		"destructure_too_many_targets": {
+			input:    `a, b, c = (1, 2)`,
+			expected: shared.ErrDestructureCount,
+		},
+		"destructure_single_value_tuple": {
+			input:    `a, b = (1,)`,
+			expected: shared.ErrDestructureCount,
+		},
+		"destructure_duplicate_label": {
+			input:    `a, a = (1, 2)`,
+			expected: shared.ErrDestructureDuplicate,
+		},
+		"destructure_duplicate_label_annotated": {
+			input:    `a number, b, a = (1, 2, 3)`,
+			expected: shared.ErrDestructureDuplicate,
+		},
+		"destructure_undefined_value": {
+			input:    `a, b = c`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"destructure_existing_immutable": {
+			input: `
+					a = 1
+					a, b = (1, 2)
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"destructure_new_immutable": {
+			input: `
+					a, b = (1, 2)
+					a = 3
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"destructure_annotation_mismatch": {
+			input:    `a, b string = (1, 2)`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"destructure_existing_annotation_mismatch": {
+			input: `
+					a mutable = 1
+					a string, b = ("x", 2)
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"destructure_existing_kind_mismatch": {
+			input: `
+					a mutable = 1
+					a, b = ("x", 2)
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"destructure_unknown_type": {
+			input:    `a, b foo = (1, 2)`,
+			expected: shared.ErrUnknownType,
+		},
+		"destructure_record_literal_element": {
+			input: `
+					point record = [ x number ]
+					p point, n = ({x = 1}, 2)
+				`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"destructure_record_annotation": {
+			input:    `a, b record = (1, 2)`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"destructure_non_label_target": {
+			input: `
+					t mutable = (1, 2)
+					t.(0), b = (3, 4)
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"destructure_non_label_second_target": {
+			input:    `a, 1 = (1, 2)`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"destructure_underscore_only": {
+			input:    `_ = 1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"destructure_underscore_mutable": {
+			input:    `_ mutable, b = (1, 2)`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"destructure_missing_value": {
+			input:    `a, b =`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"destructure_missing_equal": {
+			input:    `a, b`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"destructure_paren_block_first_statement": {
+			input:    `(a, b = (1, 2))`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"destructure_block_scope": {
+			input: `
+					(0; a, b = (1, 2))
+					a
+				`,
+			expected: shared.ErrVariableNotDefined,
 		},
 	}
 

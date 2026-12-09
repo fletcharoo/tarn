@@ -349,9 +349,86 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return 0, shared.ErrFunctionLiteralNoType
 	case Call:
 		return c.compileCall(b, e)
+	case DestructureAssign:
+		return c.compileDestructureAssign(b, e)
 	default:
 		return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, expr)
 	}
+}
+
+func (c *Compiler) compileDestructureAssign(b *blockBuilder, destructure DestructureAssign) (int, error) {
+	tupleReg, err := c.compileExpr(b, destructure.Value)
+	if err != nil {
+		return 0, err
+	}
+
+	tupleKind := b.getRegisterKind(tupleReg)
+	if tupleKind.KindType != ir.Kind_Tuple {
+		return 0, shared.ErrDestructureNotTuple
+	}
+
+	if len(tupleKind.Params) != len(destructure.Targets) {
+		return 0, fmt.Errorf("%w: expected %d, got %d", shared.ErrDestructureCount, len(tupleKind.Params), len(destructure.Targets))
+	}
+
+	for i, target := range destructure.Targets {
+		if target.Label == "_" {
+			continue
+		}
+
+		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
+		elementReg := b.declareRegister(ir.Value{Kind: tupleKind.Params[i]})
+		b.addInstruction(ir.MakeInstructionTupleGet(tupleReg, elementReg, indexReg))
+		if err := c.compileDestructureTarget(b, target, elementReg); err != nil {
+			return 0, err
+		}
+	}
+
+	return tupleReg, nil
+}
+
+func (c *Compiler) compileDestructureTarget(b *blockBuilder, target DestructureTarget, elementReg int) error {
+	varInfo, ok := b.lookupVariable(target.Label)
+	if !ok {
+		kind := b.getRegisterKind(elementReg)
+		if target.Annotation != nil {
+			annotatedKind, err := b.resolveType(*target.Annotation)
+			if err != nil {
+				return err
+			}
+			kind = annotatedKind
+		}
+
+		converted, err := b.convertToKind(kind, elementReg)
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, target.Label)
+		}
+
+		register := b.declareRegister(ir.Value{Kind: kind})
+		b.declareVariable(target.Label, variableInfo{
+			register: register,
+			mutable:  target.Mutable,
+		})
+		b.addInstruction(ir.MakeInstructionCopy(register, converted))
+		return nil
+	}
+
+	if !varInfo.mutable {
+		return fmt.Errorf("%w: %s", shared.ErrVariableNotMutable, target.Label)
+	}
+
+	variableKind := b.variableKind(varInfo)
+	if err := checkAnnotation(b, VariableAssign{Label: target.Label, Annotation: target.Annotation}, variableKind); err != nil {
+		return err
+	}
+
+	converted, err := b.convertToKind(variableKind, elementReg)
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, target.Label)
+	}
+
+	b.writeVariable(varInfo, converted)
+	return nil
 }
 
 func (c *Compiler) compileDeclaration(b *blockBuilder, declaration VariableAssign) (int, error) {

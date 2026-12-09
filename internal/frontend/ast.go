@@ -27,35 +27,37 @@ const (
 	ExprType_RecordWith
 	ExprType_Call
 	ExprType_Not
+	ExprType_DestructureAssign
 )
 
 type Expr interface {
 	Type() int
 }
 
-func (BlockEval) Type() int        { return ExprType_BlockEval }
-func (BlockDefer) Type() int       { return ExprType_BlockDefer }
-func (NumberLiteral) Type() int    { return ExprType_NumberLiteral }
-func (BoolLiteralTrue) Type() int  { return ExprType_BoolLiteralTrue }
-func (BoolLiteralFalse) Type() int { return ExprType_BoolLiteralFalse }
-func (StringLiteral) Type() int    { return ExprType_StringLiteral }
-func (Operation) Type() int        { return ExprType_Operation }
-func (VariableReturn) Type() int   { return ExprType_VariableReturn }
-func (VariableAssign) Type() int   { return ExprType_VariableAssign }
-func (ListLiteral) Type() int      { return ExprType_ListLiteral }
-func (TupleLiteral) Type() int     { return ExprType_TupleLiteral }
-func (Index) Type() int            { return ExprType_Index }
-func (IndexSet) Type() int         { return ExprType_IndexSet }
-func (Match) Type() int            { return ExprType_Match }
-func (EachList) Type() int         { return ExprType_EachList }
-func (EachRange) Type() int        { return ExprType_EachRange }
-func (RecordDefinition) Type() int { return ExprType_RecordDefinition }
-func (RecordLiteral) Type() int    { return ExprType_RecordLiteral }
-func (FieldAccess) Type() int      { return ExprType_FieldAccess }
-func (FieldSet) Type() int         { return ExprType_FieldSet }
-func (RecordWith) Type() int       { return ExprType_RecordWith }
-func (Call) Type() int             { return ExprType_Call }
-func (Not) Type() int              { return ExprType_Not }
+func (BlockEval) Type() int         { return ExprType_BlockEval }
+func (BlockDefer) Type() int        { return ExprType_BlockDefer }
+func (NumberLiteral) Type() int     { return ExprType_NumberLiteral }
+func (BoolLiteralTrue) Type() int   { return ExprType_BoolLiteralTrue }
+func (BoolLiteralFalse) Type() int  { return ExprType_BoolLiteralFalse }
+func (StringLiteral) Type() int     { return ExprType_StringLiteral }
+func (Operation) Type() int         { return ExprType_Operation }
+func (VariableReturn) Type() int    { return ExprType_VariableReturn }
+func (VariableAssign) Type() int    { return ExprType_VariableAssign }
+func (ListLiteral) Type() int       { return ExprType_ListLiteral }
+func (TupleLiteral) Type() int      { return ExprType_TupleLiteral }
+func (Index) Type() int             { return ExprType_Index }
+func (IndexSet) Type() int          { return ExprType_IndexSet }
+func (Match) Type() int             { return ExprType_Match }
+func (EachList) Type() int          { return ExprType_EachList }
+func (EachRange) Type() int         { return ExprType_EachRange }
+func (RecordDefinition) Type() int  { return ExprType_RecordDefinition }
+func (RecordLiteral) Type() int     { return ExprType_RecordLiteral }
+func (FieldAccess) Type() int       { return ExprType_FieldAccess }
+func (FieldSet) Type() int          { return ExprType_FieldSet }
+func (RecordWith) Type() int        { return ExprType_RecordWith }
+func (Call) Type() int              { return ExprType_Call }
+func (Not) Type() int               { return ExprType_Not }
+func (DestructureAssign) Type() int { return ExprType_DestructureAssign }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -84,6 +86,17 @@ type VariableReturn struct {
 type VariableAssign struct {
 	Label      string
 	Value      Expr
+	Mutable    bool
+	Annotation *TypeAnnotation
+}
+
+type DestructureAssign struct {
+	Targets []DestructureTarget
+	Value   Expr
+}
+
+type DestructureTarget struct {
+	Label      string
 	Mutable    bool
 	Annotation *TypeAnnotation
 }
