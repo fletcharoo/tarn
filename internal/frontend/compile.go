@@ -22,10 +22,15 @@ func Compile(input BlockEval) (ir.Program, error) {
 	return c.program, nil
 }
 
+type typeInfo struct {
+	kind            ir.KindInfo
+	defaultRegister int
+}
+
 type blockBuilder struct {
 	block      ir.BlockInfo
 	scopes     []map[string]variableInfo
-	typeScopes []map[string]ir.KindInfo
+	typeScopes []map[string]typeInfo
 	labels     int
 }
 
@@ -36,7 +41,7 @@ func (b *blockBuilder) newLabel() int {
 
 func (b *blockBuilder) pushScope() {
 	b.scopes = append(b.scopes, map[string]variableInfo{})
-	b.typeScopes = append(b.typeScopes, map[string]ir.KindInfo{})
+	b.typeScopes = append(b.typeScopes, map[string]typeInfo{})
 }
 
 func (b *blockBuilder) popScope() {
@@ -46,15 +51,24 @@ func (b *blockBuilder) popScope() {
 
 func (b *blockBuilder) lookupType(label string) (ir.KindInfo, bool) {
 	for i := len(b.typeScopes) - 1; i >= 0; i-- {
-		if kind, ok := b.typeScopes[i][label]; ok {
-			return kind, true
+		if info, ok := b.typeScopes[i][label]; ok {
+			return info.kind, true
 		}
 	}
 	return ir.KindInfo{}, false
 }
 
-func (b *blockBuilder) declareType(label string, kind ir.KindInfo) {
-	b.typeScopes[len(b.typeScopes)-1][label] = kind
+func (b *blockBuilder) lookupRecordDefault(kind ir.KindInfo) (int, bool) {
+	for i := len(b.typeScopes) - 1; i >= 0; i-- {
+		if info, ok := b.typeScopes[i][kind.KindName]; ok && ir.IsSameKind(info.kind, kind) {
+			return info.defaultRegister, true
+		}
+	}
+	return 0, false
+}
+
+func (b *blockBuilder) declareType(label string, info typeInfo) {
+	b.typeScopes[len(b.typeScopes)-1][label] = info
 }
 
 func (b *blockBuilder) lookupVariable(label string) (variableInfo, bool) {
@@ -265,7 +279,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	case EachRange:
 		return c.compileEachRange(b, e)
 	case RecordDefinition:
-		return 0, b.defineRecord(e)
+		return 0, c.defineRecord(b, e)
 	case RecordLiteral:
 		return 0, shared.ErrRecordLiteralNoType
 	case FieldAccess:
@@ -285,13 +299,17 @@ func (c *Compiler) compileDeclaration(b *blockBuilder, declaration VariableAssig
 		return 0, err
 	}
 
-	zeroReg := b.declareRegister(ir.Value{Kind: kind, Value: ir.ZeroValue(kind)})
+	initialReg, ok := b.lookupRecordDefault(kind)
+	if !ok {
+		initialReg = b.declareRegister(ir.Value{Kind: kind, Value: ir.ZeroValue(kind)})
+	}
+
 	register := b.declareRegister(ir.Value{Kind: kind})
 	b.declareVariable(declaration.Label, variableInfo{
 		register: register,
 		mutable:  declaration.Mutable,
 	})
-	b.addInstruction(ir.MakeInstructionCopy(register, zeroReg))
+	b.addInstruction(ir.MakeInstructionCopy(register, initialReg))
 	return register, nil
 }
 
@@ -341,7 +359,11 @@ func (c *Compiler) compileRecordLiteral(b *blockBuilder, literal RecordLiteral, 
 	}
 
 	recordReg := b.declareRegister(ir.Value{Kind: kind})
-	b.addInstruction(ir.MakeInstructionRecordNew(recordReg))
+	if defaultReg, ok := b.lookupRecordDefault(kind); ok {
+		b.addInstruction(ir.MakeInstructionCopy(recordReg, defaultReg))
+	} else {
+		b.addInstruction(ir.MakeInstructionRecordNew(recordReg))
+	}
 
 	var setFields []string
 	for _, field := range literal.Fields {
@@ -470,7 +492,7 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 
 var builtinTypeNames = []string{"number", "string", "bool", "list", "tuple", "record"}
 
-func (b *blockBuilder) defineRecord(definition RecordDefinition) error {
+func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) error {
 	if _, ok := b.lookupType(definition.Label); ok || slices.Contains(builtinTypeNames, definition.Label) {
 		return fmt.Errorf("%w: %s", shared.ErrTypeAlreadyDefined, definition.Label)
 	}
@@ -486,7 +508,34 @@ func (b *blockBuilder) defineRecord(definition RecordDefinition) error {
 		fields[i] = kind
 	}
 
-	b.declareType(definition.Label, ir.MakeKindRecord(definition.Label, fields))
+	recordKind := ir.MakeKindRecord(definition.Label, fields)
+	defaultReg := b.declareRegister(ir.Value{Kind: recordKind})
+	b.addInstruction(ir.MakeInstructionRecordNew(defaultReg))
+	for i, field := range definition.Fields {
+		_, fieldKind, err := recordField(recordKind, field.Name)
+		if err != nil {
+			return err
+		}
+
+		if field.Default == nil {
+			if nestedDefaultReg, ok := b.lookupRecordDefault(fieldKind); ok {
+				b.addInstruction(ir.MakeInstructionRecordSet(defaultReg, i, nestedDefaultReg))
+			}
+			continue
+		}
+
+		valueReg, err := c.compileValueAs(b, field.Default, fieldKind)
+		if err != nil {
+			return fmt.Errorf("%w: field %s", err, field.Name)
+		}
+
+		b.addInstruction(ir.MakeInstructionRecordSet(defaultReg, i, valueReg))
+	}
+
+	b.declareType(definition.Label, typeInfo{
+		kind:            recordKind,
+		defaultRegister: defaultReg,
+	})
 	return nil
 }
 

@@ -1348,6 +1348,48 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: []any{"", float64(0)},
 		},
+		"record_default_parses": {
+			input:    `point record = [x number = 1]; 1`,
+			expected: float64(1),
+		},
+		"record_default_one_line_mixed": {
+			input:    `point record = [x number = 1 y number]; 1`,
+			expected: float64(1),
+		},
+		"record_default_multiline": {
+			input: `
+					point record = [
+						x number = 1
+						y number
+					]
+					1
+				`,
+			expected: float64(1),
+		},
+		"record_default_list_type_params": {
+			input:    `scores record = [values list<number>= {1}]; 1`,
+			expected: float64(1),
+		},
+		"record_default_expression": {
+			input: `
+					n = 2
+					point record = [x number = n * 3]
+					1
+				`,
+			expected: float64(1),
+		},
+		"record_default_union": {
+			input:    `item record = [value string or number = 5]; 1`,
+			expected: float64(1),
+		},
+		"record_default_record_literal": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point = {x=9, y=9}]
+					1
+				`,
+			expected: float64(1),
+		},
 		"record_declare_semicolon": {
 			input:    `point record = [x number]; p point; p`,
 			expected: []any{float64(0)},
@@ -1480,6 +1522,285 @@ func Test_Run(t *testing.T) {
 					point
 				`,
 			expected: float64(1),
+		},
+		"record_default_literal_missing_field": {
+			input: `
+					point record = [x number = 1 y number]
+					p point = {y=5}
+					p
+				`,
+			expected: []any{float64(1), float64(5)},
+		},
+		"record_default_literal_overrides": {
+			input: `
+					point record = [x number = 1 y number = 2]
+					p point = {x=7}
+					p
+				`,
+			expected: []any{float64(7), float64(2)},
+		},
+		"record_default_literal_partial": {
+			input: `
+					person record = [name string = "Picard" age number title string]
+					p person = {age=55}
+					p
+				`,
+			expected: []any{"Picard", float64(55), ""},
+		},
+		"record_default_literal_bool": {
+			input: `
+					flag record = [on bool = true id number]
+					f flag = {id=1}
+					f.on
+				`,
+			expected: true,
+		},
+		"record_default_literal_list": {
+			input: `
+					scores record = [values list<number>= {1, 2} id number]
+					s scores = {id=1}
+					s.values
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"record_default_literal_expression": {
+			input: `
+					n = 2
+					point record = [x number = n * 3 y number]
+					p point = {y=1}
+					p
+				`,
+			expected: []any{float64(6), float64(1)},
+		},
+		"record_default_literal_union": {
+			input: `
+					item record = [value string or number = 5 id number]
+					i item = {id=1}
+					i.value
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(5)},
+		},
+		"record_default_literal_record_literal": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point = {x=9, y=9}]
+					l line = {start={x=1, y=2}}
+					l
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, []any{float64(9), float64(9)}},
+		},
+		"record_default_variable_evaluated_once": {
+			input: `
+					n mutable = 10
+					cfg record = [size number = n * 2 id number]
+					n = 0
+					c cfg = {id=1}
+					c.size
+				`,
+			expected: float64(20),
+		},
+		"record_default_copy_isolated": {
+			input: `
+					point record = [x number = 1 y number]
+					a mutable point = {y=1}
+					a.x = 5
+					b point = {y=2}
+					b
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"record_default_inner_scope": {
+			input: `
+					(
+						point record = [x number = 3 y number]
+						p point = {y=4}
+						p
+					)
+				`,
+			expected: []any{float64(3), float64(4)},
+		},
+		"record_default_outer_type_in_inner_scope": {
+			input: `
+					point record = [x number = 3 y number]
+					(
+						p point = {y=4}
+						p
+					)
+				`,
+			expected: []any{float64(3), float64(4)},
+		},
+		"record_default_each_body": {
+			input: `
+					total mutable = 0
+					each i in 1 to 3 [
+						point record = [x number = i y number]
+						p point = {y=0}
+						total = total + p.x
+					]
+					total
+				`,
+			expected: float64(6),
+		},
+		"record_default_declare": {
+			input: `
+					point record = [x number = 1 y number = 2]
+					p point
+					p
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"record_default_declare_partial": {
+			input: `
+					person record = [name string = "Picard" age number]
+					p person
+					p
+				`,
+			expected: []any{"Picard", float64(0)},
+		},
+		"record_default_declare_semicolon": {
+			input:    `point record = [x number = 1]; p point; p`,
+			expected: []any{float64(1)},
+		},
+		"record_default_declare_mutable_field_set": {
+			input: `
+					point record = [x number = 1 y number = 2]
+					p mutable point
+					p.x = 5
+					q point
+					(p, q)
+				`,
+			expected: []any{[]any{float64(5), float64(2)}, []any{float64(1), float64(2)}},
+		},
+		"record_default_declare_mutable_reassign": {
+			input: `
+					point record = [x number = 1 y number = 2]
+					p mutable point
+					p = {y=7}
+					p
+				`,
+			expected: []any{float64(1), float64(7)},
+		},
+		"record_default_declare_inner_scope": {
+			input: `
+					point record = [x number = 3]
+					(
+						p point
+						p
+					)
+				`,
+			expected: []any{float64(3)},
+		},
+		"record_default_declare_list_of_records": {
+			input: `
+					point record = [x number = 3]
+					ps list<point>
+					ps
+				`,
+			expected: []any{},
+		},
+		"record_default_nested_inherit": {
+			input: `
+					point record = [x number = 1 y number = 2]
+					line record = [start point end point]
+					l line
+					l
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, []any{float64(1), float64(2)}},
+		},
+		"record_default_nested_override": {
+			input: `
+					point record = [x number = 1 y number = 2]
+					line record = [start point = {x=5} end point]
+					l line
+					l
+				`,
+			expected: []any{[]any{float64(5), float64(2)}, []any{float64(1), float64(2)}},
+		},
+		"record_default_nested_literal": {
+			input: `
+					point record = [x number = 1 y number = 2]
+					line record = [start point end point]
+					l line = {end={x=9}}
+					l
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, []any{float64(9), float64(2)}},
+		},
+		"record_default_nested_deep": {
+			input: `
+					a record = [v number = 4]
+					b record = [inner a]
+					c record = [middle b]
+					x c
+					x
+				`,
+			expected: []any{[]any{[]any{float64(4)}}},
+		},
+		"record_default_nested_isolated": {
+			input: `
+					point record = [x number = 1 y number = 2]
+					line record = [start point end point]
+					l mutable line
+					l.start.x = 7
+					m line
+					(l, m)
+				`,
+			expected: []any{
+				[]any{[]any{float64(7), float64(2)}, []any{float64(1), float64(2)}},
+				[]any{[]any{float64(1), float64(2)}, []any{float64(1), float64(2)}},
+			},
+		},
+		"record_default_tuple": {
+			input: `
+					pair record = [values tuple<number, string> = (1, "a") id number]
+					p pair
+					p.values
+				`,
+			expected: []any{float64(1), "a"},
+		},
+		"record_default_match": {
+			input: `
+					label record = [
+						text string = match 1 [
+							1 "one"
+							_ "other"
+						]
+						id number
+					]
+					l label
+					l.text
+				`,
+			expected: "one",
+		},
+		"record_default_block": {
+			input: `
+					point record = [x number = (n = 2; n * 2)]
+					p point
+					p.x
+				`,
+			expected: float64(4),
+		},
+		"record_default_multiline_record_literal": {
+			input: `
+					point record = [x number y number]
+					line record = [
+						start point = {
+							x=1,
+							y=2
+						}
+						end point
+					]
+					l line
+					l.start
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"record_default_union_override": {
+			input: `
+					item record = [value string or number = 5 id number]
+					i item = {value="hi"}
+					i.value
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "hi"},
 		},
 		"record_literal": {
 			input: `
@@ -2854,6 +3175,101 @@ func Test_Run_Error(t *testing.T) {
 				]
 				`,
 			expected: shared.ErrRecordFieldMutable,
+		},
+		"record_default_missing_value": {
+			input:    `point record = [x number =]`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_default_mutable": {
+			input:    `point record = [x mutable number = 1]`,
+			expected: shared.ErrRecordFieldMutable,
+		},
+		"record_default_wrong_kind": {
+			input: `
+				point record = [x number = "a"]
+				1
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"record_default_union_wrong_kind": {
+			input: `
+				item record = [value string or number = true]
+				1
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"record_default_undefined_variable": {
+			input: `
+				point record = [x number = n]
+				1
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"record_default_self_reference": {
+			input: `
+				point record = [x number = (p point; p.x)]
+				1
+				`,
+			expected: shared.ErrUnknownType,
+		},
+		"record_default_literal_unknown_field": {
+			input: `
+				point record = [x number = 1]
+				p point = {z=1}
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"record_default_literal_wrong_field_kind": {
+			input: `
+				point record = [x number = 1 y number]
+				p point = {y="a"}
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"record_default_duplicate_field": {
+			input:    `point record = [x number = 1 x number = 2]`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"record_default_double_equal": {
+			input:    `point record = [x number = 1 = 2]`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_default_references_field": {
+			input: `
+				point record = [x number = 1 y number = x]
+				1
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"record_default_block_scope": {
+			input: `
+				point record = [x number = (n = 1; n)]
+				n
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"record_default_literal_non_record_field": {
+			input: `
+				point record = [x number = {y=1}]
+				1
+				`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"record_default_nested_unknown_field": {
+			input: `
+				point record = [x number]
+				line record = [start point = {z=1}]
+				1
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"record_default_nested_wrong_field_kind": {
+			input: `
+				point record = [x number]
+				line record = [start point = {x="a"}]
+				1
+				`,
+			expected: shared.ErrTypeMismatch,
 		},
 		"record_no_fields": {
 			input:    `point record = []`,

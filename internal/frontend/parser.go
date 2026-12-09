@@ -15,7 +15,7 @@ import (
 // separator  = NEWLINE | ";"
 // statement  = recordDef
 //            | expression ( "mutable"? type? "=" expression | "mutable"? type )?
-// recordDef  = LABEL "record" "=" "[" NEWLINE? ( LABEL type NEWLINE? )+ "]"
+// recordDef  = LABEL "record" "=" "[" NEWLINE? ( LABEL type ( "=" expression )? NEWLINE? )+ "]"
 // expression = postfix ( operator postfix )*
 // postfix    = base ( ".(" expression ")" | "." LABEL )*
 // base       = NUMBER | STRING | "true" | "false" | LABEL
@@ -50,6 +50,7 @@ import (
 // "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
 // A type without "=" declares a new LABEL holding the type's zero value.
 // A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
+// A recordDef field's default is evaluated once where the record is defined.
 // "{" is a record literal only if its first LABEL is directly followed by "=", else a list. A record literal's type comes from what it is assigned to.
 
 func Parse(l *Lexer) (program BlockEval, err error) {
@@ -223,10 +224,15 @@ func (p *Parser) parseRecordFields() []RecordField {
 			p.fail(shared.ErrRecordDuplicateField, name)
 		}
 
-		fields = append(fields, RecordField{
+		field := RecordField{
 			Name: name,
 			Type: p.parseType(),
-		})
+		}
+		if p.match(TokenType_Equal) {
+			field.Default = p.parseExpression()
+		}
+
+		fields = append(fields, field)
 		p.skipNewlines()
 	}
 

@@ -160,8 +160,9 @@ type RecordDefinition struct {
 }
 
 type RecordField struct {
-	Name string
-	Type TypeAnnotation
+	Name    string
+	Type    TypeAnnotation
+	Default Expr
 }
 
 type RecordLiteral struct {
