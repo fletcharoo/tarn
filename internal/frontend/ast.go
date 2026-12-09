@@ -24,6 +24,7 @@ const (
 	ExprType_RecordLiteral
 	ExprType_FieldAccess
 	ExprType_FieldSet
+	ExprType_RecordWith
 )
 
 type Expr interface {
@@ -50,6 +51,7 @@ func (RecordDefinition) Type() int { return ExprType_RecordDefinition }
 func (RecordLiteral) Type() int    { return ExprType_RecordLiteral }
 func (FieldAccess) Type() int      { return ExprType_FieldAccess }
 func (FieldSet) Type() int         { return ExprType_FieldSet }
+func (RecordWith) Type() int       { return ExprType_RecordWith }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -183,6 +185,16 @@ type FieldSet struct {
 	Target Expr
 	Field  string
 	Value  Expr
+}
+
+type RecordWith struct {
+	Target Expr
+	Fields []RecordWithField
+}
+
+type RecordWithField struct {
+	Path  []string
+	Value Expr
 }
 
 var validOperationSymbols map[tokenType]struct{} = map[tokenType]struct{}{

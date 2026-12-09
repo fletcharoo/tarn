@@ -17,7 +17,9 @@ import (
 //            | expression ( "mutable"? type? "=" expression | "mutable"? type )?
 // recordDef  = LABEL "record" "=" "[" NEWLINE? ( LABEL type ( "=" expression )? NEWLINE? )+ "]"
 // expression = postfix ( operator postfix )*
-// postfix    = base ( ".(" expression ")" | "." LABEL )*
+// postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields )*
+// withFields = "{" NEWLINE? path "=" expression NEWLINE? ( "," NEWLINE? path "=" expression NEWLINE? )* "}"
+// path       = LABEL ( "." LABEL )*
 // base       = NUMBER | STRING | "true" | "false" | LABEL
 //            | "(" statements ")"
 //            | "(" NEWLINE? expression "," NEWLINE? ")"
@@ -52,6 +54,8 @@ import (
 // A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
 // A recordDef field's default is evaluated once where the record is defined.
 // "{" is a record literal only if its first LABEL is directly followed by "=", else a list. A record literal's type comes from what it is assigned to.
+// "with" copies a record then sets each path on the copy, leaving the original unchanged. The record doesn't need to be "mutable".
+// A "with" path reaches nested record fields with ".". Values are evaluated in order and see the original record. A path can't repeat or overlap another path.
 
 func Parse(l *Lexer) (program BlockEval, err error) {
 	p := &Parser{
@@ -326,6 +330,14 @@ func (p *Parser) parsePostfix() Expr {
 			continue
 		}
 
+		if p.match(TokenType_With) {
+			expr = RecordWith{
+				Target: expr,
+				Fields: p.parseRecordWithFields(),
+			}
+			continue
+		}
+
 		return expr
 	}
 }
@@ -451,6 +463,34 @@ func (p *Parser) parseRecordLiteral(firstName string) Expr {
 	p.expect(TokenType_CloseBrace, shared.ErrUnexpectedToken)
 	return RecordLiteral{
 		Fields: fields,
+	}
+}
+
+func (p *Parser) parseRecordWithFields() []RecordWithField {
+	p.expect(TokenType_OpenBrace, shared.ErrUnexpectedToken)
+	p.skipNewlines()
+	fields := []RecordWithField{p.parseRecordWithField()}
+	p.skipNewlines()
+	for p.match(TokenType_Comma) {
+		p.skipNewlines()
+		fields = append(fields, p.parseRecordWithField())
+		p.skipNewlines()
+	}
+
+	p.expect(TokenType_CloseBrace, shared.ErrUnexpectedToken)
+	return fields
+}
+
+func (p *Parser) parseRecordWithField() RecordWithField {
+	path := []string{p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value}
+	for p.match(TokenType_Period) {
+		path = append(path, p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value)
+	}
+
+	p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
+	return RecordWithField{
+		Path:  path,
+		Value: p.parseExpression(),
 	}
 }
 

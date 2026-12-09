@@ -284,6 +284,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return 0, shared.ErrRecordLiteralNoType
 	case FieldAccess:
 		return c.compileFieldAccess(b, e)
+	case RecordWith:
+		return c.compileRecordWith(b, e)
 	default:
 		return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, expr)
 	}
@@ -417,6 +419,71 @@ func (c *Compiler) compileFieldAccess(b *blockBuilder, access FieldAccess) (int,
 	resultReg := b.declareRegister(ir.Value{Kind: fieldKind})
 	b.addInstruction(ir.MakeInstructionRecordGet(targetReg, resultReg, fieldIndex))
 	return resultReg, nil
+}
+
+func (c *Compiler) compileRecordWith(b *blockBuilder, with RecordWith) (int, error) {
+	if path, ok := overlappingWithPath(with.Fields); ok {
+		return 0, fmt.Errorf("%w: %s", shared.ErrRecordDuplicateField, path)
+	}
+
+	targetReg, err := c.compileExpr(b, with.Target)
+	if err != nil {
+		return 0, err
+	}
+
+	kind := b.getRegisterKind(targetReg)
+	if kind.KindType != ir.Kind_Record {
+		return 0, fmt.Errorf("%w: with target", shared.ErrNotRecord)
+	}
+
+	resultReg := b.declareRegister(ir.Value{Kind: kind})
+	b.addInstruction(ir.MakeInstructionCopy(resultReg, targetReg))
+	for _, field := range with.Fields {
+		if err := c.compileFieldPathStore(b, resultReg, field.Path, field.Value); err != nil {
+			return 0, err
+		}
+	}
+
+	return resultReg, nil
+}
+
+func overlappingWithPath(fields []RecordWithField) (string, bool) {
+	for i, field := range fields {
+		for _, other := range fields[i+1:] {
+			sharedLength := min(len(field.Path), len(other.Path))
+			if slices.Equal(field.Path[:sharedLength], other.Path[:sharedLength]) {
+				return strings.Join(other.Path, "."), true
+			}
+		}
+	}
+
+	return "", false
+}
+
+func (c *Compiler) compileFieldPathStore(b *blockBuilder, containerReg int, path []string, value Expr) error {
+	fieldIndex, fieldKind, err := recordField(b.getRegisterKind(containerReg), path[0])
+	if err != nil {
+		return err
+	}
+
+	if len(path) > 1 {
+		innerReg := b.declareRegister(ir.Value{Kind: fieldKind})
+		b.addInstruction(ir.MakeInstructionRecordGet(containerReg, innerReg, fieldIndex))
+		if err := c.compileFieldPathStore(b, innerReg, path[1:], value); err != nil {
+			return err
+		}
+
+		b.addInstruction(ir.MakeInstructionRecordSet(containerReg, fieldIndex, innerReg))
+		return nil
+	}
+
+	valueReg, err := c.compileValueAs(b, value, fieldKind)
+	if err != nil {
+		return fmt.Errorf("%w: field %s", err, path[0])
+	}
+
+	b.addInstruction(ir.MakeInstructionRecordSet(containerReg, fieldIndex, valueReg))
+	return nil
 }
 
 func checkAnnotation(b *blockBuilder, assign VariableAssign, value int) error {

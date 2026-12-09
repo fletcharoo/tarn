@@ -2353,6 +2353,343 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: []any{[]any{float64(5)}, float64(0)},
 		},
+		"with_single_field": {
+			input: `
+					point record = [x number y number]
+					p point = {x=10, y=10}
+					p with {y=20}
+				`,
+			expected: []any{float64(10), float64(20)},
+		},
+		"with_multiple_fields": {
+			input: `
+					point record = [x number y number]
+					p point
+					p with {x=1, y=2}
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"with_original_unchanged": {
+			input: `
+					point record = [x number y number]
+					p point = {x=10, y=10}
+					q = p with {y=20}
+					p
+				`,
+			expected: []any{float64(10), float64(10)},
+		},
+		"with_mutable_target": {
+			input: `
+					point record = [x number y number]
+					p mutable point
+					q = p with {x=1}
+					p.x = 5
+					q
+				`,
+			expected: []any{float64(1), float64(0)},
+		},
+		"with_result_mutable": {
+			input: `
+					point record = [x number y number]
+					p point
+					q mutable = p with {x=1}
+					q.y = 3
+					q
+				`,
+			expected: []any{float64(1), float64(3)},
+		},
+		"with_annotated": {
+			input: `
+					point record = [x number y number]
+					p point
+					q point = p with {x=1}
+					q
+				`,
+			expected: []any{float64(1), float64(0)},
+		},
+		"with_copied_into_union": {
+			input: `
+					point record = [x number y number]
+					p point
+					v point or string = p with {x=1}
+					match v [
+						q point q.x
+						s string 0
+					]
+				`,
+			expected: float64(1),
+		},
+		"with_reads_original": {
+			input: `
+					point record = [x number y number]
+					p point = {x=1, y=2}
+					p with {x = p.y, y = p.x}
+				`,
+			expected: []any{float64(2), float64(1)},
+		},
+		"with_chained": {
+			input: `
+					point record = [x number y number]
+					p point
+					p with {x=1} with {y=2}
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"with_field_access": {
+			input: `
+					point record = [x number y number]
+					p point
+					(p with {x=5}).x
+				`,
+			expected: float64(5),
+		},
+		"with_field_access_postfix": {
+			input: `
+					point record = [x number y number]
+					p point
+					p with {x=5}.x
+				`,
+			expected: float64(5),
+		},
+		"with_multiline": {
+			input: `
+					point record = [x number y number]
+					p point
+					p with {
+						x = 1,
+						y = 2
+					}
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"with_expression_value": {
+			input: `
+					point record = [x number y number]
+					p point = {x=1, y=2}
+					p with {x = p.x + 10}
+				`,
+			expected: []any{float64(11), float64(2)},
+		},
+		"with_record_literal_value": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					l with {start = {x=0, y=0}}
+				`,
+			expected: []any{[]any{float64(0), float64(0)}, []any{float64(3), float64(4)}},
+		},
+		"with_record_literal_value_partial": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					l with {start = {x=5}}
+				`,
+			expected: []any{[]any{float64(5), float64(0)}, []any{float64(3), float64(4)}},
+		},
+		"with_record_variable_value": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					p point = {x=7, y=8}
+					l with {start = p}
+				`,
+			expected: []any{[]any{float64(7), float64(8)}, []any{float64(3), float64(4)}},
+		},
+		"with_nested_path": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					l with {end.y = 9}
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, []any{float64(3), float64(9)}},
+		},
+		"with_nested_path_original_unchanged": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					m = l with {end.y = 9}
+					l
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, []any{float64(3), float64(4)}},
+		},
+		"with_nested_same_parent": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					l with {end.x = 7, end.y = 8}
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, []any{float64(7), float64(8)}},
+		},
+		"with_nested_and_top_level": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					l with {end.y = 9, start = {x=0, y=0}}
+				`,
+			expected: []any{[]any{float64(0), float64(0)}, []any{float64(3), float64(9)}},
+		},
+		"with_nested_reads_original": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					l with {end.y = l.start.x + l.end.y}
+				`,
+			expected: []any{[]any{float64(1), float64(2)}, []any{float64(3), float64(5)}},
+		},
+		"with_deep_path": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					box record = [a line n number]
+					b box = {a=l, n=1}
+					b with {a.end.y = 42, n = 2}
+				`,
+			expected: []any{[]any{[]any{float64(1), float64(2)}, []any{float64(3), float64(42)}}, float64(2)},
+		},
+		"with_union_field_string": {
+			input: `
+					item record = [value string or number]
+					i item
+					(i with {value="a"}).value
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "a"},
+		},
+		"with_union_field_number": {
+			input: `
+					item record = [value string or number]
+					i item = {value="a"}
+					(i with {value=5}).value
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(5)},
+		},
+		"with_nested_union_field": {
+			input: `
+					item record = [value string or number]
+					holder record = [i item]
+					h holder
+					h with {i.value = "s"}
+				`,
+			expected: []any{[]any{shared.UnionValue{Tag: 0, Value: "s"}}},
+		},
+		"with_list_field": {
+			input: `
+					scores record = [values list<number>]
+					s scores = {values={1}}
+					(s with {values = {4, 5}}).values
+				`,
+			expected: []any{float64(4), float64(5)},
+		},
+		"with_tuple_field": {
+			input: `
+					pair record = [t tuple<number, string>]
+					p pair
+					(p with {t = (1, "a")}).t
+				`,
+			expected: []any{float64(1), "a"},
+		},
+		"with_field_target": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l line = {start={x=1, y=2}, end={x=3, y=4}}
+					l.start with {x=5}
+				`,
+			expected: []any{float64(5), float64(2)},
+		},
+		"with_block_target": {
+			input: `
+					point record = [x number y number]
+					p point
+					(p) with {x=3}
+				`,
+			expected: []any{float64(3), float64(0)},
+		},
+		"with_in_list_literal": {
+			input: `
+					point record = [x number y number]
+					p point
+					ps list<point> = {p, p with {x=9}}
+					ps.(1).x
+				`,
+			expected: float64(9),
+		},
+		"with_in_tuple_literal": {
+			input: `
+					point record = [x number y number]
+					p point
+					t = (p, p with {x=9})
+					t.(1).x
+				`,
+			expected: float64(9),
+		},
+		"with_match_body": {
+			input: `
+					point record = [x number y number]
+					p point = {x=1, y=2}
+					match p.x [
+						1 p with {y=5}
+						_ p
+					]
+				`,
+			expected: []any{float64(1), float64(5)},
+		},
+		"with_each_body": {
+			input: `
+					point record = [x number y number]
+					p mutable point
+					each i in 1 to 3 [
+						p = p with {x = p.x + i}
+					]
+					p
+				`,
+			expected: []any{float64(6), float64(0)},
+		},
+		"with_reassign": {
+			input: `
+					point record = [x number y number]
+					p mutable point = {x=1, y=2}
+					p = p with {y=9}
+					p
+				`,
+			expected: []any{float64(1), float64(9)},
+		},
+		"with_list_set": {
+			input: `
+					point record = [x number y number]
+					p point
+					ps mutable = {p}
+					ps.(0) = p with {x=4}
+					ps.(0).x
+				`,
+			expected: float64(4),
+		},
+		"with_field_set": {
+			input: `
+					point record = [x number y number]
+					line record = [start point end point]
+					l mutable line
+					l.end = l.end with {y=6}
+					l
+				`,
+			expected: []any{[]any{float64(0), float64(0)}, []any{float64(0), float64(6)}},
+		},
+		"with_keeps_defaults": {
+			input: `
+					point record = [x number = 1 y number = 2]
+					p point
+					p with {y=5}
+				`,
+			expected: []any{float64(1), float64(5)},
+		},
 	}
 
 	for name, tc := range testCases {
@@ -3790,6 +4127,226 @@ func Test_Run_Error(t *testing.T) {
 				l.(0) = {x=1}
 				`,
 			expected: shared.ErrRecordLiteralNoType,
+		},
+		"with_unknown_field": {
+			input: `
+				point record = [x number y number]
+				p point
+				p with {z=1}
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"with_unknown_nested_field": {
+			input: `
+				point record = [x number y number]
+				line record = [start point end point]
+				l line
+				l with {end.z = 1}
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"with_record_literal_value_unknown_field": {
+			input: `
+				point record = [x number y number]
+				line record = [start point end point]
+				l line
+				l with {start = {z=1}}
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"with_wrong_type": {
+			input: `
+				point record = [x number y number]
+				p point
+				p with {x="a"}
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"with_nested_wrong_type": {
+			input: `
+				point record = [x number y number]
+				line record = [start point end point]
+				l line
+				l with {end.y = "a"}
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"with_target_not_record": {
+			input: `
+				n = 1
+				n with {x=1}
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"with_union_target": {
+			input: `
+				point record = [x number y number]
+				size record = [w number]
+				p point
+				u point or size = p
+				u with {x=1}
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"with_path_through_non_record": {
+			input: `
+				point record = [x number y number]
+				line record = [start point end point]
+				l line
+				l with {end.y.z = 1}
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"with_path_through_union": {
+			input: `
+				item record = [value string or number]
+				holder record = [i item]
+				h holder
+				h with {i.value.x = 1}
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"with_duplicate_field": {
+			input: `
+				point record = [x number y number]
+				p point
+				p with {x=1, x=2}
+				`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"with_duplicate_nested_path": {
+			input: `
+				point record = [x number y number]
+				line record = [start point end point]
+				l line
+				l with {end.y = 1, end.y = 2}
+				`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"with_overlapping_path": {
+			input: `
+				point record = [x number y number]
+				line record = [start point end point]
+				l line
+				l with {end = {x=0, y=0}, end.y = 1}
+				`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"with_overlapping_path_reversed": {
+			input: `
+				point record = [x number y number]
+				line record = [start point end point]
+				l line
+				l with {end.y = 1, end = {x=0, y=0}}
+				`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"with_empty_fields": {
+			input: `
+				point record = [x number y number]
+				p point
+				p with {}
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"with_missing_equal": {
+			input: `
+				point record = [x number y number]
+				p point
+				p with {x}
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"with_missing_braces": {
+			input: `
+				point record = [x number y number]
+				p point
+				p with x = 1
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"with_missing_close_brace": {
+			input: `
+				point record = [x number y number]
+				p point
+				p with {x=1
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"with_trailing_period": {
+			input: `
+				point record = [x number y number]
+				p point
+				p with {x. = 1}
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"with_trailing_comma": {
+			input: `
+				point record = [x number y number]
+				p point
+				p with {x=1,}
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"with_no_target": {
+			input: `
+				with {x=1}
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"with_as_label": {
+			input: `
+				with = 1
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"with_record_literal_target": {
+			input: `
+				point record = [x number y number]
+				p point = {x=1} with {x=2}
+				`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"with_undefined_target": {
+			input: `
+				q with {x=1}
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"with_undefined_value": {
+			input: `
+				point record = [x number y number]
+				p point
+				p with {x = zz}
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"with_result_immutable": {
+			input: `
+				point record = [x number y number]
+				p point
+				q = p with {x=1}
+				q.x = 2
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"with_as_assignment_target": {
+			input: `
+				point record = [x number y number]
+				p mutable point
+				p with {x=1} = p
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"with_annotation_mismatch": {
+			input: `
+				point record = [x number y number]
+				size record = [w number]
+				p point
+				s size = p with {x=1}
+				`,
+			expected: shared.ErrTypeMismatch,
 		},
 	}
 
