@@ -69,6 +69,13 @@ const (
 	TokenType_LineLabel
 	TokenType_Jump
 	TokenType_JumpIf
+	TokenType_RecordType
+	TokenType_RecordNew
+	TokenType_RecordSet
+	TokenType_RecordGet
+	TokenType_EqualSign
+	TokenType_FieldLabel
+	TokenType_Identifier
 )
 
 var (
@@ -121,55 +128,67 @@ var (
 		TokenType_LineLabel:        "LineLabel",
 		TokenType_Jump:             "Jump",
 		TokenType_JumpIf:           "JumpIf",
+		TokenType_RecordType:       "RecordType",
+		TokenType_RecordNew:        "RecordNew",
+		TokenType_RecordSet:        "RecordSet",
+		TokenType_RecordGet:        "RecordGet",
+		TokenType_EqualSign:        "EqualSign",
+		TokenType_FieldLabel:       "FieldLabel",
+		TokenType_Identifier:       "Identifier",
 	}
 
 	TokenTypeKeywords map[string]Token = map[string]Token{
-		"result":    {Type: TokenType_Result},
-		"local":     {Type: TokenType_Local},
-		"exit":      {Type: TokenType_Exit},
-		"start":     {Type: TokenType_BlockStart},
-		"end":       {Type: TokenType_BlockEnd},
-		"add":       {Type: TokenType_Add},
-		"sub":       {Type: TokenType_Sub},
-		"mul":       {Type: TokenType_Mul},
-		"div":       {Type: TokenType_Div},
-		"concat":    {Type: TokenType_Concat},
-		"copy":      {Type: TokenType_Copy},
-		"str":       {Type: TokenType_StringType},
-		"num":       {Type: TokenType_NumberType},
-		"true":      {Type: TokenType_BoolTrue},
-		"false":     {Type: TokenType_BoolFalse},
-		"bool":      {Type: TokenType_BoolType},
-		"list":      {Type: TokenType_ListType},
-		"list_new":  {Type: TokenType_ListNew},
-		"list_add":  {Type: TokenType_ListAdd},
-		"list_set":  {Type: TokenType_ListSet},
-		"list_get":  {Type: TokenType_ListGet},
-		"list_del":  {Type: TokenType_ListDel},
-		"list_len":  {Type: TokenType_ListLen},
-		"tuple":     {Type: TokenType_TupleType},
-		"tuple_new": {Type: TokenType_TupleNew},
-		"tuple_set": {Type: TokenType_TupleSet},
-		"tuple_get": {Type: TokenType_TupleGet},
-		"union":     {Type: TokenType_UnionType},
-		"union_set": {Type: TokenType_UnionSet},
-		"union_get": {Type: TokenType_UnionGet},
-		"union_is":  {Type: TokenType_UnionIs},
-		"eq":        {Type: TokenType_Equal},
-		"neq":       {Type: TokenType_NotEqual},
-		"lt":        {Type: TokenType_LessThan},
-		"lte":       {Type: TokenType_LessThanEqual},
-		"gt":        {Type: TokenType_GreaterThan},
-		"gte":       {Type: TokenType_GreaterThanEqual},
-		"not":       {Type: TokenType_Not},
-		"jmp":       {Type: TokenType_Jump},
-		"jif":       {Type: TokenType_JumpIf},
+		"result":     {Type: TokenType_Result},
+		"local":      {Type: TokenType_Local},
+		"exit":       {Type: TokenType_Exit},
+		"start":      {Type: TokenType_BlockStart},
+		"end":        {Type: TokenType_BlockEnd},
+		"add":        {Type: TokenType_Add},
+		"sub":        {Type: TokenType_Sub},
+		"mul":        {Type: TokenType_Mul},
+		"div":        {Type: TokenType_Div},
+		"concat":     {Type: TokenType_Concat},
+		"copy":       {Type: TokenType_Copy},
+		"str":        {Type: TokenType_StringType},
+		"num":        {Type: TokenType_NumberType},
+		"true":       {Type: TokenType_BoolTrue},
+		"false":      {Type: TokenType_BoolFalse},
+		"bool":       {Type: TokenType_BoolType},
+		"list":       {Type: TokenType_ListType},
+		"list_new":   {Type: TokenType_ListNew},
+		"list_add":   {Type: TokenType_ListAdd},
+		"list_set":   {Type: TokenType_ListSet},
+		"list_get":   {Type: TokenType_ListGet},
+		"list_del":   {Type: TokenType_ListDel},
+		"list_len":   {Type: TokenType_ListLen},
+		"tuple":      {Type: TokenType_TupleType},
+		"tuple_new":  {Type: TokenType_TupleNew},
+		"tuple_set":  {Type: TokenType_TupleSet},
+		"tuple_get":  {Type: TokenType_TupleGet},
+		"union":      {Type: TokenType_UnionType},
+		"union_set":  {Type: TokenType_UnionSet},
+		"union_get":  {Type: TokenType_UnionGet},
+		"union_is":   {Type: TokenType_UnionIs},
+		"eq":         {Type: TokenType_Equal},
+		"neq":        {Type: TokenType_NotEqual},
+		"lt":         {Type: TokenType_LessThan},
+		"lte":        {Type: TokenType_LessThanEqual},
+		"gt":         {Type: TokenType_GreaterThan},
+		"gte":        {Type: TokenType_GreaterThanEqual},
+		"not":        {Type: TokenType_Not},
+		"jmp":        {Type: TokenType_Jump},
+		"jif":        {Type: TokenType_JumpIf},
+		"record":     {Type: TokenType_RecordType},
+		"record_new": {Type: TokenType_RecordNew},
+		"record_set": {Type: TokenType_RecordSet},
+		"record_get": {Type: TokenType_RecordGet},
 	}
 
 	TokenTypeSymbolMap map[rune]Token = map[rune]Token{
 		'<': {Type: TokenType_LeftPointy},
 		'>': {Type: TokenType_RightPointy},
 		',': {Type: TokenType_Comma},
+		'=': {Type: TokenType_EqualSign},
 	}
 )
 
@@ -250,7 +269,10 @@ func (l *Lexer) GetToken() (Token, error) {
 				return t, nil
 			}
 
-			return Token{}, fmt.Errorf("%w: %s", shared.ErrUnknownOpcode, label)
+			return Token{
+				Type:  TokenType_Identifier,
+				Value: label,
+			}, nil
 		}
 
 		if tok, ok := TokenTypeSymbolMap[r]; ok {
@@ -280,6 +302,16 @@ func (l *Lexer) GetToken() (Token, error) {
 			}
 			return Token{
 				Type:  TokenType_RegisterLabel,
+				Value: label,
+			}, nil
+		case '.':
+			l.index++
+			label, err := l.getLabel()
+			if err != nil {
+				return Token{}, err
+			}
+			return Token{
+				Type:  TokenType_FieldLabel,
 				Value: label,
 			}, nil
 		case ':':

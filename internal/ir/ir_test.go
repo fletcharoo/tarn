@@ -1257,6 +1257,246 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: true,
 		},
+		"record_default_local": {
+			input: `
+					start @0
+					  result record<point = .x num, .y num>
+					  local record<point = .x num, .y num>
+					  exit %0
+					end
+				`,
+			expected: []any{float64(0), float64(0)},
+		},
+		"record_set": {
+			input: `
+					start @0
+					  result record<point = .x num, .y num>
+					  local record<point = .x num, .y num>
+					  local 10
+					  local 20
+					  record_set %0 .x %1
+					  record_set %0 .y %2
+					  exit %0
+					end
+				`,
+			expected: []any{float64(10), float64(20)},
+		},
+		"record_set_overwrite": {
+			input: `
+					start @0
+					  result record<point = .x num, .y num>
+					  local record<point = .x num, .y num>
+					  local 1
+					  local 2
+					  record_set %0 .x %1
+					  record_set %0 .x %2
+					  exit %0
+					end
+				`,
+			expected: []any{float64(2), float64(0)},
+		},
+		"record_get": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num, .y num>
+					  local 7
+					  local num
+					  record_set %0 .y %1
+					  record_get %0 %2 .y
+					  exit %2
+					end
+				`,
+			expected: float64(7),
+		},
+		"record_str_field": {
+			input: `
+					start @0
+					  result record<user = .name str, .age num>
+					  local record<user = .name str, .age num>
+					  local "bob"
+					  record_set %0 .name %1
+					  exit %0
+					end
+				`,
+			expected: []any{"bob", float64(0)},
+		},
+		"record_new_resets": {
+			input: `
+					start @0
+					  result record<point = .x num, .y num>
+					  local record<point = .x num, .y num>
+					  local 5
+					  record_set %0 .x %1
+					  record_new %0
+					  exit %0
+					end
+				`,
+			expected: []any{float64(0), float64(0)},
+		},
+		"record_copy_deep": {
+			input: `
+					start @0
+					  result record<point = .x num, .y num>
+					  local record<point = .x num, .y num>
+					  local record<point = .x num, .y num>
+					  local 20
+					  copy %1 %0
+					  record_set %1 .y %2
+					  exit %0
+					end
+				`,
+			expected: []any{float64(0), float64(0)},
+		},
+		"record_set_nested": {
+			input: `
+					start @0
+					  result record<line = .a record<point = .x num, .y num>, .b str>
+					  local record<line = .a record<point = .x num, .y num>, .b str>
+					  local record<point = .x num, .y num>
+					  local 3
+					  record_set %1 .x %2
+					  record_set %0 .a %1
+					  exit %0
+					end
+				`,
+			expected: []any{[]any{float64(3), float64(0)}, ""},
+		},
+		"record_get_nested": {
+			input: `
+					start @0
+					  result num
+					  local record<line = .a record<point = .x num, .y num>, .b str>
+					  local record<point = .x num, .y num>
+					  local 3
+					  local num
+					  record_set %1 .x %2
+					  record_set %0 .a %1
+					  record_new %1
+					  record_get %0 %1 .a
+					  record_get %1 %3 .x
+					  exit %3
+					end
+				`,
+			expected: float64(3),
+		},
+		"record_set_deep": {
+			input: `
+					start @0
+					  result record<line = .a record<point = .x num, .y num>, .b str>
+					  local record<line = .a record<point = .x num, .y num>, .b str>
+					  local record<point = .x num, .y num>
+					  local 3
+					  record_set %0 .a %1
+					  record_set %1 .x %2
+					  exit %0
+					end
+				`,
+			expected: []any{[]any{float64(0), float64(0)}, ""},
+		},
+		"record_get_deep": {
+			input: `
+					start @0
+					  result record<line = .a record<point = .x num, .y num>, .b str>
+					  local record<line = .a record<point = .x num, .y num>, .b str>
+					  local record<point = .x num, .y num>
+					  local 3
+					  record_get %0 %1 .a
+					  record_set %1 .x %2
+					  exit %0
+					end
+				`,
+			expected: []any{[]any{float64(0), float64(0)}, ""},
+		},
+		"record_union_field": {
+			input: `
+					start @0
+					  result record<holder = .v union<str, num>>
+					  local record<holder = .v union<str, num>>
+					  local union<str, num>
+					  local 5
+					  union_set %1 %2
+					  record_set %0 .v %1
+					  exit %0
+					end
+				`,
+			expected: []any{shared.UnionValue{Tag: 1, Value: float64(5)}},
+		},
+		"list_of_records": {
+			input: `
+					start @0
+					  result list<record<point = .x num>>
+					  local list<record<point = .x num>>
+					  local record<point = .x num>
+					  local 1
+					  list_new %0
+					  record_set %1 .x %2
+					  list_add %0 %1
+					  exit %0
+					end
+				`,
+			expected: []any{[]any{float64(1)}},
+		},
+		"union_of_record": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local union<num, record<point = .x num>>
+					  local record<point = .x num>
+					  union_set %1 %2
+					  union_is %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"eq_true_record": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local record<point = .x num, .y num>
+					  local record<point = .x num, .y num>
+					  local 1
+					  record_set %1 .x %3
+					  record_set %2 .x %3
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"eq_false_record": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local record<point = .x num, .y num>
+					  local record<point = .x num, .y num>
+					  local 1
+					  record_set %1 .x %3
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"neq_true_record": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local record<point = .x num, .y num>
+					  local record<point = .x num, .y num>
+					  local 1
+					  record_set %1 .y %3
+					  neq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -1371,6 +1611,145 @@ func Test_ir_ParseError(t *testing.T) {
 					end
 				`,
 			expected: shared.ErrUnexpectedToken,
+		},
+		"record_no_fields": {
+			input: `
+					start @0
+					  result num
+					  local record<point = >
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRecordNoFields,
+		},
+		"record_duplicate_field": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num, .x str>
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"record_missing_name": {
+			input: `
+					start @0
+					  result num
+					  local record<.x num>
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_keyword_name": {
+			input: `
+					start @0
+					  result num
+					  local record<num = .x num>
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_missing_equal_sign": {
+			input: `
+					start @0
+					  result num
+					  local record<point .x num>
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_bare_field": {
+			input: `
+					start @0
+					  result num
+					  local record<point = x num>
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_unclosed": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_set_unknown_field": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num>
+					  local 1
+					  record_set %0 .z %1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"record_get_unknown_field": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num>
+					  local 1
+					  record_get %0 %1 .z
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"record_set_not_record": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  record_set %0 .x %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotRecord,
+		},
+		"record_get_undeclared_register": {
+			input: `
+					start @0
+					  result num
+					  record_get %0 %0 .x
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterOutOfBounds,
+		},
+		"record_set_missing_field": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num>
+					  local 1
+					  record_set %0 %1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"unknown_opcode": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  foo %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnknownOpcode,
 		},
 	}
 
@@ -1510,6 +1889,123 @@ func Test_ir_ValidateError(t *testing.T) {
 				`,
 			expected: shared.ErrRegisterNotListKind,
 		},
+		"record_new_not_record": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  record_new %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotRecord,
+		},
+		"record_set_wrong_kind": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num>
+					  local "hi"
+					  record_set %0 .x %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotRecordKind,
+		},
+		"record_get_wrong_kind": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num>
+					  local "hi"
+					  record_get %0 %1 .x
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotRecordKind,
+		},
+		"record_set_value_out_of_bounds": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num>
+					  local 1
+					  record_set %0 .x %5
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterOutOfBounds,
+		},
+		"record_get_to_out_of_bounds": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num>
+					  local 1
+					  record_get %0 %5 .x
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterOutOfBounds,
+		},
+		"record_set_nested_different_name": {
+			input: `
+					start @0
+					  result num
+					  local record<line = .a record<point = .x num>>
+					  local record<vec = .x num>
+					  record_set %0 .a %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotRecordKind,
+		},
+		"record_copy_different_name": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num>
+					  local record<vec = .x num>
+					  copy %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"record_copy_different_field_name": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num>
+					  local record<point = .y num>
+					  copy %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"record_copy_different_field_order": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num, .y str>
+					  local record<point = .y str, .x num>
+					  copy %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"exit_record_kind_mismatch": {
+			input: `
+					start @0
+					  result record<point = .x num>
+					  local record<vec = .x num>
+					  exit %0
+					end
+				`,
+			expected: shared.ErrExitKindNotResultKind,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -1544,4 +2040,52 @@ func Test_ir_UnionGetWrongMember(t *testing.T) {
 	err = program.Validate()
 	require.NoError(t, err)
 	assert.PanicsWithValue(t, shared.ErrUnionWrongMember, func() { program.Run() })
+}
+
+func Test_ir_RecordFieldOutOfBounds(t *testing.T) {
+	testCases := map[string]Instruction{
+		"record_set_field_too_high": MakeInstructionRecordSet(0, 1, 1),
+		"record_set_field_negative": MakeInstructionRecordSet(0, -1, 1),
+		"record_get_field_too_high": MakeInstructionRecordGet(0, 1, 1),
+		"record_get_field_negative": MakeInstructionRecordGet(0, 1, -1),
+	}
+
+	recordKind := MakeKindRecord("point", []KindInfo{{KindType: Kind_Number, FieldName: "x"}})
+
+	for name, instr := range testCases {
+		t.Run(name, func(t *testing.T) {
+			program := Program{Blocks: []BlockInfo{{
+				ResultKind:   MakeKindNumber(),
+				Declarations: []Value{MakeValueRecord(recordKind, []any{float64(0)}), MakeValueNumber(1)},
+				Instructions: Instructions{instr, MakeInstructionExit(1)},
+			}}}
+			program.Preprocess()
+			err := program.Validate()
+			require.ErrorIs(t, err, shared.ErrRecordFieldOutOfBounds)
+		})
+	}
+}
+
+func Test_ir_RecordRunTwice(t *testing.T) {
+	input := `
+		start @0
+		  result record<point = .x num>
+		  local record<point = .x num>
+		  local 1
+		  local 2
+		  record_get %0 %1 .x
+		  add %1 %1 %2
+		  record_set %0 .x %1
+		  exit %0
+		end
+	`
+
+	l := NewLexer(input)
+	program, err := Parse(l)
+	require.NoError(t, err)
+	program.Preprocess()
+	err = program.Validate()
+	require.NoError(t, err)
+	assert.Equal(t, []any{float64(2)}, program.Run())
+	assert.Equal(t, []any{float64(2)}, program.Run())
 }

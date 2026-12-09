@@ -36,6 +36,9 @@ const (
 	Opcode_LineLabel
 	Opcode_Jump
 	Opcode_JumpIf
+	Opcode_RecordNew
+	Opcode_RecordSet
+	Opcode_RecordGet
 )
 
 type Instruction struct {
@@ -170,6 +173,18 @@ func MakeInstructionJumpIf(param1, param2, param3 int) Instruction {
 	return makeInstruction(Opcode_JumpIf, param1, param2, param3)
 }
 
+func MakeInstructionRecordNew(param1 int) Instruction {
+	return makeInstruction(Opcode_RecordNew, param1, 0, 0)
+}
+
+func MakeInstructionRecordSet(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_RecordSet, param1, param2, param3)
+}
+
+func MakeInstructionRecordGet(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_RecordGet, param1, param2, param3)
+}
+
 // Values
 type kindType int
 
@@ -186,9 +201,10 @@ const (
 )
 
 type KindInfo struct {
-	KindType kindType
-	Name     string
-	Params   []KindInfo
+	KindType  kindType
+	KindName  string
+	FieldName string
+	Params    []KindInfo
 }
 
 func IsSameKind(k1, k2 KindInfo) bool {
@@ -196,7 +212,7 @@ func IsSameKind(k1, k2 KindInfo) bool {
 		return false
 	}
 
-	if k1.Name != k2.Name {
+	if k1.KindName != k2.KindName {
 		return false
 	}
 
@@ -205,6 +221,10 @@ func IsSameKind(k1, k2 KindInfo) bool {
 	}
 
 	for i := range len(k1.Params) {
+		if k1.Params[i].FieldName != k2.Params[i].FieldName {
+			return false
+		}
+
 		if !IsSameKind(k1.Params[i], k2.Params[i]) {
 			return false
 		}
@@ -250,6 +270,24 @@ func MakeKindUnion(memberKinds []KindInfo) KindInfo {
 		KindType: Kind_Union,
 		Params:   memberKinds,
 	}
+}
+
+func MakeKindRecord(kindName string, fields []KindInfo) KindInfo {
+	return KindInfo{
+		KindType: Kind_Record,
+		KindName: kindName,
+		Params:   fields,
+	}
+}
+
+func recordFieldIndex(recordKind KindInfo, fieldName string) int {
+	for i, field := range recordKind.Params {
+		if field.FieldName == fieldName {
+			return i
+		}
+	}
+
+	return -1
 }
 
 func unionMemberIndex(unionKind, memberKind KindInfo) int {
@@ -360,6 +398,13 @@ func MakeValueTuple(subKinds []KindInfo, value []any) Value {
 func MakeValueUnion(memberKinds []KindInfo, value shared.UnionValue) Value {
 	return Value{
 		Kind:  MakeKindUnion(memberKinds),
+		Value: value,
+	}
+}
+
+func MakeValueRecord(recordKind KindInfo, value []any) Value {
+	return Value{
+		Kind:  recordKind,
 		Value: value,
 	}
 }

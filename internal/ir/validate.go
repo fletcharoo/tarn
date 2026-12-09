@@ -87,6 +87,16 @@ func (b BlockInfo) checkUnionMember(unionRegNum, memberRegNum int) {
 	}
 }
 
+func (b BlockInfo) getRecordField(recordRegNum, fieldIndex int) KindInfo {
+	record := b.getDeclaration(recordRegNum)
+	b.expectKind(record.Kind.KindType, Kind_Record, shared.ErrRegisterNotRecord, recordRegNum)
+	if fieldIndex < 0 || len(record.Kind.Params) <= fieldIndex {
+		b.fail(shared.ErrRecordFieldOutOfBounds, recordRegNum, fieldIndex)
+	}
+
+	return record.Kind.Params[fieldIndex]
+}
+
 func (b BlockInfo) checkLineLabel(labelNum int) {
 	if len(b.LineLabels) <= labelNum {
 		b.fail(shared.ErrLineLabelNotDeclared, labelNum)
@@ -226,6 +236,17 @@ func (b BlockInfo) validateBlock() {
 		case Opcode_UnionIs:
 			b.checkDeclarationBool(instr.Param1)
 			b.checkUnionMember(instr.Param2, instr.Param3)
+		case Opcode_RecordNew:
+			target := b.getDeclaration(instr.Param1)
+			b.expectKind(target.Kind.KindType, Kind_Record, shared.ErrRegisterNotRecord, instr.Param1)
+		case Opcode_RecordSet:
+			field := b.getRecordField(instr.Param1, instr.Param2)
+			value := b.getDeclaration(instr.Param3)
+			b.expectSameKind(value.Kind, field, shared.ErrRegisterNotRecordKind, instr.Param1, instr.Param3)
+		case Opcode_RecordGet:
+			field := b.getRecordField(instr.Param1, instr.Param3)
+			to := b.getDeclaration(instr.Param2)
+			b.expectSameKind(to.Kind, field, shared.ErrRegisterNotRecordKind, instr.Param1, instr.Param2)
 		case Opcode_Equal, Opcode_NotEqual:
 			b.checkDeclarationBool(instr.Param1)
 			v1 := b.getDeclaration(instr.Param2)

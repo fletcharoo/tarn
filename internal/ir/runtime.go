@@ -13,7 +13,7 @@ func (p *Program) Run() any {
 func (p *Program) runBlock(b BlockInfo) any {
 	b.Registers = make([]Value, len(b.Declarations))
 	for i := range len(b.Declarations) {
-		b.Registers[i] = b.Declarations[i]
+		b.Registers[i] = Value{Kind: b.Declarations[i].Kind, Value: shared.DeepCopy(b.Declarations[i].Value)}
 	}
 
 	for pc := 0; pc < len(b.Instructions); pc++ {
@@ -100,6 +100,15 @@ func (p *Program) runBlock(b BlockInfo) any {
 			witness := b.Registers[instr.Param3]
 			unionValue := union.Value.(shared.UnionValue)
 			b.Registers[instr.Param1].Value = unionValue.Tag == unionMemberIndex(union.Kind, witness.Kind)
+		case Opcode_RecordNew:
+			b.Registers[instr.Param1].Value = zeroValue(b.Registers[instr.Param1].Kind)
+		case Opcode_RecordSet:
+			value := b.Registers[instr.Param3].Value
+			target := b.Registers[instr.Param1].Value.([]any)
+			target[instr.Param2] = shared.DeepCopy(value)
+		case Opcode_RecordGet:
+			value := b.Registers[instr.Param1].Value.([]any)[instr.Param3]
+			b.Registers[instr.Param2].Value = shared.DeepCopy(value)
 		case Opcode_Equal:
 			v1 := b.Registers[instr.Param2].Value
 			v2 := b.Registers[instr.Param3].Value
@@ -154,7 +163,7 @@ func zeroValue(k KindInfo) any {
 		return false
 	case Kind_List:
 		return make([]any, 0)
-	case Kind_Tuple:
+	case Kind_Tuple, Kind_Record:
 		tuple := make([]any, len(k.Params))
 		for i, subKind := range k.Params {
 			tuple[i] = zeroValue(subKind)

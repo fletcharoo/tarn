@@ -175,6 +175,8 @@ func (p *Parser) parseBlock() BlockInfo {
 				case Kind_Union:
 					defaultValue := shared.UnionValue{Tag: 0, Value: zeroValue(localKind.Params[0])}
 					b.Declarations = append(b.Declarations, MakeValueUnion(localKind.Params, defaultValue))
+				case Kind_Record:
+					b.Declarations = append(b.Declarations, MakeValueRecord(localKind, zeroValue(localKind).([]any)))
 				default:
 					p.fail(shared.ErrUnsupportedKind, localKind.KindType)
 				}
@@ -307,6 +309,21 @@ func (p *Parser) parseBlock() BlockInfo {
 			ifLabelNum := p.addLineLabel(p.parseLineLabel())
 			elseLabelNum := p.addLineLabel(p.parseLineLabel())
 			b.Instructions.Add(MakeInstructionJumpIf(p1, ifLabelNum, elseLabelNum))
+		case TokenType_RecordNew:
+			p1 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionRecordNew(p1))
+		case TokenType_RecordSet:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseFieldLabel(b, p1)
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionRecordSet(p1, p2, p3))
+		case TokenType_RecordGet:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseFieldLabel(b, p1)
+			b.Instructions.Add(MakeInstructionRecordGet(p1, p2, p3))
+		case TokenType_Identifier:
+			p.fail(shared.ErrUnknownOpcode, tok.Value)
 		default:
 			p.fail(shared.ErrUnexpectedToken, tok.Type.String())
 		}
@@ -352,6 +369,25 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 			p.fail(shared.ErrUnionTooFewKinds)
 		}
 		return unionKind
+	case TokenType_RecordType:
+		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
+		kindName := p.expect(TokenType_Identifier, shared.ErrUnexpectedToken).Value
+		p.expect(TokenType_EqualSign, shared.ErrUnexpectedToken)
+		recordKind := MakeKindRecord(kindName, make([]KindInfo, 0))
+		for !p.match(TokenType_RightPointy) {
+			fieldName := p.expect(TokenType_FieldLabel, shared.ErrUnexpectedToken).Value
+			if recordFieldIndex(recordKind, fieldName) != -1 {
+				p.fail(shared.ErrRecordDuplicateField, fieldName)
+			}
+			field := p.parseKind(p.next().Type)
+			field.FieldName = fieldName
+			recordKind.Params = append(recordKind.Params, field)
+			p.match(TokenType_Comma)
+		}
+		if len(recordKind.Params) < 1 {
+			p.fail(shared.ErrRecordNoFields)
+		}
+		return recordKind
 	default:
 		p.fail(shared.ErrUnexpectedToken, typ.String())
 	}
@@ -371,6 +407,25 @@ func (p *Parser) parseBlockLabel() int {
 
 func (p *Parser) parseRegisterLabel() int {
 	return p.parseLabel(TokenType_RegisterLabel)
+}
+
+func (p *Parser) parseFieldLabel(b BlockInfo, recordReg int) int {
+	fieldName := p.expect(TokenType_FieldLabel, shared.ErrUnexpectedToken).Value
+	if len(b.Declarations) <= recordReg {
+		p.fail(shared.ErrRegisterOutOfBounds, recordReg)
+	}
+
+	recordKind := b.Declarations[recordReg].Kind
+	if recordKind.KindType != Kind_Record {
+		p.fail(shared.ErrRegisterNotRecord, recordReg)
+	}
+
+	fieldIndex := recordFieldIndex(recordKind, fieldName)
+	if fieldIndex == -1 {
+		p.fail(shared.ErrRecordNoField, fieldName)
+	}
+
+	return fieldIndex
 }
 
 func (p *Parser) parseLineLabel() string {

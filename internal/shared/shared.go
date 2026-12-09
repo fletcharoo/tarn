@@ -59,6 +59,12 @@ var (
 	ErrRegisterNotUnion       = errors.New("register is not of kind union")
 	ErrRegisterNotUnionMember = errors.New("register kind is not a member of the union")
 	ErrUnionWrongMember       = errors.New("union does not currently hold this kind")
+	ErrRecordNoFields         = errors.New("record has no fields; records must have at least 1 field")
+	ErrRecordDuplicateField   = errors.New("record has duplicate fields; every field in a record must be unique")
+	ErrRecordNoField          = errors.New("record does not have this field")
+	ErrRegisterNotRecord      = errors.New("register is not of kind record")
+	ErrRecordFieldOutOfBounds = errors.New("record field index is out of bounds")
+	ErrRegisterNotRecordKind  = errors.New("register is not the kind of the record field")
 )
 
 type ParseError struct {
