@@ -85,11 +85,11 @@ func (p *Program) runBlock(b BlockInfo) any {
 		case Opcode_Equal:
 			v1 := b.Registers[instr.Param2].Value
 			v2 := b.Registers[instr.Param3].Value
-			b.Registers[instr.Param1].Value = v1 == v2
+			b.Registers[instr.Param1].Value = shared.DeepEqual(v1, v2)
 		case Opcode_NotEqual:
 			v1 := b.Registers[instr.Param2].Value
 			v2 := b.Registers[instr.Param3].Value
-			b.Registers[instr.Param1].Value = v1 != v2
+			b.Registers[instr.Param1].Value = !shared.DeepEqual(v1, v2)
 		case Opcode_LessThan:
 			v1 := b.Registers[instr.Param2].Value.(float64)
 			v2 := b.Registers[instr.Param3].Value.(float64)

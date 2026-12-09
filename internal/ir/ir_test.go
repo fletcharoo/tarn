@@ -411,6 +411,181 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: false,
 		},
+		"eq_true_list": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local list<num>
+					  local list<num>
+					  local 1
+					  local 2
+					  list_new %1
+					  list_add %1 %3
+					  list_add %1 %4
+					  list_new %2
+					  list_add %2 %3
+					  list_add %2 %4
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"eq_false_list_element": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local list<num>
+					  local list<num>
+					  local 1
+					  local 2
+					  list_new %1
+					  list_add %1 %3
+					  list_add %1 %4
+					  list_new %2
+					  list_add %2 %4
+					  list_add %2 %3
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"eq_false_list_length": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local list<num>
+					  local list<num>
+					  local 1
+					  list_new %1
+					  list_add %1 %3
+					  list_new %2
+					  list_add %2 %3
+					  list_add %2 %3
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"eq_true_list_empty": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local list<num>
+					  local list<num>
+					  list_new %1
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"eq_true_nested_list": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local list<list<str>>
+					  local list<list<str>>
+					  local list<str>
+					  local "a"
+					  list_new %3
+					  list_add %3 %4
+					  list_new %1
+					  list_add %1 %3
+					  list_new %2
+					  list_add %2 %3
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"eq_true_tuple": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local tuple<num, str>
+					  local tuple<num, str>
+					  local 0
+					  local 1
+					  local 5
+					  local "a"
+					  tuple_new %1
+					  tuple_set %1 %3 %5
+					  tuple_set %1 %4 %6
+					  tuple_new %2
+					  tuple_set %2 %3 %5
+					  tuple_set %2 %4 %6
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"eq_false_tuple": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local tuple<num, str>
+					  local tuple<num, str>
+					  local 0
+					  local 1
+					  local 5
+					  local "a"
+					  local "b"
+					  tuple_new %1
+					  tuple_set %1 %3 %5
+					  tuple_set %1 %4 %6
+					  tuple_new %2
+					  tuple_set %2 %3 %5
+					  tuple_set %2 %4 %7
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"neq_true_list": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local list<num>
+					  local list<num>
+					  local 1
+					  list_new %1
+					  list_add %1 %3
+					  list_new %2
+					  neq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"neq_false_tuple": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local tuple<num, str>
+					  local tuple<num, str>
+					  tuple_new %1
+					  tuple_new %2
+					  neq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
 		"lt_under": {
 			input: `
 					start @0

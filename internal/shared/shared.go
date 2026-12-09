@@ -76,3 +76,21 @@ func DeepCopy(from any) any {
 		return from
 	}
 }
+
+func DeepEqual(a, b any) bool {
+	switch aTyped := a.(type) {
+	case []any:
+		bTyped, ok := b.([]any)
+		if !ok || len(aTyped) != len(bTyped) {
+			return false
+		}
+		for i := range len(aTyped) {
+			if !DeepEqual(aTyped[i], bTyped[i]) {
+				return false
+			}
+		}
+		return true
+	default:
+		return a == b
+	}
+}
