@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fletcharoo/tarn/internal/frontend"
+	"github.com/fletcharoo/tarn/internal/ir"
 	"github.com/fletcharoo/tarn/internal/shared"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -3168,6 +3169,144 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(2),
 		},
+		"tail_call_accumulator_factorial": {
+			input: `
+				fact function<n number, total number -> number> = [
+					match n <= 1 [
+						true total
+						false fact(n - 1, total * n)
+					]
+				]
+				fact(5, 1)
+				`,
+			expected: float64(120),
+		},
+		"tail_call_deep_recursion": {
+			input: `
+				count function<n number -> number> = [
+					match n [
+						0 0
+						_ count(n - 1)
+					]
+				]
+				count(100000)
+				`,
+			expected: float64(0),
+		},
+		"tail_call_mutual_recursion": {
+			input: `
+				isOdd mutable function<n number -> bool> = [false]
+				isEven function<n number -> bool> = [
+					match n [
+						0 true
+						_ isOdd(n - 1)
+					]
+				]
+				isOdd function<n number -> bool> = [
+					match n [
+						0 false
+						_ isEven(n - 1)
+					]
+				]
+				isEven(100)
+				`,
+			expected: true,
+		},
+		"tail_call_nested_block": {
+			input: `
+				g function<n number -> number> = [n + 1]
+				f function<n number -> number> = [(m = n * 2; g(m))]
+				f(3)
+				`,
+			expected: float64(7),
+		},
+		"tail_call_match_guard": {
+			input: `
+				f function<n number -> number> = [
+					match [
+						n == 0 42
+						_ (m = n - 1; f(m))
+					]
+				]
+				f(10)
+				`,
+			expected: float64(42),
+		},
+		"tail_call_match_type_binding": {
+			input: `
+				g function<n number -> string> = ["num"]
+				f function<v number or string -> string> = [
+					match v [
+						n number g(n)
+						s string s
+					]
+				]
+				f(1) .. f("x")
+				`,
+			expected: "numx",
+		},
+		"tail_call_nested_match": {
+			input: `
+				f function<n number -> number> = [
+					match n > 5 [
+						true match n > 10 [
+							true f(n - 1)
+							false n
+						]
+						false 0
+					]
+				]
+				f(20)
+				`,
+			expected: float64(10),
+		},
+		"tail_call_closure": {
+			input: `
+				count function<n number -> number> = [
+					c function<m number -> number> = [m * 2]
+					c(n)
+				]
+				count(7)
+				`,
+			expected: float64(14),
+		},
+		"tail_call_no_param_function": {
+			input: `
+				g function<-> number> = [4]
+				f function<-> number> = [g()]
+				f()
+				`,
+			expected: float64(4),
+		},
+		"tail_call_tuple_args": {
+			input: `
+				sub function<a number, b number -> number> = [a - b]
+				f function<a number, b number -> number> = [sub(b, a)]
+				f(2, 10)
+				`,
+			expected: float64(8),
+		},
+		"tail_call_union_result_converts": {
+			input: `
+				g function<n number -> number> = [n]
+				f function<n number -> number or string> = [g(n)]
+				f(3)
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(3)},
+		},
+		"tail_call_match_union_result_converts": {
+			input: `
+				g function<n number -> number> = [n]
+				f function<n number -> number or string> = [
+					match n [
+						0 g(n)
+						_ g(n + 1)
+					]
+				]
+				f(1)
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(2)},
+		},
 		"equal_number_true": {
 			input:    `1 + 2 == 3`,
 			expected: true,
@@ -5629,6 +5768,45 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrVariableNotDefined,
 		},
+		"tail_match_arm_kind_mismatch": {
+			input: `
+				f function<n number -> number or string> = [
+					match n [
+						0 1
+						_ "a"
+					]
+				]
+				f(0)
+				`,
+			expected: shared.ErrMatchArmKindMismatch,
+		},
+		"tail_match_not_exhaustive": {
+			input: `
+				f function<n number -> number> = [
+					match n [
+						0 1
+					]
+				]
+				f(0)
+				`,
+			expected: shared.ErrMatchNotExhaustive,
+		},
+		"tail_call_arg_count": {
+			input: `
+				g function<a number, b number -> number> = [a + b]
+				f function<n number -> number> = [g(n, n, n)]
+				f(1)
+				`,
+			expected: shared.ErrCallArgCount,
+		},
+		"tail_call_not_function": {
+			input: `
+				x = 1
+				f function<n number -> number> = [x(n)]
+				f(1)
+				`,
+			expected: shared.ErrNotFunction,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -5637,4 +5815,154 @@ func Test_Run_Error(t *testing.T) {
 			require.ErrorIs(t, err, tc.expected)
 		})
 	}
+}
+
+func Test_Compile_TailCall(t *testing.T) {
+	testCases := map[string]struct {
+		input          string
+		expectTailCall bool
+	}{
+		"direct_call": {
+			input: `
+				g function<n number -> number> = [n + 1]
+				f function<n number -> number> = [g(n)]
+				f(1)
+				`,
+			expectTailCall: true,
+		},
+		"nested_block": {
+			input: `
+				g function<n number -> number> = [n + 1]
+				f function<n number -> number> = [(m = n; g(m))]
+				f(1)
+				`,
+			expectTailCall: true,
+		},
+		"match_arm": {
+			input: `
+				f function<n number -> number> = [
+					match n [
+						0 0
+						_ f(n - 1)
+					]
+				]
+				f(1)
+				`,
+			expectTailCall: true,
+		},
+		"match_guard": {
+			input: `
+				f function<n number -> number> = [
+					match [
+						n == 0 0
+						_ f(n - 1)
+					]
+				]
+				f(1)
+				`,
+			expectTailCall: true,
+		},
+		"match_type_binding": {
+			input: `
+				g function<n number -> string> = ["num"]
+				f function<v number or string -> string> = [
+					match v [
+						n number g(n)
+						s string s
+					]
+				]
+				f(1)
+				`,
+			expectTailCall: true,
+		},
+		"mutual_recursion": {
+			input: `
+				isOdd mutable function<n number -> bool> = [false]
+				isEven function<n number -> bool> = [
+					match n [
+						0 true
+						_ isOdd(n - 1)
+					]
+				]
+				isEven(1)
+				`,
+			expectTailCall: true,
+		},
+		"closure": {
+			input: `
+				f function<n number -> number> = [
+					c function<m number -> number> = [m]
+					c(n)
+				]
+				f(1)
+				`,
+			expectTailCall: true,
+		},
+		"operation_wraps_call": {
+			input: `
+				f function<n number -> number> = [
+					match n [
+						0 1
+						_ n * f(n - 1)
+					]
+				]
+				f(1)
+				`,
+			expectTailCall: false,
+		},
+		"union_result_conversion": {
+			input: `
+				g function<n number -> number> = [n]
+				f function<n number -> number or string> = [g(n)]
+				f(1)
+				`,
+			expectTailCall: false,
+		},
+		"assignment_wraps_call": {
+			input: `
+				g function<n number -> number> = [n]
+				f function<n number -> number> = [x = g(n)]
+				f(1)
+				`,
+			expectTailCall: false,
+		},
+		"each_body_last": {
+			input: `
+				g function<n number -> number> = [n]
+				f function<l list<number> -> number> = [
+					each _, v in l [g(v)]
+				]
+				f({1, 2})
+				`,
+			expectTailCall: false,
+		},
+		"top_level_call": {
+			input: `
+				g function<n number -> number> = [n]
+				g(1)
+				`,
+			expectTailCall: false,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			block, err := frontend.Parse(frontend.NewLexer(tc.input))
+			require.NoError(t, err)
+			program, err := frontend.Compile(block)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expectTailCall, hasTailCall(program))
+		})
+	}
+}
+
+func hasTailCall(program ir.Program) bool {
+	for _, block := range program.Blocks {
+		for _, instr := range block.Instructions {
+			if instr.Type == ir.Opcode_TailCall {
+				return true
+			}
+		}
+	}
+	return false
 }

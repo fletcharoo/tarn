@@ -522,12 +522,15 @@ func (c *Compiler) compileFunctionBlock(parent *blockBuilder, annotation TypeAnn
 	}
 
 	b.block.ResultKind = kind.Params[len(kind.Params)-1]
-	result, err := c.compileFunctionBody(b, body.Expressions, b.block.ResultKind)
+	_, resultReg, err := c.compileTailExprs(b, body.Expressions)
 	if err != nil {
 		return 0, err
 	}
 
-	b.addInstruction(ir.MakeInstructionExit(result))
+	if resultReg != -1 {
+		b.addInstruction(ir.MakeInstructionExit(resultReg))
+	}
+
 	c.program.Blocks[blockID] = b.block
 	return blockID, nil
 }
@@ -547,37 +550,95 @@ func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) {
 	}
 }
 
-func (c *Compiler) compileFunctionBody(b *blockBuilder, exprs []Expr, resultKind ir.KindInfo) (int, error) {
+func (c *Compiler) compileTailExprs(b *blockBuilder, exprs []Expr) (ir.KindInfo, int, error) {
 	if len(exprs) == 0 {
-		return 0, shared.ErrEmptyBlock
+		return ir.KindInfo{}, 0, shared.ErrEmptyBlock
 	}
 
 	last := exprs[len(exprs)-1]
 	if _, ok := last.(RecordDefinition); ok {
-		return 0, shared.ErrBlockEndsWithType
+		return ir.KindInfo{}, 0, shared.ErrBlockEndsWithType
 	}
 
 	for _, e := range exprs[:len(exprs)-1] {
 		if _, err := c.compileExpr(b, e); err != nil {
-			return 0, err
+			return ir.KindInfo{}, 0, err
 		}
 	}
 
-	return c.compileValueAs(b, last, resultKind)
+	return c.compileTailExpr(b, last)
 }
 
-func (c *Compiler) compileCall(b *blockBuilder, call Call) (int, error) {
+func (c *Compiler) compileTailExpr(b *blockBuilder, expr Expr) (ir.KindInfo, int, error) {
+	switch e := expr.(type) {
+	case Call:
+		return c.compileTailCall(b, e)
+	case BlockEval:
+		b.pushScope()
+		kind, resultReg, err := c.compileTailExprs(b, e.Expressions)
+		b.popScope()
+		return kind, resultReg, err
+	case Match:
+		return c.compileTailMatch(b, e)
+	}
+
+	valueReg, err := c.compileExprFor(b, expr, b.block.ResultKind)
+	if err != nil {
+		return ir.KindInfo{}, 0, err
+	}
+
+	valueKind := b.getRegisterKind(valueReg)
+	resultReg, err := b.convertToKind(b.block.ResultKind, valueReg)
+	if err != nil {
+		return ir.KindInfo{}, 0, err
+	}
+
+	return valueKind, resultReg, nil
+}
+
+func (c *Compiler) compileTailCall(b *blockBuilder, call Call) (ir.KindInfo, int, error) {
+	functionReg, argReg, functionKind, err := c.compileCallParts(b, call)
+	if err != nil {
+		return ir.KindInfo{}, 0, err
+	}
+
+	calleeResultKind := functionKind.Params[len(functionKind.Params)-1]
+	if ir.IsSameKind(calleeResultKind, b.block.ResultKind) {
+		b.addInstruction(ir.MakeInstructionTailCall(functionReg, argReg))
+		return calleeResultKind, -1, nil
+	}
+
+	callResultReg := b.declareRegister(ir.Value{Kind: calleeResultKind})
+	b.addInstruction(ir.MakeInstructionCall(callResultReg, functionReg, argReg))
+	resultReg, err := b.convertToKind(b.block.ResultKind, callResultReg)
+	if err != nil {
+		return ir.KindInfo{}, 0, err
+	}
+
+	return calleeResultKind, resultReg, nil
+}
+
+func (c *Compiler) compileCallParts(b *blockBuilder, call Call) (int, int, ir.KindInfo, error) {
 	functionReg, err := c.compileExpr(b, call.Target)
 	if err != nil {
-		return 0, err
+		return 0, 0, ir.KindInfo{}, err
 	}
 
 	functionKind := b.getRegisterKind(functionReg)
 	if functionKind.KindType != ir.Kind_Function {
-		return 0, fmt.Errorf("%w: %T", shared.ErrNotFunction, call.Target)
+		return 0, 0, ir.KindInfo{}, fmt.Errorf("%w: %T", shared.ErrNotFunction, call.Target)
 	}
 
 	argReg, err := c.compileCallArg(b, call.Args, functionKind)
+	if err != nil {
+		return 0, 0, ir.KindInfo{}, err
+	}
+
+	return functionReg, argReg, functionKind, nil
+}
+
+func (c *Compiler) compileCall(b *blockBuilder, call Call) (int, error) {
+	functionReg, argReg, functionKind, err := c.compileCallParts(b, call)
 	if err != nil {
 		return 0, err
 	}
@@ -1251,31 +1312,47 @@ func (c *Compiler) compileFieldStore(b *blockBuilder, slot FieldAccess, containe
 	return nil
 }
 
+func (c *Compiler) compileMatchSubject(b *blockBuilder, match Match) (int, ir.KindInfo, error) {
+	if match.Subject == nil {
+		return -1, ir.KindInfo{}, nil
+	}
+
+	subjectReg, err := c.compileExpr(b, match.Subject)
+	if err != nil {
+		return 0, ir.KindInfo{}, err
+	}
+
+	return subjectReg, b.getRegisterKind(subjectReg), nil
+}
+
+func (c *Compiler) compileMatchArmEntry(b *blockBuilder, arm MatchArm, subjectReg int, nextLabel int) error {
+	if arm.Default {
+		return nil
+	}
+
+	condReg, err := c.compileMatchCondition(b, arm, subjectReg)
+	if err != nil {
+		return err
+	}
+
+	bodyLabel := b.newLabel()
+	b.addInstruction(ir.MakeInstructionJumpIf(condReg, bodyLabel, nextLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
+	return nil
+}
+
 func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
-	subjectReg := -1
-	var subjectKind ir.KindInfo
-	if match.Subject != nil {
-		reg, err := c.compileExpr(b, match.Subject)
-		if err != nil {
-			return 0, err
-		}
-		subjectReg = reg
-		subjectKind = b.getRegisterKind(reg)
+	subjectReg, subjectKind, err := c.compileMatchSubject(b, match)
+	if err != nil {
+		return 0, err
 	}
 
 	resultReg := -1
 	endLabel := b.newLabel()
 	for _, arm := range match.Arms {
 		nextLabel := b.newLabel()
-		if !arm.Default {
-			condReg, err := c.compileMatchCondition(b, arm, subjectReg)
-			if err != nil {
-				return 0, err
-			}
-
-			bodyLabel := b.newLabel()
-			b.addInstruction(ir.MakeInstructionJumpIf(condReg, bodyLabel, nextLabel))
-			b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
+		if err := c.compileMatchArmEntry(b, arm, subjectReg, nextLabel); err != nil {
+			return 0, err
 		}
 
 		bodyReg, err := c.compileMatchArmBody(b, arm, subjectReg)
@@ -1302,6 +1379,49 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 	}
 
 	return resultReg, nil
+}
+
+func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, int, error) {
+	subjectReg, subjectKind, err := c.compileMatchSubject(b, match)
+	if err != nil {
+		return ir.KindInfo{}, 0, err
+	}
+
+	resultReg := b.declareRegister(ir.Value{Kind: b.block.ResultKind})
+	endLabel := b.newLabel()
+	var matchKind ir.KindInfo
+	for i, arm := range match.Arms {
+		nextLabel := b.newLabel()
+		if err := c.compileMatchArmEntry(b, arm, subjectReg, nextLabel); err != nil {
+			return ir.KindInfo{}, 0, err
+		}
+
+		armKind, armReg, err := c.compileTailMatchArmBody(b, arm, subjectReg)
+		if err != nil {
+			return ir.KindInfo{}, 0, err
+		}
+
+		if i == 0 {
+			matchKind = armKind
+		}
+
+		if !ir.IsSameKind(matchKind, armKind) {
+			return ir.KindInfo{}, 0, shared.ErrMatchArmKindMismatch
+		}
+
+		if armReg != -1 {
+			b.addInstruction(ir.MakeInstructionCopy(resultReg, armReg))
+			b.addInstruction(ir.MakeInstructionJump(endLabel))
+		}
+		b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
+	}
+	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+
+	if !isMatchExhaustive(b, match, subjectKind) {
+		return ir.KindInfo{}, 0, shared.ErrMatchNotExhaustive
+	}
+
+	return matchKind, resultReg, nil
 }
 
 func (c *Compiler) compileMatchCondition(b *blockBuilder, arm MatchArm, subjectReg int) (int, error) {
@@ -1351,11 +1471,7 @@ func (c *Compiler) compileMatchTypeCondition(b *blockBuilder, arm MatchArm, subj
 	return b.declareRegister(ir.MakeValueBool(true)), nil
 }
 
-func (c *Compiler) compileMatchArmBody(b *blockBuilder, arm MatchArm, subjectReg int) (int, error) {
-	if arm.Type == nil {
-		return c.compileExpr(b, arm.Body)
-	}
-
+func (b *blockBuilder) compileMatchArmBinding(arm MatchArm, subjectReg int) (int, error) {
 	armKind, err := b.resolveType(*arm.Type)
 	if err != nil {
 		return 0, err
@@ -1367,11 +1483,41 @@ func (c *Compiler) compileMatchArmBody(b *blockBuilder, arm MatchArm, subjectReg
 		b.addInstruction(ir.MakeInstructionUnionGet(subjectReg, bindingReg))
 	}
 
+	return bindingReg, nil
+}
+
+func (c *Compiler) compileMatchArmBody(b *blockBuilder, arm MatchArm, subjectReg int) (int, error) {
+	if arm.Type == nil {
+		return c.compileExpr(b, arm.Body)
+	}
+
+	bindingReg, err := b.compileMatchArmBinding(arm, subjectReg)
+	if err != nil {
+		return 0, err
+	}
+
 	b.pushScope()
 	b.declareBinding(arm.Binding, bindingReg)
 	bodyReg, err := c.compileExpr(b, arm.Body)
 	b.popScope()
 	return bodyReg, err
+}
+
+func (c *Compiler) compileTailMatchArmBody(b *blockBuilder, arm MatchArm, subjectReg int) (ir.KindInfo, int, error) {
+	if arm.Type == nil {
+		return c.compileTailExpr(b, arm.Body)
+	}
+
+	bindingReg, err := b.compileMatchArmBinding(arm, subjectReg)
+	if err != nil {
+		return ir.KindInfo{}, 0, err
+	}
+
+	b.pushScope()
+	b.declareBinding(arm.Binding, bindingReg)
+	armKind, armReg, err := c.compileTailExpr(b, arm.Body)
+	b.popScope()
+	return armKind, armReg, err
 }
 
 func isMatchExhaustive(b *blockBuilder, match Match, subjectKind ir.KindInfo) bool {
