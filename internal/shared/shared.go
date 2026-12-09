@@ -85,6 +85,12 @@ var (
 	ErrFunctionNotSet         = errors.New("function value is not set")
 	ErrOuterDepthInvalid      = errors.New("outer depth is invalid; depth must be at least 1")
 	ErrBlockNoParent          = errors.New("block has no parent; outer depth is deeper than the block's parents")
+	ErrFunctionNoOutput       = errors.New("function has no output; functions must have at least 1 output")
+	ErrFunctionDuplicateParam = errors.New("function has duplicate params; every param in a function must be unique")
+	ErrFunctionNoBody         = errors.New("function has no body; functions must be assigned a block when declared")
+	ErrFunctionLiteralNoType  = errors.New("block has no function type; it must be assigned to something declared as a function type")
+	ErrNotFunction            = errors.New("expression is not a function; only functions can be called")
+	ErrCallArgCount           = errors.New("call has the wrong number of args for the function")
 )
 
 type ParseError struct {

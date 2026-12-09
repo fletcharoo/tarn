@@ -60,6 +60,7 @@ const (
 	TokenType_Or
 	TokenType_With
 	TokenType_Use
+	TokenType_Arrow
 )
 
 type Token struct {
@@ -112,6 +113,7 @@ var (
 		TokenType_Or:               "Or",
 		TokenType_With:             "With",
 		TokenType_Use:              "Use",
+		TokenType_Arrow:            "Arrow",
 	}
 
 	TokenTypeSymbolMap map[string]Token = map[string]Token{
@@ -138,6 +140,7 @@ var (
 		"<=": {Type: TokenType_LessThanEqual},
 		"..": {Type: TokenType_Concat},
 		".(": {Type: TokenType_OpenListIndex},
+		"->": {Type: TokenType_Arrow},
 	}
 
 	TokenTypeKeywords map[string]Token = map[string]Token{

@@ -2899,6 +2899,275 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: []any{float64(1), float64(2)},
 		},
+		"function_no_params": {
+			input: `
+				ten function<-> number> = [10]
+				ten()
+				`,
+			expected: float64(10),
+		},
+		"function_one_param": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				inc(4)
+				`,
+			expected: float64(5),
+		},
+		"function_two_params": {
+			input: `
+				add function<a number, b number -> number> = [a + b]
+				add(1, 2)
+				`,
+			expected: float64(3),
+		},
+		"function_multiline_body": {
+			input: `
+				f function<a number, b number -> number> = [
+					c = a * 2
+					c + b
+				]
+				f(5, 1)
+				`,
+			expected: float64(11),
+		},
+		"function_multiline_args": {
+			input: `
+				add function<a number, b number -> number> = [a + b]
+				add(
+					1,
+					2
+				)
+				`,
+			expected: float64(3),
+		},
+		"function_multiple_outputs": {
+			input: `
+				incDec function<n number -> number, number> = [(n - 1, n + 1)]
+				incDec(10)
+				`,
+			expected: []any{float64(9), float64(11)},
+		},
+		"function_multiple_outputs_index": {
+			input: `
+				incDec function<n number -> number, number> = [(n - 1, n + 1)]
+				incDec(10).(1)
+				`,
+			expected: float64(11),
+		},
+		"function_tuple_spread_variable": {
+			input: `
+				add function<a number, b number -> number> = [a + b]
+				pair = (3, 4)
+				add(pair)
+				`,
+			expected: float64(7),
+		},
+		"function_tuple_spread_inline": {
+			input: `
+				add function<a number, b number -> number> = [a + b]
+				add((5, 6))
+				`,
+			expected: float64(11),
+		},
+		"function_tuple_param_multiple_args": {
+			input: `
+				sum function<t tuple<number, number> -> number> = [t.(0) + t.(1)]
+				sum(1, 2)
+				`,
+			expected: float64(3),
+		},
+		"function_union_output": {
+			input: `
+				f function<-> number or string> = ["a"]
+				match f() [
+					n number "number"
+					s string s
+				]
+				`,
+			expected: "a",
+		},
+		"function_union_arg": {
+			input: `
+				f function<v number or string -> string> = [
+					match v [
+						n number "number"
+						s string s
+					]
+				]
+				f("hi") .. f(1)
+				`,
+			expected: "hinumber",
+		},
+		"function_union_arg_multiple_params": {
+			input: `
+				f function<v number or string, w number -> number> = [w]
+				f("x", 2)
+				`,
+			expected: float64(2),
+		},
+		"function_record_literal_output": {
+			input: `
+				point record = [
+					x number = 1
+					y number
+				]
+				f function<-> point> = [{y = 2}]
+				p = f()
+				p.x + p.y
+				`,
+			expected: float64(3),
+		},
+		"function_record_arg": {
+			input: `
+				point record = [x number]
+				p point = {x = 2}
+				getX function<q point -> number> = [q.x]
+				getX(p)
+				`,
+			expected: float64(2),
+		},
+		"function_arg_value_semantics": {
+			input: `
+				l = {1}
+				f function<v list<number> -> list<number>> = [
+					w mutable = v
+					w.(0) = 5
+					w
+				]
+				f(l).(0) + l.(0)
+				`,
+			expected: float64(6),
+		},
+		"function_param_shadows_outer": {
+			input: `
+				n = 100
+				f function<n number -> number> = [n + 1]
+				f(1)
+				`,
+			expected: float64(2),
+		},
+		"function_closure_read": {
+			input: `
+				x = 5
+				f function<-> number> = [x + 1]
+				f()
+				`,
+			expected: float64(6),
+		},
+		"function_closure_mutate": {
+			input: `
+				count mutable = 0
+				inc function<-> number> = [count = count + 1]
+				inc()
+				inc()
+				count
+				`,
+			expected: float64(2),
+		},
+		"function_closure_nested": {
+			input: `
+				x mutable = 1
+				outer function<-> number> = [
+					inner function<-> number> = [x = x * 3]
+					inner()
+					inner()
+				]
+				outer()
+				x
+				`,
+			expected: float64(9),
+		},
+		"function_closure_index_set": {
+			input: `
+				l mutable = {1, 2}
+				f function<-> list<number>> = [l.(0) = 9]
+				f()
+				l
+				`,
+			expected: []any{float64(9), float64(2)},
+		},
+		"function_closure_field_set": {
+			input: `
+				inner record = [v number]
+				outer record = [i inner]
+				o mutable outer
+				f function<-> number> = [
+					o.i.v = 7
+					0
+				]
+				f()
+				o.i.v
+				`,
+			expected: float64(7),
+		},
+		"function_closure_record_default": {
+			input: `
+				point record = [x number = 4]
+				f function<-> number> = [
+					p point
+					p.x
+				]
+				f()
+				`,
+			expected: float64(4),
+		},
+		"function_closure_captures_param": {
+			input: `
+				adder function<a number -> function<b number -> number>> = [
+					f function<b number -> number> = [a + b]
+					f
+				]
+				add5 = adder(5)
+				add5(1) + adder(10)(1)
+				`,
+			expected: float64(17),
+		},
+		"function_recursion": {
+			input: `
+				fact function<n number -> number> = [
+					match n [
+						0 1
+						_ n * fact(n - 1)
+					]
+				]
+				fact(5)
+				`,
+			expected: float64(120),
+		},
+		"function_as_arg": {
+			input: `
+				apply function<f function<n number -> number>, v number -> number> = [f(v)]
+				double function<n number -> number> = [n * 2]
+				apply(double, 4)
+				`,
+			expected: float64(8),
+		},
+		"function_returns_function": {
+			input: `
+				make function<-> function<n number -> number>> = [
+					inner function<n number -> number> = [n * 3]
+					inner
+				]
+				make()(2)
+				`,
+			expected: float64(6),
+		},
+		"function_copy": {
+			input: `
+				f function<-> number> = [7]
+				g = f
+				g()
+				`,
+			expected: float64(7),
+		},
+		"function_mutable_reassign": {
+			input: `
+				f mutable function<-> number> = [1]
+				f function<-> number> = [2]
+				f()
+				`,
+			expected: float64(2),
+		},
 	}
 
 	for name, tc := range testCases {
@@ -4639,6 +4908,155 @@ func Test_Run_Error(t *testing.T) {
 				w vector2 = v
 				`,
 			expected: shared.ErrTypeMismatch,
+		},
+		"function_no_output": {
+			input:    `f function<a number ->> = [1]`,
+			expected: shared.ErrFunctionNoOutput,
+		},
+		"function_no_arrow": {
+			input:    `f function<a number> = [1]`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"function_duplicate_param": {
+			input:    `f function<a number, a string -> number> = [1]`,
+			expected: shared.ErrFunctionDuplicateParam,
+		},
+		"function_no_body": {
+			input: `
+				f function<-> number>
+				0
+				`,
+			expected: shared.ErrFunctionNoBody,
+		},
+		"function_literal_no_type": {
+			input:    `f = [1]`,
+			expected: shared.ErrFunctionLiteralNoType,
+		},
+		"function_literal_non_function_type": {
+			input:    `x number = [1]`,
+			expected: shared.ErrFunctionLiteralNoType,
+		},
+		"function_literal_bare": {
+			input:    `[1]`,
+			expected: shared.ErrFunctionLiteralNoType,
+		},
+		"function_empty_body": {
+			input:    `f function<-> number> = []`,
+			expected: shared.ErrEmptyBlock,
+		},
+		"function_result_mismatch": {
+			input:    `f function<-> number> = ["a"]`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"function_unknown_param_type": {
+			input:    `f function<a nope -> number> = [1]`,
+			expected: shared.ErrUnknownType,
+		},
+		"function_type_name_reserved": {
+			input:    `function record = [a number]`,
+			expected: shared.ErrTypeAlreadyDefined,
+		},
+		"function_immutable_reassign": {
+			input: `
+				f function<-> number> = [1]
+				f function<-> number> = [2]
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"function_reassign_wrong_type": {
+			input: `
+				f mutable function<-> number> = [1]
+				f function<-> string> = ["a"]
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"function_param_immutable": {
+			input:    `f function<n number -> number> = [n = 2]`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"function_closure_immutable": {
+			input: `
+				x = 1
+				f function<-> number> = [x = 2]
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"function_closure_later_variable": {
+			input: `
+				f function<-> number> = [y]
+				y = 1
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"function_redeclare_outer_variable": {
+			input: `
+				x = 1
+				f function<-> number> = [
+					x number
+					0
+				]
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"call_not_function": {
+			input: `
+				x = 1
+				x()
+				`,
+			expected: shared.ErrNotFunction,
+		},
+		"call_args_to_no_params": {
+			input: `
+				f function<-> number> = [1]
+				f(1)
+				`,
+			expected: shared.ErrCallArgCount,
+		},
+		"call_no_args": {
+			input: `
+				add function<a number, b number -> number> = [a + b]
+				add()
+				`,
+			expected: shared.ErrCallArgCount,
+		},
+		"call_too_many_args": {
+			input: `
+				add function<a number, b number -> number> = [a + b]
+				add(1, 2, 3)
+				`,
+			expected: shared.ErrCallArgCount,
+		},
+		"call_too_many_args_one_param": {
+			input: `
+				f function<a number -> number> = [a]
+				f(1, 2)
+				`,
+			expected: shared.ErrCallArgCount,
+		},
+		"call_wrong_arg_kind": {
+			input: `
+				f function<a number -> number> = [a]
+				f("x")
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"call_wrong_arg_kind_multiple": {
+			input: `
+				add function<a number, b number -> number> = [a + b]
+				add(1, "x")
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"call_wrong_spread_kind": {
+			input: `
+				add function<a number, b number -> number> = [a + b]
+				add((1, "x"))
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"call_missing_close": {
+			input:    `f(1`,
+			expected: shared.ErrUnexpectedToken,
 		},
 	}
 

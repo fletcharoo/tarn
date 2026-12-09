@@ -29,6 +29,7 @@ type typeInfo struct {
 
 type blockBuilder struct {
 	block      ir.BlockInfo
+	parent     *blockBuilder
 	scopes     []map[string]variableInfo
 	typeScopes []map[string]typeInfo
 	labels     int
@@ -55,13 +56,19 @@ func (b *blockBuilder) lookupType(label string) (ir.KindInfo, bool) {
 			return info.kind, true
 		}
 	}
-	return ir.KindInfo{}, false
+
+	if b.parent == nil {
+		return ir.KindInfo{}, false
+	}
+	return b.parent.lookupType(label)
 }
 
 func (b *blockBuilder) lookupRecordDefault(kind ir.KindInfo) (int, bool) {
-	for i := len(b.typeScopes) - 1; i >= 0; i-- {
-		if info, ok := b.typeScopes[i][kind.KindName]; ok && ir.IsSameKind(info.kind, kind) {
-			return info.defaultRegister, true
+	for depth, builder := 0, b; builder != nil; depth, builder = depth+1, builder.parent {
+		for i := len(builder.typeScopes) - 1; i >= 0; i-- {
+			if info, ok := builder.typeScopes[i][kind.KindName]; ok && ir.IsSameKind(info.kind, kind) {
+				return b.readVariable(variableInfo{register: info.defaultRegister, depth: depth}), true
+			}
 		}
 	}
 	return 0, false
@@ -77,7 +84,45 @@ func (b *blockBuilder) lookupVariable(label string) (variableInfo, bool) {
 			return v, true
 		}
 	}
-	return variableInfo{}, false
+
+	if b.parent == nil {
+		return variableInfo{}, false
+	}
+
+	v, ok := b.parent.lookupVariable(label)
+	v.depth++
+	return v, ok
+}
+
+func (b *blockBuilder) ancestor(depth int) *blockBuilder {
+	ancestor := b
+	for range depth {
+		ancestor = ancestor.parent
+	}
+	return ancestor
+}
+
+func (b *blockBuilder) variableKind(v variableInfo) ir.KindInfo {
+	return b.ancestor(v.depth).getRegisterKind(v.register)
+}
+
+func (b *blockBuilder) readVariable(v variableInfo) int {
+	if v.depth == 0 {
+		return v.register
+	}
+
+	localReg := b.declareRegister(ir.Value{Kind: b.variableKind(v)})
+	b.addInstruction(ir.MakeInstructionOuterGet(localReg, v.depth, v.register))
+	return localReg
+}
+
+func (b *blockBuilder) writeVariable(v variableInfo, valueReg int) {
+	if v.depth == 0 {
+		b.addInstruction(ir.MakeInstructionCopy(v.register, valueReg))
+		return
+	}
+
+	b.addInstruction(ir.MakeInstructionOuterSet(v.depth, v.register, valueReg))
 }
 
 func (b *blockBuilder) declareVariable(label string, v variableInfo) {
@@ -133,6 +178,7 @@ func isUnionMember(unionKind, kind ir.KindInfo) bool {
 type variableInfo struct {
 	register int
 	mutable  bool
+	depth    int
 }
 
 func (c *Compiler) compileBlock(exprs []Expr) (int, error) {
@@ -198,10 +244,14 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		if !ok {
 			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotDefined, e.Label)
 		}
-		return varInfo.register, nil
+		return b.readVariable(varInfo), nil
 	case VariableAssign:
 		if e.Value == nil {
 			return c.compileDeclaration(b, e)
+		}
+
+		if body, ok := e.Value.(BlockDefer); ok {
+			return c.compileFunctionAssign(b, e, body)
 		}
 
 		varInfo, ok := b.lookupVariable(e.Label)
@@ -225,17 +275,20 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotMutable, e.Label)
 		}
 
-		if err := checkAnnotation(b, e, varInfo.register); err != nil {
+		if err := checkAnnotation(b, e, b.variableKind(varInfo)); err != nil {
 			return 0, err
 		}
 
-		converted, err := c.compileValueAs(b, e.Value, b.getRegisterKind(varInfo.register))
+		converted, err := c.compileValueAs(b, e.Value, b.variableKind(varInfo))
 		if err != nil {
 			return 0, fmt.Errorf("%w: %s", err, e.Label)
 		}
 
-		b.addInstruction(ir.MakeInstructionCopy(varInfo.register, converted))
-		return varInfo.register, nil
+		b.writeVariable(varInfo, converted)
+		if varInfo.depth == 0 {
+			return varInfo.register, nil
+		}
+		return converted, nil
 	case ListLiteral:
 		if len(e.Values) == 0 {
 			return 0, shared.ErrEmptyListLiteral
@@ -286,6 +339,10 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return c.compileFieldAccess(b, e)
 	case RecordWith:
 		return c.compileRecordWith(b, e)
+	case BlockDefer:
+		return 0, shared.ErrFunctionLiteralNoType
+	case Call:
+		return c.compileCall(b, e)
 	default:
 		return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, expr)
 	}
@@ -301,6 +358,10 @@ func (c *Compiler) compileDeclaration(b *blockBuilder, declaration VariableAssig
 		return 0, err
 	}
 
+	if kind.KindType == ir.Kind_Function {
+		return 0, fmt.Errorf("%w: %s", shared.ErrFunctionNoBody, declaration.Label)
+	}
+
 	initialReg, ok := b.lookupRecordDefault(kind)
 	if !ok {
 		initialReg = b.declareRegister(ir.Value{Kind: kind, Value: ir.ZeroValue(kind)})
@@ -313,6 +374,174 @@ func (c *Compiler) compileDeclaration(b *blockBuilder, declaration VariableAssig
 	})
 	b.addInstruction(ir.MakeInstructionCopy(register, initialReg))
 	return register, nil
+}
+
+func (c *Compiler) compileFunctionAssign(b *blockBuilder, assign VariableAssign, body BlockDefer) (int, error) {
+	if assign.Annotation == nil || len(assign.Annotation.Outputs) == 0 {
+		return 0, fmt.Errorf("%w: %s", shared.ErrFunctionLiteralNoType, assign.Label)
+	}
+
+	kind, err := b.resolveType(*assign.Annotation)
+	if err != nil {
+		return 0, err
+	}
+
+	varInfo, ok := b.lookupVariable(assign.Label)
+	if ok {
+		if !varInfo.mutable {
+			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotMutable, assign.Label)
+		}
+
+		if err := checkAnnotation(b, assign, b.variableKind(varInfo)); err != nil {
+			return 0, err
+		}
+	} else {
+		varInfo = variableInfo{
+			register: b.declareRegister(ir.Value{Kind: kind}),
+			mutable:  assign.Mutable,
+		}
+		b.declareVariable(assign.Label, varInfo)
+	}
+
+	blockID, err := c.compileFunctionBlock(b, *assign.Annotation, kind, body)
+	if err != nil {
+		return 0, fmt.Errorf("%w: function %s", err, assign.Label)
+	}
+
+	functionReg := b.declareRegister(ir.Value{Kind: kind})
+	b.addInstruction(ir.MakeInstructionFunctionNew(functionReg, blockID))
+	b.writeVariable(varInfo, functionReg)
+	if varInfo.depth == 0 {
+		return varInfo.register, nil
+	}
+	return functionReg, nil
+}
+
+func (c *Compiler) compileFunctionBlock(parent *blockBuilder, annotation TypeAnnotation, kind ir.KindInfo, body BlockDefer) (int, error) {
+	blockID := len(c.program.Blocks)
+	c.program.Blocks = append(c.program.Blocks, ir.BlockInfo{})
+
+	b := &blockBuilder{
+		block: ir.BlockInfo{
+			BlockID:   blockID,
+			HasParent: true,
+			ParentID:  parent.block.BlockID,
+		},
+		parent: parent,
+	}
+	b.pushScope()
+
+	if len(annotation.Inputs) != 0 {
+		b.block.HasParam = true
+		b.block.ParamKind = kind.Params[0]
+		paramReg := b.declareRegister(ir.Value{Kind: b.block.ParamKind})
+		b.declareParams(annotation.Inputs, paramReg)
+	}
+
+	b.block.ResultKind = kind.Params[len(kind.Params)-1]
+	result, err := c.compileFunctionBody(b, body.Expressions, b.block.ResultKind)
+	if err != nil {
+		return 0, err
+	}
+
+	b.addInstruction(ir.MakeInstructionExit(result))
+	c.program.Blocks[blockID] = b.block
+	return blockID, nil
+}
+
+func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) {
+	if len(inputs) == 1 {
+		b.declareVariable(inputs[0].Name, variableInfo{register: paramReg})
+		return
+	}
+
+	paramKind := b.getRegisterKind(paramReg)
+	for i, input := range inputs {
+		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
+		inputReg := b.declareRegister(ir.Value{Kind: paramKind.Params[i]})
+		b.addInstruction(ir.MakeInstructionTupleGet(paramReg, inputReg, indexReg))
+		b.declareVariable(input.Name, variableInfo{register: inputReg})
+	}
+}
+
+func (c *Compiler) compileFunctionBody(b *blockBuilder, exprs []Expr, resultKind ir.KindInfo) (int, error) {
+	if len(exprs) == 0 {
+		return 0, shared.ErrEmptyBlock
+	}
+
+	last := exprs[len(exprs)-1]
+	if _, ok := last.(RecordDefinition); ok {
+		return 0, shared.ErrBlockEndsWithType
+	}
+
+	for _, e := range exprs[:len(exprs)-1] {
+		if _, err := c.compileExpr(b, e); err != nil {
+			return 0, err
+		}
+	}
+
+	return c.compileValueAs(b, last, resultKind)
+}
+
+func (c *Compiler) compileCall(b *blockBuilder, call Call) (int, error) {
+	functionReg, err := c.compileExpr(b, call.Target)
+	if err != nil {
+		return 0, err
+	}
+
+	functionKind := b.getRegisterKind(functionReg)
+	if functionKind.KindType != ir.Kind_Function {
+		return 0, fmt.Errorf("%w: %T", shared.ErrNotFunction, call.Target)
+	}
+
+	argReg, err := c.compileCallArg(b, call.Args, functionKind)
+	if err != nil {
+		return 0, err
+	}
+
+	resultReg := b.declareRegister(ir.Value{Kind: functionKind.Params[len(functionKind.Params)-1]})
+	b.addInstruction(ir.MakeInstructionCall(resultReg, functionReg, argReg))
+	return resultReg, nil
+}
+
+func (c *Compiler) compileCallArg(b *blockBuilder, args []Expr, functionKind ir.KindInfo) (int, error) {
+	if len(functionKind.Params) == 1 {
+		if len(args) != 0 {
+			return 0, fmt.Errorf("%w: expected 0, got %d", shared.ErrCallArgCount, len(args))
+		}
+		return -1, nil
+	}
+
+	paramKind := functionKind.Params[0]
+	if len(args) == 0 {
+		return 0, fmt.Errorf("%w: expected at least 1, got 0", shared.ErrCallArgCount)
+	}
+
+	if len(args) == 1 {
+		argReg, err := c.compileValueAs(b, args[0], paramKind)
+		if err != nil {
+			return 0, fmt.Errorf("%w: call arg", err)
+		}
+		return argReg, nil
+	}
+
+	if paramKind.KindType != ir.Kind_Tuple || len(paramKind.Params) != len(args) {
+		return 0, fmt.Errorf("%w: got %d", shared.ErrCallArgCount, len(args))
+	}
+
+	tupleReg := b.declareRegister(ir.Value{Kind: paramKind})
+	b.addInstruction(ir.MakeInstructionTupleNew(tupleReg))
+	for i, arg := range args {
+		valueReg, err := c.compileValueAs(b, arg, paramKind.Params[i])
+		if err != nil {
+			return 0, fmt.Errorf("%w: call arg %d", err, i)
+		}
+
+		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
+		b.addInstruction(ir.MakeInstructionTupleSet(tupleReg, indexReg, valueReg))
+	}
+
+	return tupleReg, nil
 }
 
 func (c *Compiler) compileNewVariableValue(b *blockBuilder, assign VariableAssign) (ir.KindInfo, int, error) {
@@ -486,7 +715,7 @@ func (c *Compiler) compileFieldPathStore(b *blockBuilder, containerReg int, path
 	return nil
 }
 
-func checkAnnotation(b *blockBuilder, assign VariableAssign, value int) error {
+func checkAnnotation(b *blockBuilder, assign VariableAssign, variableKind ir.KindInfo) error {
 	if assign.Annotation == nil {
 		return nil
 	}
@@ -496,7 +725,7 @@ func checkAnnotation(b *blockBuilder, assign VariableAssign, value int) error {
 		return err
 	}
 
-	if !ir.IsSameKind(kind, b.getRegisterKind(value)) {
+	if !ir.IsSameKind(kind, variableKind) {
 		return fmt.Errorf("%w: %s is declared as %s", shared.ErrTypeMismatch, assign.Label, assign.Annotation)
 	}
 
@@ -506,6 +735,10 @@ func checkAnnotation(b *blockBuilder, assign VariableAssign, value int) error {
 func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 	if len(t.Members) != 0 {
 		return b.resolveUnionType(t)
+	}
+
+	if t.Name == "function" {
+		return b.resolveFunctionType(t)
 	}
 
 	params := make([]ir.KindInfo, len(t.Params))
@@ -557,7 +790,42 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 	return kind, nil
 }
 
-var builtinTypeNames = []string{"number", "string", "bool", "list", "tuple", "record"}
+var builtinTypeNames = []string{"number", "string", "bool", "list", "tuple", "record", "function"}
+
+func (b *blockBuilder) resolveFunctionType(t TypeAnnotation) (ir.KindInfo, error) {
+	inputKinds := make([]ir.KindInfo, len(t.Inputs))
+	for i, input := range t.Inputs {
+		kind, err := b.resolveType(input.Type)
+		if err != nil {
+			return ir.KindInfo{}, err
+		}
+		inputKinds[i] = kind
+	}
+
+	outputKinds := make([]ir.KindInfo, len(t.Outputs))
+	for i, output := range t.Outputs {
+		kind, err := b.resolveType(output)
+		if err != nil {
+			return ir.KindInfo{}, err
+		}
+		outputKinds[i] = kind
+	}
+
+	var functionKinds []ir.KindInfo
+	if len(inputKinds) != 0 {
+		functionKinds = append(functionKinds, packKinds(inputKinds))
+	}
+
+	return ir.MakeKindFunction(append(functionKinds, packKinds(outputKinds))), nil
+}
+
+func packKinds(kinds []ir.KindInfo) ir.KindInfo {
+	if len(kinds) == 1 {
+		return kinds[0]
+	}
+
+	return ir.MakeKindTuple(kinds)
+}
 
 func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) error {
 	if _, ok := b.lookupType(definition.Label); ok || slices.Contains(builtinTypeNames, definition.Label) {
@@ -778,7 +1046,7 @@ func assignableKind(b *blockBuilder, target Expr) (ir.KindInfo, error) {
 		if !varInfo.mutable {
 			return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrVariableNotMutable, t.Label)
 		}
-		return b.getRegisterKind(varInfo.register), nil
+		return b.variableKind(varInfo), nil
 	case Index:
 		containerKind, err := assignableKind(b, t.Target)
 		if err != nil {
@@ -839,6 +1107,12 @@ func (c *Compiler) compileSet(b *blockBuilder, slot Expr, valueReg int) (int, er
 	switch container.(type) {
 	case Index, FieldAccess:
 		return c.compileSet(b, container, containerReg)
+	}
+
+	if variable, ok := container.(VariableReturn); ok {
+		if varInfo, _ := b.lookupVariable(variable.Label); varInfo.depth != 0 {
+			b.writeVariable(varInfo, containerReg)
+		}
 	}
 
 	return containerReg, nil

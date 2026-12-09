@@ -25,6 +25,7 @@ const (
 	ExprType_FieldAccess
 	ExprType_FieldSet
 	ExprType_RecordWith
+	ExprType_Call
 )
 
 type Expr interface {
@@ -52,6 +53,7 @@ func (RecordLiteral) Type() int    { return ExprType_RecordLiteral }
 func (FieldAccess) Type() int      { return ExprType_FieldAccess }
 func (FieldSet) Type() int         { return ExprType_FieldSet }
 func (RecordWith) Type() int       { return ExprType_RecordWith }
+func (Call) Type() int             { return ExprType_Call }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -88,6 +90,13 @@ type TypeAnnotation struct {
 	Name    string
 	Params  []TypeAnnotation
 	Members []TypeAnnotation
+	Inputs  []FunctionInput
+	Outputs []TypeAnnotation
+}
+
+type FunctionInput struct {
+	Name string
+	Type TypeAnnotation
 }
 
 func (t TypeAnnotation) String() string {
@@ -99,6 +108,22 @@ func (t TypeAnnotation) String() string {
 		return strings.Join(members, " or ")
 	}
 
+	if len(t.Outputs) != 0 {
+		inputs := make([]string, len(t.Inputs))
+		for i, input := range t.Inputs {
+			inputs[i] = input.Name + " " + input.Type.String()
+		}
+		joinedInputs := strings.Join(inputs, ", ")
+		if joinedInputs != "" {
+			joinedInputs += " "
+		}
+		outputs := make([]string, len(t.Outputs))
+		for i, output := range t.Outputs {
+			outputs[i] = output.String()
+		}
+		return t.Name + "<" + joinedInputs + "-> " + strings.Join(outputs, ", ") + ">"
+	}
+
 	if len(t.Params) == 0 {
 		return t.Name
 	}
@@ -108,6 +133,11 @@ func (t TypeAnnotation) String() string {
 		params[i] = p.String()
 	}
 	return t.Name + "<" + strings.Join(params, ", ") + ">"
+}
+
+type Call struct {
+	Target Expr
+	Args   []Expr
 }
 
 type ListLiteral struct {

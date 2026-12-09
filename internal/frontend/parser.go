@@ -17,7 +17,8 @@ import (
 //            | expression ( "mutable"? type? "=" expression | "mutable"? type )?
 // recordDef  = LABEL "record" "=" "[" NEWLINE? ( ( "use" LABEL | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
 // expression = postfix ( operator postfix )*
-// postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields )*
+// postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" )*
+// args       = expression NEWLINE? ( "," NEWLINE? expression NEWLINE? )*
 // withFields = "{" NEWLINE? path "=" expression NEWLINE? ( "," NEWLINE? path "=" expression NEWLINE? )* "}"
 // path       = LABEL ( "." LABEL )*
 // base       = NUMBER | STRING | "true" | "false" | LABEL
@@ -37,13 +38,15 @@ import (
 //            | "each" binding "in" expression "to" expression "[" statements "]"
 // binding    = LABEL | "_"
 // type       = simpleType ( "or" simpleType )*
-// simpleType = LABEL ( "<" type ( "," type )* ">" )?
+// simpleType = "function" "<" ( LABEL type ( "," LABEL type )* )? "->" type ( "," type )* ">"
+//            | LABEL ( "<" type ( "," type )* ">" )?
 // operator   = "+" | "-" | "*" | "/" | ".."
 //
 // NEWLINE is one or more consecutive line breaks.
 // Statements must end with a NEWLINE, or its block's close token.
 // A ";" must be followed by another statement on the same line.
 // "(" is a tuple only if its first expression is directly followed by ",", else a block.
+// "(" directly after a postfix on the same line is a call, not a tuple or block.
 // "match" directly followed by "[" has no subject; its arms are bool guards.
 // "match" followed by an expression compares the subject against each valueArm's literal.
 // A "LABEL type" valueArm matches when the subject is of that type, binding it to LABEL in the arm's expression.
@@ -51,6 +54,7 @@ import (
 // "each" over a list binds the index then the value. "each" over a range binds each number from the first expression to the second, inclusive.
 // "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
 // A type without "=" declares a new LABEL holding the type's zero value.
+// A function type names each input; names must be unique and don't affect the type. A function type must have at least 1 output.
 // A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
 // A recordDef field's default is evaluated once where the record is defined.
 // A recordDef "use" copies the named record's fields and defaults into the record where it appears. The copy is flat: there is no nested field, and the records are unrelated types.
@@ -177,6 +181,15 @@ func (p *Parser) parseSingleType() TypeAnnotation {
 		Name: name.Value,
 	}
 
+	if t.Name == "function" {
+		p.expect(TokenType_LessThan, shared.ErrUnexpectedToken)
+		t.Inputs = p.parseFunctionInputs()
+		p.expect(TokenType_Arrow, shared.ErrUnexpectedToken)
+		t.Outputs = p.parseFunctionOutputs()
+		p.closeTypeParams()
+		return t
+	}
+
 	if !p.match(TokenType_LessThan) {
 		return t
 	}
@@ -186,13 +199,51 @@ func (p *Parser) parseSingleType() TypeAnnotation {
 		t.Params = append(t.Params, p.parseType())
 	}
 
+	p.closeTypeParams()
+	return t
+}
+
+func (p *Parser) closeTypeParams() {
 	if p.check(TokenType_GreaterThanEqual) {
 		p.buffer = &Token{Type: TokenType_Equal}
-		return t
+		return
 	}
 
 	p.expect(TokenType_GreaterThan, shared.ErrUnexpectedToken)
-	return t
+}
+
+func (p *Parser) parseFunctionInputs() []FunctionInput {
+	var inputs []FunctionInput
+	for !p.check(TokenType_Arrow) {
+		if len(inputs) > 0 {
+			p.expect(TokenType_Comma, shared.ErrUnexpectedToken)
+		}
+
+		name := p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value
+		if slices.ContainsFunc(inputs, func(input FunctionInput) bool { return input.Name == name }) {
+			p.fail(shared.ErrFunctionDuplicateParam, name)
+		}
+
+		inputs = append(inputs, FunctionInput{
+			Name: name,
+			Type: p.parseType(),
+		})
+	}
+
+	return inputs
+}
+
+func (p *Parser) parseFunctionOutputs() []TypeAnnotation {
+	if p.check(TokenType_GreaterThan) || p.check(TokenType_GreaterThanEqual) {
+		p.fail(shared.ErrFunctionNoOutput)
+	}
+
+	outputs := []TypeAnnotation{p.parseType()}
+	for p.match(TokenType_Comma) {
+		outputs = append(outputs, p.parseType())
+	}
+
+	return outputs
 }
 
 func isRecordAnnotation(t TypeAnnotation) bool {
@@ -349,8 +400,34 @@ func (p *Parser) parsePostfix() Expr {
 			continue
 		}
 
+		if p.match(TokenType_OpenParan) {
+			expr = Call{
+				Target: expr,
+				Args:   p.parseCallArgs(),
+			}
+			continue
+		}
+
 		return expr
 	}
+}
+
+func (p *Parser) parseCallArgs() []Expr {
+	p.skipNewlines()
+	if p.match(TokenType_CloseParan) {
+		return nil
+	}
+
+	args := []Expr{p.parseExpression()}
+	p.skipNewlines()
+	for p.match(TokenType_Comma) {
+		p.skipNewlines()
+		args = append(args, p.parseExpression())
+		p.skipNewlines()
+	}
+
+	p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
+	return args
 }
 
 func (p *Parser) parseBase() Expr {
