@@ -2690,6 +2690,215 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: []any{float64(1), float64(5)},
 		},
+		"record_embed_literal": {
+			input: `
+				vector2 record = [x number y number]
+				vector3 record = [
+					use vector2
+					z number
+				]
+				v vector3 = {x=1, y=2, z=3}
+				v
+				`,
+			expected: []any{float64(1), float64(2), float64(3)},
+		},
+		"record_embed_one_line": {
+			input: `
+				vector2 record = [x number y number]
+				vector3 record = [use vector2 z number]
+				v vector3 = {x=1, y=2, z=3}
+				v
+				`,
+			expected: []any{float64(1), float64(2), float64(3)},
+		},
+		"record_embed_order_middle": {
+			input: `
+				inner record = [x number y number]
+				outer record = [
+					a number
+					use inner
+					b number
+				]
+				v outer = {a=1, x=2, y=3, b=4}
+				v
+				`,
+			expected: []any{float64(1), float64(2), float64(3), float64(4)},
+		},
+		"record_embed_order_end": {
+			input: `
+				inner record = [x number]
+				outer record = [a number use inner]
+				v outer = {x=2, a=1}
+				v
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"record_embed_multiple": {
+			input: `
+				named record = [name string]
+				aged record = [age number]
+				person record = [
+					use named
+					use aged
+				]
+				p person = {name="bo", age=3}
+				p
+				`,
+			expected: []any{"bo", float64(3)},
+		},
+		"record_embed_only": {
+			input: `
+				point record = [x number]
+				wrapper record = [use point]
+				w wrapper = {x=5}
+				w
+				`,
+			expected: []any{float64(5)},
+		},
+		"record_embed_transitive": {
+			input: `
+				a record = [x number]
+				b record = [use a y number]
+				c record = [use b z number]
+				v c = {x=1, y=2, z=3}
+				v
+				`,
+			expected: []any{float64(1), float64(2), float64(3)},
+		},
+		"record_embed_declared_zero": {
+			input: `
+				vector2 record = [x number y number]
+				vector3 record = [use vector2 z number]
+				v vector3
+				v
+				`,
+			expected: []any{float64(0), float64(0), float64(0)},
+		},
+		"record_embed_defaults": {
+			input: `
+				vector2 record = [x number y number = 5]
+				vector3 record = [use vector2 z number]
+				v vector3 = {x=1, z=3}
+				v
+				`,
+			expected: []any{float64(1), float64(5), float64(3)},
+		},
+		"record_embed_defaults_declared": {
+			input: `
+				vector2 record = [x number = 1 y number = 2]
+				vector3 record = [z number = 3 use vector2]
+				v vector3
+				v
+				`,
+			expected: []any{float64(3), float64(1), float64(2)},
+		},
+		"record_embed_defaults_transitive": {
+			input: `
+				a record = [x number = 1]
+				b record = [use a y number = 2]
+				c record = [use b z number = 3]
+				v c
+				v
+				`,
+			expected: []any{float64(1), float64(2), float64(3)},
+		},
+		"record_embed_default_expression": {
+			input: `
+				n = 2
+				a record = [x number = n * 3]
+				b record = [use a]
+				v b
+				v.x
+				`,
+			expected: float64(6),
+		},
+		"record_embed_nested_record_default": {
+			input: `
+				point record = [x number = 4]
+				labeled record = [pt point n string = "hi"]
+				wrapper record = [use labeled]
+				w wrapper
+				w
+				`,
+			expected: []any{[]any{float64(4)}, "hi"},
+		},
+		"record_embed_literal_overrides_default": {
+			input: `
+				a record = [x number = 1]
+				b record = [use a]
+				v b = {x=8}
+				v.x
+				`,
+			expected: float64(8),
+		},
+		"record_embed_source_unchanged": {
+			input: `
+				a record = [x number = 1]
+				b record = [use a y number = 2]
+				v a
+				v
+				`,
+			expected: []any{float64(1)},
+		},
+		"record_embed_union_field": {
+			input: `
+				a record = [value string or number = 5]
+				b record = [use a]
+				v b
+				v.value
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(5)},
+		},
+		"record_embed_field_access": {
+			input: `
+				vector2 record = [x number y number]
+				vector3 record = [use vector2 z number]
+				v vector3 = {x=1, y=2, z=3}
+				v.y
+				`,
+			expected: float64(2),
+		},
+		"record_embed_field_set": {
+			input: `
+				vector2 record = [x number y number]
+				vector3 record = [use vector2 z number]
+				v mutable vector3 = {x=1, y=2, z=3}
+				v.x = 9
+				v
+				`,
+			expected: []any{float64(9), float64(2), float64(3)},
+		},
+		"record_embed_with": {
+			input: `
+				vector2 record = [x number y number]
+				vector3 record = [use vector2 z number]
+				v vector3 = {x=1, y=2, z=3}
+				v with {y=7, z=8}
+				`,
+			expected: []any{float64(1), float64(7), float64(8)},
+		},
+		"record_embed_with_nested_path": {
+			input: `
+				point record = [x number]
+				labeled record = [pt point]
+				wrapper record = [use labeled]
+				w wrapper = {pt={x=1}}
+				w with {pt.x=9}
+				`,
+			expected: []any{[]any{float64(9)}},
+		},
+		"record_embed_in_block": {
+			input: `
+				a record = [x number = 1]
+				v = (
+					b record = [use a y number = 2]
+					w b
+					w
+				)
+				v
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
 	}
 
 	for name, tc := range testCases {
@@ -4345,6 +4554,89 @@ func Test_Run_Error(t *testing.T) {
 				size record = [w number]
 				p point
 				s size = p with {x=1}
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"record_embed_duplicate_own_field": {
+			input: `
+				a record = [x number]
+				b record = [use a x number]
+				1
+				`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"record_embed_duplicate_own_field_before": {
+			input: `
+				a record = [x number]
+				b record = [x number use a]
+				1
+				`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"record_embed_duplicate_across_embeds": {
+			input: `
+				a record = [x number]
+				b record = [x string]
+				c record = [use a use b]
+				1
+				`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"record_embed_same_twice": {
+			input: `
+				a record = [x number]
+				b record = [use a use a]
+				1
+				`,
+			expected: shared.ErrRecordDuplicateField,
+		},
+		"record_embed_unknown_type": {
+			input:    `b record = [use a]; 1`,
+			expected: shared.ErrUnknownType,
+		},
+		"record_embed_self": {
+			input:    `a record = [x number use a]; 1`,
+			expected: shared.ErrUnknownType,
+		},
+		"record_embed_builtin_type": {
+			input:    `b record = [use number]; 1`,
+			expected: shared.ErrNotRecord,
+		},
+		"record_embed_type_params": {
+			input:    `b record = [use list<number>]; 1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_embed_default": {
+			input: `
+				a record = [x number]
+				b record = [use a = 1]
+				1
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_embed_no_label": {
+			input:    `b record = [use]; 1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"use_as_variable": {
+			input:    `use = 1; use`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_embed_no_nested_field": {
+			input: `
+				vector2 record = [x number y number]
+				vector3 record = [use vector2 z number]
+				v vector3 = {x=1, y=2, z=3}
+				v.vector2
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"record_embed_not_subtype": {
+			input: `
+				vector2 record = [x number y number]
+				vector3 record = [use vector2 z number]
+				v vector3 = {x=1, y=2, z=3}
+				w vector2 = v
 				`,
 			expected: shared.ErrTypeMismatch,
 		},

@@ -15,7 +15,7 @@ import (
 // separator  = NEWLINE | ";"
 // statement  = recordDef
 //            | expression ( "mutable"? type? "=" expression | "mutable"? type )?
-// recordDef  = LABEL "record" "=" "[" NEWLINE? ( LABEL type ( "=" expression )? NEWLINE? )+ "]"
+// recordDef  = LABEL "record" "=" "[" NEWLINE? ( ( "use" LABEL | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
 // expression = postfix ( operator postfix )*
 // postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields )*
 // withFields = "{" NEWLINE? path "=" expression NEWLINE? ( "," NEWLINE? path "=" expression NEWLINE? )* "}"
@@ -53,6 +53,8 @@ import (
 // A type without "=" declares a new LABEL holding the type's zero value.
 // A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
 // A recordDef field's default is evaluated once where the record is defined.
+// A recordDef "use" copies the named record's fields and defaults into the record where it appears. The copy is flat: there is no nested field, and the records are unrelated types.
+// A field name can't repeat across a recordDef's own and "use" fields.
 // "{" is a record literal only if its first LABEL is directly followed by "=", else a list. A record literal's type comes from what it is assigned to.
 // "with" copies a record then sets each path on the copy, leaving the original unchanged. The record doesn't need to be "mutable".
 // A "with" path reaches nested record fields with ".". Values are evaluated in order and see the original record. A path can't repeat or overlap another path.
@@ -219,6 +221,15 @@ func (p *Parser) parseRecordFields() []RecordField {
 	var fields []RecordField
 	p.skipNewlines()
 	for !p.match(TokenType_CloseBracket) {
+		if p.match(TokenType_Use) {
+			fields = append(fields, RecordField{
+				Type:     TypeAnnotation{Name: p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value},
+				Embedded: true,
+			})
+			p.skipNewlines()
+			continue
+		}
+
 		name := p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value
 		if p.check(TokenType_Mutable) {
 			p.fail(shared.ErrRecordFieldMutable, name)

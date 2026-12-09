@@ -564,29 +564,40 @@ func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) er
 		return fmt.Errorf("%w: %s", shared.ErrTypeAlreadyDefined, definition.Label)
 	}
 
-	fields := make([]ir.KindInfo, len(definition.Fields))
-	for i, field := range definition.Fields {
-		kind, err := b.resolveType(field.Type)
+	var fields []ir.KindInfo
+	for _, field := range definition.Fields {
+		fieldKinds, err := b.resolveRecordFieldKinds(field)
 		if err != nil {
 			return err
 		}
 
-		kind.FieldName = field.Name
-		fields[i] = kind
+		for _, kind := range fieldKinds {
+			if slices.ContainsFunc(fields, func(existing ir.KindInfo) bool { return existing.FieldName == kind.FieldName }) {
+				return fmt.Errorf("%w: %s", shared.ErrRecordDuplicateField, kind.FieldName)
+			}
+			fields = append(fields, kind)
+		}
 	}
 
 	recordKind := ir.MakeKindRecord(definition.Label, fields)
 	defaultReg := b.declareRegister(ir.Value{Kind: recordKind})
 	b.addInstruction(ir.MakeInstructionRecordNew(defaultReg))
-	for i, field := range definition.Fields {
-		_, fieldKind, err := recordField(recordKind, field.Name)
+	for _, field := range definition.Fields {
+		if field.Embedded {
+			if err := b.copyEmbeddedDefaults(field, recordKind, defaultReg); err != nil {
+				return err
+			}
+			continue
+		}
+
+		fieldIndex, fieldKind, err := recordField(recordKind, field.Name)
 		if err != nil {
 			return err
 		}
 
 		if field.Default == nil {
 			if nestedDefaultReg, ok := b.lookupRecordDefault(fieldKind); ok {
-				b.addInstruction(ir.MakeInstructionRecordSet(defaultReg, i, nestedDefaultReg))
+				b.addInstruction(ir.MakeInstructionRecordSet(defaultReg, fieldIndex, nestedDefaultReg))
 			}
 			continue
 		}
@@ -596,7 +607,7 @@ func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) er
 			return fmt.Errorf("%w: field %s", err, field.Name)
 		}
 
-		b.addInstruction(ir.MakeInstructionRecordSet(defaultReg, i, valueReg))
+		b.addInstruction(ir.MakeInstructionRecordSet(defaultReg, fieldIndex, valueReg))
 	}
 
 	b.declareType(definition.Label, typeInfo{
@@ -604,6 +615,49 @@ func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) er
 		defaultRegister: defaultReg,
 	})
 	return nil
+}
+
+func (b *blockBuilder) copyEmbeddedDefaults(field RecordField, recordKind ir.KindInfo, defaultReg int) error {
+	embeddedKind, err := b.resolveType(field.Type)
+	if err != nil {
+		return err
+	}
+
+	embeddedDefaultReg, ok := b.lookupRecordDefault(embeddedKind)
+	if !ok {
+		return nil
+	}
+
+	for embeddedIndex, embeddedField := range embeddedKind.Params {
+		fieldIndex, fieldKind, err := recordField(recordKind, embeddedField.FieldName)
+		if err != nil {
+			return err
+		}
+
+		valueReg := b.declareRegister(ir.Value{Kind: fieldKind})
+		b.addInstruction(ir.MakeInstructionRecordGet(embeddedDefaultReg, valueReg, embeddedIndex))
+		b.addInstruction(ir.MakeInstructionRecordSet(defaultReg, fieldIndex, valueReg))
+	}
+
+	return nil
+}
+
+func (b *blockBuilder) resolveRecordFieldKinds(field RecordField) ([]ir.KindInfo, error) {
+	kind, err := b.resolveType(field.Type)
+	if err != nil {
+		return nil, err
+	}
+
+	if !field.Embedded {
+		kind.FieldName = field.Name
+		return []ir.KindInfo{kind}, nil
+	}
+
+	if kind.KindType != ir.Kind_Record {
+		return nil, fmt.Errorf("%w: use %s", shared.ErrNotRecord, field.Type)
+	}
+
+	return kind.Params, nil
 }
 
 func (b *blockBuilder) resolveUnionType(t TypeAnnotation) (ir.KindInfo, error) {

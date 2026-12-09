@@ -162,9 +162,10 @@ type RecordDefinition struct {
 }
 
 type RecordField struct {
-	Name    string
-	Type    TypeAnnotation
-	Default Expr
+	Name     string
+	Type     TypeAnnotation
+	Default  Expr
+	Embedded bool
 }
 
 type RecordLiteral struct {
