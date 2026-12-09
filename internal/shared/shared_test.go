@@ -23,6 +23,9 @@ func Test_DeepCopy(t *testing.T) {
 		"tuple_in_list": {input: []any{[]any{float64(1), "a"}, []any{float64(2), "b"}}},
 		"empty_in_list": {input: []any{[]any{}, []any{float64(1)}}},
 		"nil_in_list":   {input: []any{nil, []any(nil)}},
+		"union":         {input: UnionValue{Tag: 1, Value: float64(1)}},
+		"union_of_list": {input: UnionValue{Tag: 0, Value: []any{float64(1)}}},
+		"union_in_list": {input: []any{UnionValue{Tag: 0, Value: "a"}}},
 	}
 
 	for name, tc := range testCases {
@@ -45,6 +48,18 @@ func Test_DeepCopy_Independent(t *testing.T) {
 
 	assert.Equal(t, []any{float64(1), []any{float64(2), []any{"x"}}}, original)
 	assert.Equal(t, []any{float64(100), []any{float64(200), []any{"y"}}}, result)
+}
+
+func Test_DeepCopy_UnionIndependent(t *testing.T) {
+	original := UnionValue{Tag: 0, Value: []any{float64(1)}}
+
+	result, ok := DeepCopy(original).(UnionValue)
+	require.True(t, ok)
+
+	result.Value.([]any)[0] = float64(100)
+
+	assert.Equal(t, UnionValue{Tag: 0, Value: []any{float64(1)}}, original)
+	assert.Equal(t, UnionValue{Tag: 0, Value: []any{float64(100)}}, result)
 }
 
 func Test_DeepEqual(t *testing.T) {
@@ -111,6 +126,36 @@ func Test_DeepEqual(t *testing.T) {
 		"different_nested": {
 			a:        []any{[]any{"x"}},
 			b:        []any{[]any{"y"}},
+			expected: false,
+		},
+		"same_union": {
+			a:        UnionValue{Tag: 0, Value: "a"},
+			b:        UnionValue{Tag: 0, Value: "a"},
+			expected: true,
+		},
+		"different_union_tag": {
+			a:        UnionValue{Tag: 0, Value: float64(1)},
+			b:        UnionValue{Tag: 1, Value: float64(1)},
+			expected: false,
+		},
+		"different_union_value": {
+			a:        UnionValue{Tag: 0, Value: "a"},
+			b:        UnionValue{Tag: 0, Value: "b"},
+			expected: false,
+		},
+		"same_union_of_list": {
+			a:        UnionValue{Tag: 0, Value: []any{float64(1)}},
+			b:        UnionValue{Tag: 0, Value: []any{float64(1)}},
+			expected: true,
+		},
+		"different_union_of_list": {
+			a:        UnionValue{Tag: 0, Value: []any{float64(1)}},
+			b:        UnionValue{Tag: 0, Value: []any{float64(2)}},
+			expected: false,
+		},
+		"union_and_scalar": {
+			a:        UnionValue{Tag: 0, Value: "a"},
+			b:        "a",
 			expected: false,
 		},
 	}

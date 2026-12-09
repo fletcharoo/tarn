@@ -55,10 +55,20 @@ var (
 	ErrMatchTypeArmNotSupport = errors.New("match type arms are not yet supported")
 	ErrEachNotList            = errors.New("each subject is not of kind list")
 	ErrEachRangeNotNumber     = errors.New("each range bounds are not of kind number")
+	ErrUnionTooFewKinds       = errors.New("union has too few kinds; unions must have at least 2 kinds")
+	ErrUnionDuplicateKind     = errors.New("union has duplicate kinds; every kind in a union must be unique")
+	ErrRegisterNotUnion       = errors.New("register is not of kind union")
+	ErrRegisterNotUnionMember = errors.New("register kind is not a member of the union")
+	ErrUnionWrongMember       = errors.New("union does not currently hold this kind")
 )
 
 type ParseError struct {
 	Err error
+}
+
+type UnionValue struct {
+	Tag   int
+	Value any
 }
 
 func DeepCopy(from any) any {
@@ -72,6 +82,8 @@ func DeepCopy(from any) any {
 			to[i] = DeepCopy(f[i])
 		}
 		return to
+	case UnionValue:
+		return UnionValue{Tag: f.Tag, Value: DeepCopy(f.Value)}
 	default:
 		return from
 	}
@@ -90,6 +102,12 @@ func DeepEqual(a, b any) bool {
 			}
 		}
 		return true
+	case UnionValue:
+		bTyped, ok := b.(UnionValue)
+		if !ok || aTyped.Tag != bTyped.Tag {
+			return false
+		}
+		return DeepEqual(aTyped.Value, bTyped.Value)
 	default:
 		return a == b
 	}

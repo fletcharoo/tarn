@@ -82,6 +82,24 @@ func (p *Program) runBlock(b BlockInfo) any {
 			index := int(b.Registers[instr.Param3].Value.(float64))
 			value := b.Registers[instr.Param1].Value.([]any)[index]
 			b.Registers[instr.Param2].Value = value
+		case Opcode_UnionSet:
+			union := b.Registers[instr.Param1]
+			value := b.Registers[instr.Param2]
+			tag := unionMemberIndex(union.Kind, value.Kind)
+			b.Registers[instr.Param1].Value = shared.UnionValue{Tag: tag, Value: shared.DeepCopy(value.Value)}
+		case Opcode_UnionGet:
+			union := b.Registers[instr.Param1]
+			to := b.Registers[instr.Param2]
+			unionValue := union.Value.(shared.UnionValue)
+			if unionValue.Tag != unionMemberIndex(union.Kind, to.Kind) {
+				panic(shared.ErrUnionWrongMember)
+			}
+			b.Registers[instr.Param2].Value = shared.DeepCopy(unionValue.Value)
+		case Opcode_UnionIs:
+			union := b.Registers[instr.Param2]
+			witness := b.Registers[instr.Param3]
+			unionValue := union.Value.(shared.UnionValue)
+			b.Registers[instr.Param1].Value = unionValue.Tag == unionMemberIndex(union.Kind, witness.Kind)
 		case Opcode_Equal:
 			v1 := b.Registers[instr.Param2].Value
 			v2 := b.Registers[instr.Param3].Value
@@ -142,6 +160,8 @@ func zeroValue(k KindInfo) any {
 			tuple[i] = zeroValue(subKind)
 		}
 		return tuple
+	case Kind_Union:
+		return shared.UnionValue{Tag: 0, Value: zeroValue(k.Params[0])}
 	default:
 		return nil
 	}

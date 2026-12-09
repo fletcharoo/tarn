@@ -77,6 +77,16 @@ func (b BlockInfo) checkDeclarationBool(regNum int) {
 	}
 }
 
+func (b BlockInfo) checkUnionMember(unionRegNum, memberRegNum int) {
+	union := b.getDeclaration(unionRegNum)
+	b.expectKind(union.Kind.KindType, Kind_Union, shared.ErrRegisterNotUnion, unionRegNum)
+
+	member := b.getDeclaration(memberRegNum)
+	if unionMemberIndex(union.Kind, member.Kind) == -1 {
+		b.fail(shared.ErrRegisterNotUnionMember, unionRegNum, memberRegNum)
+	}
+}
+
 func (b BlockInfo) checkLineLabel(labelNum int) {
 	if len(b.LineLabels) <= labelNum {
 		b.fail(shared.ErrLineLabelNotDeclared, labelNum)
@@ -211,6 +221,11 @@ func (b BlockInfo) validateBlock() {
 
 			index := b.getDeclaration(instr.Param3)
 			b.expectKind(index.Kind.KindType, Kind_Number, shared.ErrRegisterNotNumber, instr.Param3)
+		case Opcode_UnionSet, Opcode_UnionGet:
+			b.checkUnionMember(instr.Param1, instr.Param2)
+		case Opcode_UnionIs:
+			b.checkDeclarationBool(instr.Param1)
+			b.checkUnionMember(instr.Param2, instr.Param3)
 		case Opcode_Equal, Opcode_NotEqual:
 			b.checkDeclarationBool(instr.Param1)
 			v1 := b.getDeclaration(instr.Param2)

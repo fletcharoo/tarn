@@ -3,6 +3,7 @@ package ir
 import (
 	"testing"
 
+	"github.com/fletcharoo/tarn/internal/shared"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -899,6 +900,363 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: float64(1),
 		},
+		"union_set_exit_str": {
+			input: `
+					start @0
+					  result union<str, num>
+					  local union<str, num>
+					  local "hi"
+					  union_set %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "hi"},
+		},
+		"union_set_exit_num": {
+			input: `
+					start @0
+					  result union<str, num>
+					  local union<str, num>
+					  local 5
+					  union_set %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(5)},
+		},
+		"union_set_overwrite": {
+			input: `
+					start @0
+					  result union<str, num>
+					  local union<str, num>
+					  local "hi"
+					  local 5
+					  union_set %0 %1
+					  union_set %0 %2
+					  exit %0
+					end
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(5)},
+		},
+		"union_default_local": {
+			input: `
+					start @0
+					  result union<str, num>
+					  local union<str, num>
+					  exit %0
+					end
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: ""},
+		},
+		"union_get": {
+			input: `
+					start @0
+					  result num
+					  local union<str, num>
+					  local 7
+					  local num
+					  union_set %0 %1
+					  union_get %0 %2
+					  exit %2
+					end
+				`,
+			expected: float64(7),
+		},
+		"union_is_true": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local union<str, num>
+					  local 5
+					  union_set %1 %2
+					  union_is %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"union_is_false": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local union<str, num>
+					  local 5
+					  local str
+					  union_set %1 %2
+					  union_is %0 %1 %3
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"union_is_jif_branch": {
+			input: `
+					start @0
+					  result str
+					  local union<str, num>
+					  local 5
+					  local bool
+					  local str
+					  local "was str"
+					  local "was num"
+					  union_set %0 %1
+					  union_is %2 %0 %3
+					  jif %2 :isstr :isnum
+					  :isstr
+					  copy %3 %4
+					  jmp :end
+					  :isnum
+					  copy %3 %5
+					  :end
+					  exit %3
+					end
+				`,
+			expected: "was num",
+		},
+		"union_set_deep": {
+			input: `
+					start @0
+					  result union<list<num>, str>
+					  local union<list<num>, str>
+					  local list<num>
+					  local 1
+					  list_new %1
+					  list_add %1 %2
+					  union_set %0 %1
+					  list_add %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: []any{float64(1)}},
+		},
+		"union_get_deep": {
+			input: `
+					start @0
+					  result list<num>
+					  local union<list<num>, str>
+					  local list<num>
+					  local 1
+					  local list<num>
+					  list_new %1
+					  list_add %1 %2
+					  union_set %0 %1
+					  union_get %0 %3
+					  list_add %3 %2
+					  union_get %0 %1
+					  exit %1
+					end
+				`,
+			expected: []any{float64(1)},
+		},
+		"union_copy_deep": {
+			input: `
+					start @0
+					  result union<list<num>, str>
+					  local union<list<num>, str>
+					  local union<list<num>, str>
+					  local list<num>
+					  local 1
+					  list_new %2
+					  list_add %2 %3
+					  union_set %0 %2
+					  copy %1 %0
+					  list_add %2 %3
+					  union_set %0 %2
+					  exit %1
+					end
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: []any{float64(1)}},
+		},
+		"union_of_list": {
+			input: `
+					start @0
+					  result list<num>
+					  local union<list<num>, str>
+					  local list<num>
+					  local 1
+					  local 2
+					  list_new %1
+					  list_add %1 %2
+					  list_add %1 %3
+					  union_set %0 %1
+					  union_get %0 %1
+					  exit %1
+					end
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"union_nested": {
+			input: `
+					start @0
+					  result union<union<str, num>, bool>
+					  local union<union<str, num>, bool>
+					  local union<str, num>
+					  local 3
+					  union_set %1 %2
+					  union_set %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: shared.UnionValue{Tag: 1, Value: float64(3)}},
+		},
+		"list_of_unions": {
+			input: `
+					start @0
+					  result list<union<str, num>>
+					  local list<union<str, num>>
+					  local union<str, num>
+					  local "a"
+					  local 2
+					  list_new %0
+					  union_set %1 %2
+					  list_add %0 %1
+					  union_set %1 %3
+					  list_add %0 %1
+					  exit %0
+					end
+				`,
+			expected: []any{shared.UnionValue{Tag: 0, Value: "a"}, shared.UnionValue{Tag: 1, Value: float64(2)}},
+		},
+		"list_get_union": {
+			input: `
+					start @0
+					  result num
+					  local list<union<str, num>>
+					  local union<str, num>
+					  local "a"
+					  local 2
+					  local 1
+					  local union<str, num>
+					  local num
+					  list_new %0
+					  union_set %1 %2
+					  list_add %0 %1
+					  union_set %1 %3
+					  list_add %0 %1
+					  list_get %0 %5 %4
+					  union_get %5 %6
+					  exit %6
+					end
+				`,
+			expected: float64(2),
+		},
+		"tuple_with_union": {
+			input: `
+					start @0
+					  result str
+					  local tuple<num, union<str, num>>
+					  local union<str, num>
+					  local "x"
+					  local 1
+					  local union<str, num>
+					  local str
+					  tuple_new %0
+					  union_set %1 %2
+					  tuple_set %0 %3 %1
+					  tuple_get %0 %4 %3
+					  union_get %4 %5
+					  exit %5
+					end
+				`,
+			expected: "x",
+		},
+		"tuple_with_union_default": {
+			input: `
+					start @0
+					  result tuple<num, union<str, num>>
+					  local tuple<num, union<str, num>>
+					  tuple_new %0
+					  exit %0
+					end
+				`,
+			expected: []any{float64(0), shared.UnionValue{Tag: 0, Value: ""}},
+		},
+		"eq_true_union": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local union<str, num>
+					  local union<str, num>
+					  local "a"
+					  union_set %1 %3
+					  union_set %2 %3
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"eq_false_union_tag": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local union<str, num>
+					  local union<str, num>
+					  local 0
+					  union_set %2 %3
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"eq_false_union_value": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local union<str, num>
+					  local union<str, num>
+					  local "a"
+					  local "b"
+					  union_set %1 %3
+					  union_set %2 %4
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: false,
+		},
+		"eq_true_union_of_list": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local union<list<num>, str>
+					  local union<list<num>, str>
+					  local list<num>
+					  local 1
+					  list_new %3
+					  list_add %3 %4
+					  union_set %1 %3
+					  union_set %2 %3
+					  eq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
+		"neq_true_union": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local union<str, num>
+					  local union<str, num>
+					  local 1
+					  local 2
+					  union_set %1 %3
+					  union_set %2 %4
+					  neq %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: true,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -920,7 +1278,101 @@ func Test_ir_ParseError(t *testing.T) {
 	testCases := map[string]struct {
 		input    string
 		expected error
-	}{}
+	}{
+		"union_one_kind": {
+			input: `
+					start @0
+					  result union<str>
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnionTooFewKinds,
+		},
+		"union_no_kinds": {
+			input: `
+					start @0
+					  result union<>
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnionTooFewKinds,
+		},
+		"union_duplicate": {
+			input: `
+					start @0
+					  result union<str, str>
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnionDuplicateKind,
+		},
+		"union_duplicate_nested": {
+			input: `
+					start @0
+					  result union<list<num>, str, list<num>>
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnionDuplicateKind,
+		},
+		"union_duplicate_local": {
+			input: `
+					start @0
+					  result num
+					  local union<num, num>
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnionDuplicateKind,
+		},
+		"union_unclosed": {
+			input: `
+					start @0
+					  result union<str, num
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"union_missing_pointy": {
+			input: `
+					start @0
+					  result union str
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"union_set_missing_register": {
+			input: `
+					start @0
+					  result num
+					  local union<str, num>
+					  union_set %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"union_is_missing_register": {
+			input: `
+					start @0
+					  result num
+					  local bool
+					  local union<str, num>
+					  union_is %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
@@ -929,4 +1381,167 @@ func Test_ir_ParseError(t *testing.T) {
 			require.ErrorIs(t, err, tc.expected)
 		})
 	}
+}
+
+func Test_ir_ValidateError(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected error
+	}{
+		"union_set_non_member": {
+			input: `
+					start @0
+					  result num
+					  local union<str, num>
+					  local true
+					  union_set %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotUnionMember,
+		},
+		"union_set_not_union": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  local 2
+					  union_set %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotUnion,
+		},
+		"union_set_out_of_bounds": {
+			input: `
+					start @0
+					  result num
+					  local union<str, num>
+					  local 1
+					  union_set %0 %9
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterOutOfBounds,
+		},
+		"union_get_non_member": {
+			input: `
+					start @0
+					  result num
+					  local union<str, num>
+					  local list<num>
+					  union_get %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotUnionMember,
+		},
+		"union_get_not_union": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  local 2
+					  union_get %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotUnion,
+		},
+		"union_is_not_bool": {
+			input: `
+					start @0
+					  result num
+					  local union<str, num>
+					  local 1
+					  local 2
+					  union_is %1 %0 %2
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotBool,
+		},
+		"union_is_not_union": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local 1
+					  local 2
+					  union_is %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotUnion,
+		},
+		"union_is_non_member": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local union<str, num>
+					  local true
+					  union_is %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotUnionMember,
+		},
+		"exit_union_order_mismatch": {
+			input: `
+					start @0
+					  result union<num, str>
+					  local union<str, num>
+					  exit %0
+					end
+				`,
+			expected: shared.ErrExitKindNotResultKind,
+		},
+		"list_add_union_member_unwrapped": {
+			input: `
+					start @0
+					  result num
+					  local list<union<str, num>>
+					  local 1
+					  list_new %0
+					  list_add %0 %1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotListKind,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			l := NewLexer(tc.input)
+			program, err := Parse(l)
+			require.NoError(t, err)
+			program.Preprocess()
+			err = program.Validate()
+			require.ErrorIs(t, err, tc.expected)
+		})
+	}
+}
+
+func Test_ir_UnionGetWrongMember(t *testing.T) {
+	input := `
+		start @0
+		  result str
+		  local union<str, num>
+		  local 5
+		  local str
+		  union_set %0 %1
+		  union_get %0 %2
+		  exit %2
+		end
+	`
+
+	l := NewLexer(input)
+	program, err := Parse(l)
+	require.NoError(t, err)
+	program.Preprocess()
+	err = program.Validate()
+	require.NoError(t, err)
+	assert.PanicsWithValue(t, shared.ErrUnionWrongMember, func() { program.Run() })
 }

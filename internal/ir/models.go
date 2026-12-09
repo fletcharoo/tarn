@@ -1,5 +1,7 @@
 package ir
 
+import "github.com/fletcharoo/tarn/internal/shared"
+
 // Instructions
 type opcode int
 
@@ -21,6 +23,9 @@ const (
 	Opcode_TupleNew
 	Opcode_TupleSet
 	Opcode_TupleGet
+	Opcode_UnionSet
+	Opcode_UnionGet
+	Opcode_UnionIs
 	Opcode_Equal
 	Opcode_NotEqual
 	Opcode_LessThan
@@ -113,6 +118,18 @@ func MakeInstructionTupleGet(param1, param2, param3 int) Instruction {
 	return makeInstruction(Opcode_TupleGet, param1, param2, param3)
 }
 
+func MakeInstructionUnionSet(param1, param2 int) Instruction {
+	return makeInstruction(Opcode_UnionSet, param1, param2, 0)
+}
+
+func MakeInstructionUnionGet(param1, param2 int) Instruction {
+	return makeInstruction(Opcode_UnionGet, param1, param2, 0)
+}
+
+func MakeInstructionUnionIs(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_UnionIs, param1, param2, param3)
+}
+
 func MakeInstructionEqual(param1, param2, param3 int) Instruction {
 	return makeInstruction(Opcode_Equal, param1, param2, param3)
 }
@@ -163,6 +180,7 @@ const (
 	Kind_Bool
 	Kind_List
 	Kind_Tuple
+	Kind_Union
 	Kind_Record
 	Kind_Function
 )
@@ -225,6 +243,23 @@ func MakeKindTuple(subKinds []KindInfo) KindInfo {
 		KindType: Kind_Tuple,
 		Params:   subKinds,
 	}
+}
+
+func MakeKindUnion(memberKinds []KindInfo) KindInfo {
+	return KindInfo{
+		KindType: Kind_Union,
+		Params:   memberKinds,
+	}
+}
+
+func unionMemberIndex(unionKind, memberKind KindInfo) int {
+	for i, kind := range unionKind.Params {
+		if IsSameKind(kind, memberKind) {
+			return i
+		}
+	}
+
+	return -1
 }
 
 type Value struct {
@@ -318,6 +353,13 @@ func MakeValueList(subKind KindInfo, value []any) Value {
 func MakeValueTuple(subKinds []KindInfo, value []any) Value {
 	return Value{
 		Kind:  MakeKindTuple(subKinds),
+		Value: value,
+	}
+}
+
+func MakeValueUnion(memberKinds []KindInfo, value shared.UnionValue) Value {
+	return Value{
+		Kind:  MakeKindUnion(memberKinds),
 		Value: value,
 	}
 }

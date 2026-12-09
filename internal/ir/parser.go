@@ -172,6 +172,9 @@ func (p *Parser) parseBlock() BlockInfo {
 						p.fail(shared.ErrTupleNoSubKind)
 					}
 					b.Declarations = append(b.Declarations, MakeValueTuple(localKind.Params, nil))
+				case Kind_Union:
+					defaultValue := shared.UnionValue{Tag: 0, Value: zeroValue(localKind.Params[0])}
+					b.Declarations = append(b.Declarations, MakeValueUnion(localKind.Params, defaultValue))
 				default:
 					p.fail(shared.ErrUnsupportedKind, localKind.KindType)
 				}
@@ -246,6 +249,19 @@ func (p *Parser) parseBlock() BlockInfo {
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionTupleGet(p1, p2, p3))
+		case TokenType_UnionSet:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionUnionSet(p1, p2))
+		case TokenType_UnionGet:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionUnionGet(p1, p2))
+		case TokenType_UnionIs:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionUnionIs(p1, p2, p3))
 		case TokenType_Equal:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
@@ -321,6 +337,21 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 			p.match(TokenType_Comma)
 		}
 		return MakeKindTuple(subKinds)
+	case TokenType_UnionType:
+		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
+		unionKind := MakeKindUnion(make([]KindInfo, 0))
+		for !p.match(TokenType_RightPointy) {
+			memberKind := p.parseKind(p.next().Type)
+			if unionMemberIndex(unionKind, memberKind) != -1 {
+				p.fail(shared.ErrUnionDuplicateKind)
+			}
+			unionKind.Params = append(unionKind.Params, memberKind)
+			p.match(TokenType_Comma)
+		}
+		if len(unionKind.Params) < 2 {
+			p.fail(shared.ErrUnionTooFewKinds)
+		}
+		return unionKind
 	default:
 		p.fail(shared.ErrUnexpectedToken, typ.String())
 	}

@@ -55,6 +55,10 @@ const (
 	TokenType_TupleNew
 	TokenType_TupleSet
 	TokenType_TupleGet
+	TokenType_UnionType
+	TokenType_UnionSet
+	TokenType_UnionGet
+	TokenType_UnionIs
 	TokenType_Equal
 	TokenType_NotEqual
 	TokenType_LessThan
@@ -103,6 +107,10 @@ var (
 		TokenType_TupleNew:         "TupleNew",
 		TokenType_TupleSet:         "TupleSet",
 		TokenType_TupleGet:         "TupleGet",
+		TokenType_UnionType:        "UnionType",
+		TokenType_UnionSet:         "UnionSet",
+		TokenType_UnionGet:         "UnionGet",
+		TokenType_UnionIs:          "UnionIs",
 		TokenType_Equal:            "Equal",
 		TokenType_NotEqual:         "NotEqual",
 		TokenType_LessThan:         "LessThan",
@@ -143,6 +151,10 @@ var (
 		"tuple_new": {Type: TokenType_TupleNew},
 		"tuple_set": {Type: TokenType_TupleSet},
 		"tuple_get": {Type: TokenType_TupleGet},
+		"union":     {Type: TokenType_UnionType},
+		"union_set": {Type: TokenType_UnionSet},
+		"union_get": {Type: TokenType_UnionGet},
+		"union_is":  {Type: TokenType_UnionIs},
 		"eq":        {Type: TokenType_Equal},
 		"neq":       {Type: TokenType_NotEqual},
 		"lt":        {Type: TokenType_LessThan},
