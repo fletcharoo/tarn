@@ -23,7 +23,7 @@ func (p *Program) Validate() (err error) {
 	}()
 
 	for _, b := range p.Blocks {
-		b.validateBlock()
+		b.validateBlock(p.Blocks)
 	}
 
 	return nil
@@ -97,6 +97,33 @@ func (b BlockInfo) getRecordField(recordRegNum, fieldIndex int) KindInfo {
 	return record.Kind.Params[fieldIndex]
 }
 
+func (b BlockInfo) getOuterDeclaration(blocks []BlockInfo, depth, regNum int) Value {
+	if depth < 1 {
+		b.fail(shared.ErrOuterDepthInvalid, depth)
+	}
+
+	ancestor := b
+	for range depth {
+		if !ancestor.HasParent {
+			b.fail(shared.ErrBlockNoParent, ancestor.BlockID)
+		}
+		if ancestor.ParentID < 0 || len(blocks) <= ancestor.ParentID {
+			b.fail(shared.ErrBlockNotFound, ancestor.ParentID)
+		}
+		ancestor = blocks[ancestor.ParentID]
+	}
+
+	return ancestor.getDeclaration(regNum)
+}
+
+func functionKindOfBlock(block BlockInfo) KindInfo {
+	if block.HasParam {
+		return MakeKindFunction([]KindInfo{block.ParamKind, block.ResultKind})
+	}
+
+	return MakeKindFunction([]KindInfo{block.ResultKind})
+}
+
 func (b BlockInfo) checkLineLabel(labelNum int) {
 	if len(b.LineLabels) <= labelNum {
 		b.fail(shared.ErrLineLabelNotDeclared, labelNum)
@@ -118,8 +145,20 @@ func (b BlockInfo) expectSameKind(k1 KindInfo, k2 KindInfo, err error, params ..
 	}
 }
 
-func (b BlockInfo) validateBlock() {
+func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 	exitFound := false
+
+	if b.BlockID == 0 && b.HasParam {
+		b.fail(shared.ErrEntryBlockHasParam)
+	}
+
+	if b.BlockID == 0 && b.HasParent {
+		b.fail(shared.ErrEntryBlockHasParent)
+	}
+
+	if b.HasParent && (b.ParentID < 0 || len(blocks) <= b.ParentID) {
+		b.fail(shared.ErrBlockNotFound, b.ParentID)
+	}
 
 	for _, instr := range b.Instructions {
 		switch instr.Type {
@@ -261,6 +300,43 @@ func (b BlockInfo) validateBlock() {
 		case Opcode_Not:
 			b.checkDeclarationBool(instr.Param1)
 			b.checkDeclarationBool(instr.Param2)
+		case Opcode_FunctionNew:
+			target := b.getDeclaration(instr.Param1)
+			b.expectKind(target.Kind.KindType, Kind_Function, shared.ErrRegisterNotFunction, instr.Param1)
+			if instr.Param2 < 0 || len(blocks) <= instr.Param2 {
+				b.fail(shared.ErrBlockNotFound, instr.Param2)
+			}
+
+			child := blocks[instr.Param2]
+			if !child.HasParent || child.ParentID != b.BlockID {
+				b.fail(shared.ErrBlockNotChild, instr.Param2)
+			}
+			b.expectSameKind(target.Kind, functionKindOfBlock(child), shared.ErrFunctionKindMismatch, instr.Param1, instr.Param2)
+		case Opcode_Call:
+			function := b.getDeclaration(instr.Param2)
+			b.expectKind(function.Kind.KindType, Kind_Function, shared.ErrRegisterNotFunction, instr.Param2)
+
+			to := b.getDeclaration(instr.Param1)
+			resultKind := function.Kind.Params[len(function.Kind.Params)-1]
+			b.expectSameKind(to.Kind, resultKind, shared.ErrRegisterNotResultKind, instr.Param2, instr.Param1)
+
+			hasParam := len(function.Kind.Params) == 2
+			hasArg := instr.Param3 != -1
+			if hasParam != hasArg {
+				b.fail(shared.ErrCallArgMismatch, instr.Param2)
+			}
+			if hasArg {
+				arg := b.getDeclaration(instr.Param3)
+				b.expectSameKind(arg.Kind, function.Kind.Params[0], shared.ErrRegisterNotParamKind, instr.Param2, instr.Param3)
+			}
+		case Opcode_OuterGet:
+			to := b.getDeclaration(instr.Param1)
+			from := b.getOuterDeclaration(blocks, instr.Param2, instr.Param3)
+			b.expectSameKind(to.Kind, from.Kind, shared.ErrRegistersNotSameKind, instr.Param1, instr.Param3)
+		case Opcode_OuterSet:
+			to := b.getOuterDeclaration(blocks, instr.Param1, instr.Param2)
+			from := b.getDeclaration(instr.Param3)
+			b.expectSameKind(to.Kind, from.Kind, shared.ErrRegistersNotSameKind, instr.Param2, instr.Param3)
 		case Opcode_LineLabel:
 			continue
 		case Opcode_Jump:

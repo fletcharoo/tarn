@@ -147,6 +147,608 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: false,
 		},
+		"function_local": {
+			input: `
+					start @0
+					  result func<num, bool>
+					  local func<num, bool>
+					  exit %0
+					end
+				`,
+			expected: nil,
+		},
+		"function_no_param_local": {
+			input: `
+					start @0
+					  result func<num>
+					  local func<num>
+					  exit %0
+					end
+				`,
+			expected: nil,
+		},
+		"function_copy": {
+			input: `
+					start @0
+					  result func<tuple<num, str>, func<num, bool>>
+					  local func<tuple<num, str>, func<num, bool>>
+					  local func<tuple<num, str>, func<num, bool>>
+					  copy %0 %1
+					  exit %0
+					end
+				`,
+			expected: nil,
+		},
+		"param_and_parent_block": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  param num
+					  parent @0
+					  local 1
+					  add %1 %0 %1
+					  exit %1
+					end
+				`,
+			expected: float64(1),
+		},
+		"parent_before_param": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  param num
+					  exit %0
+					end
+				`,
+			expected: float64(1),
+		},
+		"call_function": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local 2
+					  local num
+					  func_new %0 @1
+					  call %2 %0 %1
+					  exit %2
+					end
+
+					start @1
+					  result num
+					  param num
+					  parent @0
+					  local 1
+					  add %1 %0 %1
+					  exit %1
+					end
+				`,
+			expected: float64(3),
+		},
+		"call_no_param_function": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  local num
+					  func_new %0 @1
+					  call %1 %0
+					  exit %1
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local 10
+					  exit %0
+					end
+				`,
+			expected: float64(10),
+		},
+		"call_tuple_param_and_result": {
+			input: `
+					start @0
+					  result tuple<num, num>
+					  local func<tuple<num, num>, tuple<num, num>>
+					  local tuple<num, num>
+					  local tuple<num, num>
+					  local 0
+					  local 1
+					  local 10
+					  local 20
+					  func_new %0 @1
+					  tuple_new %1
+					  tuple_set %1 %3 %5
+					  tuple_set %1 %4 %6
+					  call %2 %0 %1
+					  exit %2
+					end
+
+					start @1
+					  result tuple<num, num>
+					  param tuple<num, num>
+					  parent @0
+					  local num
+					  local num
+					  local 0
+					  local 1
+					  local tuple<num, num>
+					  tuple_get %0 %1 %3
+					  tuple_get %0 %2 %4
+					  tuple_new %5
+					  tuple_set %5 %3 %2
+					  tuple_set %5 %4 %1
+					  exit %5
+					end
+				`,
+			expected: []any{float64(20), float64(10)},
+		},
+		"call_function_as_arg": {
+			input: `
+					start @0
+					  result bool
+					  local func<num, bool>
+					  local func<tuple<num, func<num, bool>>, bool>
+					  local tuple<num, func<num, bool>>
+					  local 0
+					  local 1
+					  local 4
+					  local bool
+					  func_new %0 @1
+					  func_new %1 @2
+					  tuple_new %2
+					  tuple_set %2 %3 %5
+					  tuple_set %2 %4 %0
+					  call %6 %1 %2
+					  exit %6
+					end
+
+					start @1
+					  result bool
+					  param num
+					  parent @0
+					  local 10
+					  local bool
+					  gt %2 %0 %1
+					  exit %2
+					end
+
+					start @2
+					  result bool
+					  param tuple<num, func<num, bool>>
+					  parent @0
+					  local num
+					  local func<num, bool>
+					  local 0
+					  local 1
+					  local bool
+					  tuple_get %0 %1 %3
+					  tuple_get %0 %2 %4
+					  call %5 %2 %1
+					  not %5 %5
+					  exit %5
+					end
+				`,
+			expected: true,
+		},
+		"call_function_returns_function": {
+			input: `
+					start @0
+					  result num
+					  local func<func<num, num>>
+					  local func<num, num>
+					  local 5
+					  local num
+					  func_new %0 @1
+					  call %1 %0
+					  call %3 %1 %2
+					  exit %3
+					end
+
+					start @1
+					  result func<num, num>
+					  parent @0
+					  local func<num, num>
+					  func_new %0 @2
+					  exit %0
+					end
+
+					start @2
+					  result num
+					  param num
+					  parent @1
+					  local 10
+					  add %1 %0 %1
+					  exit %1
+					end
+				`,
+			expected: float64(15),
+		},
+		"call_twice_fresh_registers": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local 5
+					  local num
+					  local num
+					  func_new %0 @1
+					  call %2 %0 %1
+					  call %3 %0 %1
+					  add %2 %2 %3
+					  exit %2
+					end
+
+					start @1
+					  result num
+					  param num
+					  parent @0
+					  local 0
+					  add %1 %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(10),
+		},
+		"call_arg_copied": {
+			input: `
+					start @0
+					  result list<num>
+					  local func<list<num>, list<num>>
+					  local list<num>
+					  local list<num>
+					  local 1
+					  func_new %0 @1
+					  list_new %1
+					  list_add %1 %3
+					  call %2 %0 %1
+					  exit %1
+					end
+
+					start @1
+					  result list<num>
+					  param list<num>
+					  parent @0
+					  local 2
+					  list_add %0 %1
+					  exit %0
+					end
+				`,
+			expected: []any{float64(1)},
+		},
+		"call_result_copied": {
+			input: `
+					start @0
+					  result list<num>
+					  local func<list<num>, list<num>>
+					  local list<num>
+					  local list<num>
+					  local 1
+					  local 2
+					  func_new %0 @1
+					  list_new %1
+					  list_add %1 %3
+					  call %2 %0 %1
+					  list_add %2 %4
+					  exit %2
+					end
+
+					start @1
+					  result list<num>
+					  param list<num>
+					  parent @0
+					  exit %0
+					end
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"outer_get": {
+			input: `
+					start @0
+					  result num
+					  local 5
+					  local func<num, num>
+					  local 2
+					  local num
+					  func_new %1 @1
+					  call %3 %1 %2
+					  exit %3
+					end
+
+					start @1
+					  result num
+					  param num
+					  parent @0
+					  local num
+					  outer_get %1 1 %0
+					  add %1 %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(7),
+		},
+		"outer_set_visible_in_parent": {
+			input: `
+					start @0
+					  result num
+					  local 5
+					  local func<num, num>
+					  local 2
+					  local num
+					  func_new %1 @1
+					  call %3 %1 %2
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  param num
+					  parent @0
+					  local num
+					  outer_get %1 1 %0
+					  add %1 %1 %0
+					  outer_set 1 %0 %1
+					  exit %1
+					end
+				`,
+			expected: float64(7),
+		},
+		"outer_get_depth_2": {
+			input: `
+					start @0
+					  result num
+					  local 100
+					  local func<num>
+					  local num
+					  func_new %1 @1
+					  call %2 %1
+					  exit %2
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local func<num>
+					  local num
+					  func_new %0 @2
+					  call %1 %0
+					  exit %1
+					end
+
+					start @2
+					  result num
+					  parent @1
+					  local num
+					  outer_get %0 2 %0
+					  exit %0
+					end
+				`,
+			expected: float64(100),
+		},
+		"outer_set_depth_2": {
+			input: `
+					start @0
+					  result num
+					  local 100
+					  local func<num>
+					  local num
+					  func_new %1 @1
+					  call %2 %1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local func<num>
+					  local num
+					  func_new %0 @2
+					  call %1 %0
+					  exit %1
+					end
+
+					start @2
+					  result num
+					  parent @1
+					  local 7
+					  outer_set 2 %0 %0
+					  exit %0
+					end
+				`,
+			expected: float64(7),
+		},
+		"outer_get_recursion": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local 5
+					  local num
+					  func_new %0 @1
+					  call %2 %0 %1
+					  exit %2
+					end
+
+					start @1
+					  result num
+					  param num
+					  parent @0
+					  local 1
+					  local bool
+					  local num
+					  local func<num, num>
+					  local num
+					  lte %2 %0 %1
+					  jif %2 :base :recurse
+					  :base
+					  copy %3 %1
+					  jmp :done
+					  :recurse
+					  sub %5 %0 %1
+					  outer_get %4 1 %0
+					  call %3 %4 %5
+					  mul %3 %3 %0
+					  :done
+					  exit %3
+					end
+				`,
+			expected: float64(120),
+		},
+		"closure_keeps_env": {
+			input: `
+					start @0
+					  result num
+					  local func<num, func<num, num>>
+					  local func<num, num>
+					  local 10
+					  local 5
+					  local num
+					  func_new %0 @1
+					  call %1 %0 %2
+					  call %4 %1 %3
+					  exit %4
+					end
+
+					start @1
+					  result func<num, num>
+					  param num
+					  parent @0
+					  local func<num, num>
+					  func_new %1 @2
+					  exit %1
+					end
+
+					start @2
+					  result num
+					  param num
+					  parent @1
+					  local num
+					  outer_get %1 1 %0
+					  add %1 %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(15),
+		},
+		"closures_have_separate_envs": {
+			input: `
+					start @0
+					  result num
+					  local func<num, func<num, num>>
+					  local func<num, num>
+					  local func<num, num>
+					  local 10
+					  local 20
+					  local 1
+					  local num
+					  local num
+					  func_new %0 @1
+					  call %1 %0 %3
+					  call %2 %0 %4
+					  call %6 %1 %5
+					  call %7 %2 %5
+					  add %6 %6 %7
+					  exit %6
+					end
+
+					start @1
+					  result func<num, num>
+					  param num
+					  parent @0
+					  local func<num, num>
+					  func_new %1 @2
+					  exit %1
+					end
+
+					start @2
+					  result num
+					  param num
+					  parent @1
+					  local num
+					  outer_get %1 1 %0
+					  add %1 %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(32),
+		},
+		"closure_mutates_env_across_calls": {
+			input: `
+					start @0
+					  result num
+					  local func<func<num>>
+					  local func<num>
+					  local num
+					  func_new %0 @1
+					  call %1 %0
+					  call %2 %1
+					  call %2 %1
+					  call %2 %1
+					  exit %2
+					end
+
+					start @1
+					  result func<num>
+					  parent @0
+					  local 0
+					  local func<num>
+					  func_new %1 @2
+					  exit %1
+					end
+
+					start @2
+					  result num
+					  parent @1
+					  local num
+					  local 1
+					  outer_get %0 1 %0
+					  add %0 %0 %1
+					  outer_set 1 %0 %0
+					  exit %0
+					end
+				`,
+			expected: float64(3),
+		},
+		"outer_get_copies_value": {
+			input: `
+					start @0
+					  result list<num>
+					  local list<num>
+					  local func<num>
+					  local num
+					  local 1
+					  list_new %0
+					  list_add %0 %3
+					  func_new %1 @1
+					  call %2 %1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local list<num>
+					  local 2
+					  outer_get %0 1 %0
+					  list_add %0 %1
+					  exit %1
+					end
+				`,
+			expected: []any{float64(1)},
+		},
 		"list_number": {
 			input: `
 					start @0
@@ -1740,6 +2342,104 @@ func Test_ir_ParseError(t *testing.T) {
 				`,
 			expected: shared.ErrUnexpectedToken,
 		},
+		"function_no_kinds": {
+			input: `
+					start @0
+					  result func<>
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"function_too_many_kinds": {
+			input: `
+					start @0
+					  result func<num, num, num>
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"param_not_first": {
+			input: `
+					start @1
+					  result num
+					  local 1
+					  param num
+					  exit %0
+					end
+				`,
+			expected: shared.ErrParamNotFirst,
+		},
+		"param_twice": {
+			input: `
+					start @1
+					  result num
+					  param num
+					  param num
+					  exit %0
+					end
+				`,
+			expected: shared.ErrParamNotFirst,
+		},
+		"parent_twice": {
+			input: `
+					start @1
+					  result num
+					  parent @0
+					  parent @0
+					  param num
+					  exit %0
+					end
+				`,
+			expected: shared.ErrBlockHasParent,
+		},
+		"call_no_function": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  call %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"func_new_no_block": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  func_new %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"outer_get_depth_not_number": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  outer_get %0 %0 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"outer_set_depth_not_number": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  outer_set %0 %0 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
 		"unknown_opcode": {
 			input: `
 					start @0
@@ -1767,6 +2467,401 @@ func Test_ir_ValidateError(t *testing.T) {
 		input    string
 		expected error
 	}{
+		"copy_function_kind_mismatch": {
+			input: `
+					start @0
+					  result func<num, bool>
+					  local func<num, bool>
+					  local func<num, num>
+					  copy %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"copy_function_param_count_mismatch": {
+			input: `
+					start @0
+					  result func<num>
+					  local func<num>
+					  local func<num, num>
+					  copy %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"exit_function_kind_mismatch": {
+			input: `
+					start @0
+					  result func<num, bool>
+					  local func<str, bool>
+					  exit %0
+					end
+				`,
+			expected: shared.ErrExitKindNotResultKind,
+		},
+		"entry_block_has_param": {
+			input: `
+					start @0
+					  result num
+					  param num
+					  exit %0
+					end
+				`,
+			expected: shared.ErrEntryBlockHasParam,
+		},
+		"entry_block_has_parent": {
+			input: `
+					start @0
+					  result num
+					  parent @0
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrEntryBlockHasParent,
+		},
+		"parent_not_found": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  param num
+					  parent @5
+					  exit %0
+					end
+				`,
+			expected: shared.ErrBlockNotFound,
+		},
+		"param_kind_checked": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  param str
+					  parent @0
+					  local 1
+					  add %1 %0 %1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"func_new_not_function": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  func_new %0 @1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotFunction,
+		},
+		"func_new_block_not_found": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  local 1
+					  func_new %0 @5
+					  exit %1
+					end
+				`,
+			expected: shared.ErrBlockNotFound,
+		},
+		"func_new_block_no_parent": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  local 1
+					  func_new %0 @1
+					  exit %1
+					end
+
+					start @1
+					  result num
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrBlockNotChild,
+		},
+		"func_new_block_other_parent": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  local 1
+					  func_new %0 @2
+					  exit %1
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local 1
+					  exit %0
+					end
+
+					start @2
+					  result num
+					  parent @1
+					  local 1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrBlockNotChild,
+		},
+		"func_new_result_kind_mismatch": {
+			input: `
+					start @0
+					  result num
+					  local func<num, bool>
+					  local 1
+					  func_new %0 @1
+					  exit %1
+					end
+
+					start @1
+					  result num
+					  param num
+					  parent @0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrFunctionKindMismatch,
+		},
+		"func_new_param_count_mismatch": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  local 1
+					  func_new %0 @1
+					  exit %1
+					end
+
+					start @1
+					  result num
+					  param num
+					  parent @0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrFunctionKindMismatch,
+		},
+		"call_not_function": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  local num
+					  call %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotFunction,
+		},
+		"call_wrong_arg_kind": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local "hello"
+					  local num
+					  call %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotParamKind,
+		},
+		"call_wrong_result_kind": {
+			input: `
+					start @0
+					  result str
+					  local func<num, num>
+					  local 1
+					  local str
+					  call %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotResultKind,
+		},
+		"call_missing_arg": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local num
+					  call %1 %0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrCallArgMismatch,
+		},
+		"call_extra_arg": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  local num
+					  call %1 %0 %1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrCallArgMismatch,
+		},
+		"outer_get_depth_zero": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local num
+					  outer_get %0 0 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrOuterDepthInvalid,
+		},
+		"outer_get_no_parent": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  outer_get %0 1 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrBlockNoParent,
+		},
+		"outer_get_depth_too_deep": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local num
+					  outer_get %0 2 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrBlockNoParent,
+		},
+		"outer_get_register_out_of_bounds": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local num
+					  outer_get %0 1 %5
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterOutOfBounds,
+		},
+		"outer_get_kind_mismatch": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result str
+					  parent @0
+					  local str
+					  outer_get %0 1 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"outer_set_depth_zero": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local num
+					  outer_set 0 %0 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrOuterDepthInvalid,
+		},
+		"outer_set_no_parent": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  outer_set 1 %0 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrBlockNoParent,
+		},
+		"outer_set_kind_mismatch": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result str
+					  parent @0
+					  local str
+					  outer_set 1 %0 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
 		"union_set_non_member": {
 			input: `
 					start @0
@@ -2040,6 +3135,26 @@ func Test_ir_UnionGetWrongMember(t *testing.T) {
 	err = program.Validate()
 	require.NoError(t, err)
 	assert.PanicsWithValue(t, shared.ErrUnionWrongMember, func() { program.Run() })
+}
+
+func Test_ir_CallFunctionNotSet(t *testing.T) {
+	input := `
+		start @0
+		  result num
+		  local func<num>
+		  local num
+		  call %1 %0
+		  exit %1
+		end
+	`
+
+	l := NewLexer(input)
+	program, err := Parse(l)
+	require.NoError(t, err)
+	program.Preprocess()
+	err = program.Validate()
+	require.NoError(t, err)
+	assert.PanicsWithValue(t, shared.ErrFunctionNotSet, func() { program.Run() })
 }
 
 func Test_ir_RecordFieldOutOfBounds(t *testing.T) {

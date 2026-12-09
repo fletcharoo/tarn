@@ -73,6 +73,13 @@ const (
 	TokenType_RecordNew
 	TokenType_RecordSet
 	TokenType_RecordGet
+	TokenType_FunctionType
+	TokenType_Param
+	TokenType_Parent
+	TokenType_FunctionNew
+	TokenType_Call
+	TokenType_OuterGet
+	TokenType_OuterSet
 	TokenType_EqualSign
 	TokenType_FieldLabel
 	TokenType_Identifier
@@ -132,6 +139,13 @@ var (
 		TokenType_RecordNew:        "RecordNew",
 		TokenType_RecordSet:        "RecordSet",
 		TokenType_RecordGet:        "RecordGet",
+		TokenType_FunctionType:     "FunctionType",
+		TokenType_Param:            "Param",
+		TokenType_Parent:           "Parent",
+		TokenType_FunctionNew:      "FunctionNew",
+		TokenType_Call:             "Call",
+		TokenType_OuterGet:         "OuterGet",
+		TokenType_OuterSet:         "OuterSet",
 		TokenType_EqualSign:        "EqualSign",
 		TokenType_FieldLabel:       "FieldLabel",
 		TokenType_Identifier:       "Identifier",
@@ -182,6 +196,13 @@ var (
 		"record_new": {Type: TokenType_RecordNew},
 		"record_set": {Type: TokenType_RecordSet},
 		"record_get": {Type: TokenType_RecordGet},
+		"func":       {Type: TokenType_FunctionType},
+		"param":      {Type: TokenType_Param},
+		"parent":     {Type: TokenType_Parent},
+		"func_new":   {Type: TokenType_FunctionNew},
+		"call":       {Type: TokenType_Call},
+		"outer_get":  {Type: TokenType_OuterGet},
+		"outer_set":  {Type: TokenType_OuterSet},
 	}
 
 	TokenTypeSymbolMap map[rune]Token = map[rune]Token{

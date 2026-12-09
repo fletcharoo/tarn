@@ -177,10 +177,25 @@ func (p *Parser) parseBlock() BlockInfo {
 					b.Declarations = append(b.Declarations, MakeValueUnion(localKind.Params, defaultValue))
 				case Kind_Record:
 					b.Declarations = append(b.Declarations, MakeValueRecord(localKind, ZeroValue(localKind).([]any)))
+				case Kind_Function:
+					b.Declarations = append(b.Declarations, MakeValueFunction(localKind))
 				default:
 					p.fail(shared.ErrUnsupportedKind, localKind.KindType)
 				}
 			}
+		case TokenType_Param:
+			if len(b.Declarations) != 0 {
+				p.fail(shared.ErrParamNotFirst)
+			}
+			b.HasParam = true
+			b.ParamKind = p.parseKind(p.next().Type)
+			b.Declarations = append(b.Declarations, Value{Kind: b.ParamKind, Value: ZeroValue(b.ParamKind)})
+		case TokenType_Parent:
+			if b.HasParent {
+				p.fail(shared.ErrBlockHasParent)
+			}
+			b.HasParent = true
+			b.ParentID = p.parseBlockLabel()
 		case TokenType_Exit:
 			p1 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionExit(p1))
@@ -322,6 +337,28 @@ func (p *Parser) parseBlock() BlockInfo {
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseFieldLabel(b, p1)
 			b.Instructions.Add(MakeInstructionRecordGet(p1, p2, p3))
+		case TokenType_FunctionNew:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseBlockLabel()
+			b.Instructions.Add(MakeInstructionFunctionNew(p1, p2))
+		case TokenType_Call:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := -1
+			if p.check(TokenType_RegisterLabel) {
+				p3 = p.parseRegisterLabel()
+			}
+			b.Instructions.Add(MakeInstructionCall(p1, p2, p3))
+		case TokenType_OuterGet:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseDepth()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionOuterGet(p1, p2, p3))
+		case TokenType_OuterSet:
+			p1 := p.parseDepth()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionOuterSet(p1, p2, p3))
 		case TokenType_Identifier:
 			p.fail(shared.ErrUnknownOpcode, tok.Value)
 		default:
@@ -388,6 +425,18 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 			p.fail(shared.ErrRecordNoFields)
 		}
 		return recordKind
+	case TokenType_FunctionType:
+		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
+		paramAndResultKinds := make([]KindInfo, 0)
+		for !p.match(TokenType_RightPointy) {
+			kind := p.parseKind(p.next().Type)
+			paramAndResultKinds = append(paramAndResultKinds, kind)
+			p.match(TokenType_Comma)
+		}
+		if len(paramAndResultKinds) < 1 || len(paramAndResultKinds) > 2 {
+			p.fail(shared.ErrInvalidTypeParams, len(paramAndResultKinds))
+		}
+		return MakeKindFunction(paramAndResultKinds)
 	default:
 		p.fail(shared.ErrUnexpectedToken, typ.String())
 	}
@@ -407,6 +456,13 @@ func (p *Parser) parseBlockLabel() int {
 
 func (p *Parser) parseRegisterLabel() int {
 	return p.parseLabel(TokenType_RegisterLabel)
+}
+
+func (p *Parser) parseDepth() int {
+	tok := p.expect(TokenType_NumberLiteral, shared.ErrUnexpectedToken)
+	depth, err := strconv.Atoi(tok.Value)
+	p.noerr(err)
+	return depth
 }
 
 func (p *Parser) parseFieldLabel(b BlockInfo, recordReg int) int {

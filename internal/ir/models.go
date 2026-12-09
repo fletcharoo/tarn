@@ -39,6 +39,10 @@ const (
 	Opcode_RecordNew
 	Opcode_RecordSet
 	Opcode_RecordGet
+	Opcode_FunctionNew
+	Opcode_Call
+	Opcode_OuterGet
+	Opcode_OuterSet
 )
 
 type Instruction struct {
@@ -185,6 +189,22 @@ func MakeInstructionRecordGet(param1, param2, param3 int) Instruction {
 	return makeInstruction(Opcode_RecordGet, param1, param2, param3)
 }
 
+func MakeInstructionFunctionNew(param1, param2 int) Instruction {
+	return makeInstruction(Opcode_FunctionNew, param1, param2, 0)
+}
+
+func MakeInstructionCall(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_Call, param1, param2, param3)
+}
+
+func MakeInstructionOuterGet(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_OuterGet, param1, param2, param3)
+}
+
+func MakeInstructionOuterSet(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_OuterSet, param1, param2, param3)
+}
+
 // Values
 type kindType int
 
@@ -277,6 +297,13 @@ func MakeKindRecord(kindName string, fields []KindInfo) KindInfo {
 		KindType: Kind_Record,
 		KindName: kindName,
 		Params:   fields,
+	}
+}
+
+func MakeKindFunction(paramAndResultKinds []KindInfo) KindInfo {
+	return KindInfo{
+		KindType: Kind_Function,
+		Params:   paramAndResultKinds,
 	}
 }
 
@@ -409,10 +436,26 @@ func MakeValueRecord(recordKind KindInfo, value []any) Value {
 	}
 }
 
+type FunctionValue struct {
+	BlockID int
+	Env     *frame
+}
+
+func MakeValueFunction(functionKind KindInfo) Value {
+	return Value{
+		Kind:  functionKind,
+		Value: nil,
+	}
+}
+
 // Blocks
 type BlockInfo struct {
 	BlockID      int
 	ResultKind   KindInfo
+	HasParam     bool
+	ParamKind    KindInfo
+	HasParent    bool
+	ParentID     int
 	Instructions Instructions
 	Registers    []Value
 	Declarations []Value

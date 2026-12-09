@@ -6,15 +6,34 @@ import (
 	"github.com/fletcharoo/tarn/internal/shared"
 )
 
-func (p *Program) Run() any {
-	return p.runBlock(p.Blocks[0])
+type frame struct {
+	registers []Value
+	parent    *frame
 }
 
-func (p *Program) runBlock(b BlockInfo) any {
+func (f *frame) ancestor(depth int) *frame {
+	ancestor := f
+	for range depth {
+		ancestor = ancestor.parent
+	}
+	return ancestor
+}
+
+func (p *Program) Run() any {
+	return p.runBlock(p.Blocks[0], nil, nil)
+}
+
+func (p *Program) runBlock(b BlockInfo, arg any, parent *frame) any {
 	b.Registers = make([]Value, len(b.Declarations))
 	for i := range len(b.Declarations) {
 		b.Registers[i] = Value{Kind: b.Declarations[i].Kind, Value: shared.DeepCopy(b.Declarations[i].Value)}
 	}
+
+	if b.HasParam {
+		b.Registers[0].Value = shared.DeepCopy(arg)
+	}
+
+	current := &frame{registers: b.Registers, parent: parent}
 
 	for pc := 0; pc < len(b.Instructions); pc++ {
 		instr := b.Instructions[pc]
@@ -136,6 +155,26 @@ func (p *Program) runBlock(b BlockInfo) any {
 		case Opcode_Not:
 			v1 := b.Registers[instr.Param2].Value.(bool)
 			b.Registers[instr.Param1].Value = !v1
+		case Opcode_FunctionNew:
+			b.Registers[instr.Param1].Value = FunctionValue{BlockID: instr.Param2, Env: current}
+		case Opcode_Call:
+			function, ok := b.Registers[instr.Param2].Value.(FunctionValue)
+			if !ok {
+				panic(shared.ErrFunctionNotSet)
+			}
+
+			var arg any
+			if instr.Param3 != -1 {
+				arg = b.Registers[instr.Param3].Value
+			}
+			result := p.runBlock(p.Blocks[function.BlockID], arg, function.Env)
+			b.Registers[instr.Param1].Value = shared.DeepCopy(result)
+		case Opcode_OuterGet:
+			value := current.ancestor(instr.Param2).registers[instr.Param3].Value
+			b.Registers[instr.Param1].Value = shared.DeepCopy(value)
+		case Opcode_OuterSet:
+			value := b.Registers[instr.Param3].Value
+			current.ancestor(instr.Param1).registers[instr.Param2].Value = shared.DeepCopy(value)
 		case Opcode_LineLabel:
 			continue
 		case Opcode_Jump:
