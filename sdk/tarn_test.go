@@ -3704,6 +3704,120 @@ func Test_Run(t *testing.T) {
 			input:    `a, b = (1, 2); a + b`,
 			expected: float64(3),
 		},
+		"tail_match_first_arm": {
+			input: `
+				f function<n number -> string> = [
+					match n [
+						0 "zero"
+						_ "other"
+					]
+				]
+				f(0)
+				`,
+			expected: "zero",
+		},
+		"tail_match_default_arm": {
+			input: `
+				f function<n number -> string> = [
+					match n [
+						0 "zero"
+						_ "other"
+					]
+				]
+				f(1)
+				`,
+			expected: "other",
+		},
+		"tail_match_guard": {
+			input: `
+				f function<n number -> string> = [
+					match [
+						n > 10 "big"
+						_ "small"
+					]
+				]
+				f(20)
+				`,
+			expected: "big",
+		},
+		"tail_match_type_binding": {
+			input: `
+				f function<v number or string -> string> = [
+					match v [
+						n number "number"
+						s string s
+					]
+				]
+				f("hi")
+				`,
+			expected: "hi",
+		},
+		"tail_match_union_result_first_arm": {
+			input: `
+				f function<b bool -> number or string> = [
+					match b [
+						true 1
+						false 2
+					]
+				]
+				f(true)
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(1)},
+		},
+		"tail_match_union_result_second_arm": {
+			input: `
+				f function<b bool -> number or string> = [
+					match b [
+						true 1
+						false 2
+					]
+				]
+				f(false)
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(2)},
+		},
+		"tail_match_nested_inner_value": {
+			input: `
+				f function<n number -> number> = [
+					match n [
+						0 0
+						_ match n > 10 [
+							true 10
+							false f(n - 1)
+						]
+					]
+				]
+				f(20)
+				`,
+			expected: float64(10),
+		},
+		"tail_match_nested_inner_tail_call": {
+			input: `
+				f function<n number -> number> = [
+					match n [
+						0 0
+						_ match n > 10 [
+							true 10
+							false f(n - 1)
+						]
+					]
+				]
+				f(5)
+				`,
+			expected: float64(0),
+		},
+		"tail_match_value_and_tail_call": {
+			input: `
+				f function<n number -> string> = [
+					match n [
+						0 "done"
+						_ f(n - 1)
+					]
+				]
+				f(100000)
+				`,
+			expected: "done",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -5965,4 +6079,101 @@ func hasTailCall(program ir.Program) bool {
 		}
 	}
 	return false
+}
+
+func Test_Compile_MatchExits(t *testing.T) {
+	testCases := map[string]struct {
+		input         string
+		expectedExits int
+	}{
+		"value_arms": {
+			input: `
+				f function<n number -> string> = [
+					match n [
+						0 "zero"
+						_ "other"
+					]
+				]
+				f(1)
+				`,
+			expectedExits: 2,
+		},
+		"guard_arms": {
+			input: `
+				f function<n number -> string> = [
+					match [
+						n > 10 "big"
+						n > 5 "medium"
+						_ "small"
+					]
+				]
+				f(1)
+				`,
+			expectedExits: 3,
+		},
+		"tail_call_arm": {
+			input: `
+				f function<n number -> string> = [
+					match n [
+						0 "done"
+						_ f(n - 1)
+					]
+				]
+				f(1)
+				`,
+			expectedExits: 1,
+		},
+		"nested_match": {
+			input: `
+				f function<n number -> number> = [
+					match n [
+						0 0
+						_ match n > 10 [
+							true 10
+							false 5
+						]
+					]
+				]
+				f(1)
+				`,
+			expectedExits: 3,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			block, err := frontend.Parse(frontend.NewLexer(tc.input))
+			require.NoError(t, err)
+			program, err := frontend.Compile(block)
+			require.NoError(t, err)
+			functionBlock := program.Blocks[1]
+			assert.Equal(t, tc.expectedExits, countExits(functionBlock))
+			assert.False(t, hasCopy(functionBlock))
+			assert.True(t, endsWithUnreachable(functionBlock))
+		})
+	}
+}
+
+func countExits(block ir.BlockInfo) int {
+	count := 0
+	for _, instr := range block.Instructions {
+		if instr.Type == ir.Opcode_Exit {
+			count++
+		}
+	}
+	return count
+}
+
+func hasCopy(block ir.BlockInfo) bool {
+	for _, instr := range block.Instructions {
+		if instr.Type == ir.Opcode_Copy {
+			return true
+		}
+	}
+	return false
+}
+
+func endsWithUnreachable(block ir.BlockInfo) bool {
+	last := block.Instructions[len(block.Instructions)-1]
+	return last.Type == ir.Opcode_Unreachable
 }

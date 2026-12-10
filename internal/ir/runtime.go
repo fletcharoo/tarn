@@ -185,6 +185,8 @@ blockLoop:
 				arg = nextArg
 				parent = function.Env
 				continue blockLoop
+			case Opcode_Unreachable:
+				panic(shared.ErrUnreachable)
 			case Opcode_OuterGet:
 				value := current.ancestor(instr.Param2).registers[instr.Param3].Value
 				b.Registers[instr.Param1].Value = shared.DeepCopy(value)

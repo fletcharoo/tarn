@@ -2354,6 +2354,102 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: true,
 		},
+		"multiple_exits": {
+			input: `
+					start @0
+					  result str
+					  local 5
+					  local 3
+					  local bool
+					  local "big"
+					  local "small"
+					  gt %2 %0 %1
+					  jif %2 :big :small
+					  :big
+					  exit %3
+					  :small
+					  exit %4
+					end
+				`,
+			expected: "big",
+		},
+		"multiple_exits_other_branch": {
+			input: `
+					start @0
+					  result str
+					  local 2
+					  local 3
+					  local bool
+					  local "big"
+					  local "small"
+					  gt %2 %0 %1
+					  jif %2 :big :small
+					  :big
+					  exit %3
+					  :small
+					  exit %4
+					end
+				`,
+			expected: "small",
+		},
+		"ends_with_jump": {
+			input: `
+					start @0
+					  result num
+					  local 0
+					  local 1
+					  local 3
+					  local bool
+					  :loop
+					  add %0 %0 %1
+					  gte %3 %0 %2
+					  jif %3 :done :next
+					  :done
+					  exit %0
+					  :next
+					  jmp :loop
+					end
+				`,
+			expected: float64(3),
+		},
+		"ends_with_jif": {
+			input: `
+					start @0
+					  result str
+					  local 1
+					  local 2
+					  local bool
+					  local "less"
+					  local "not less"
+					  jmp :check
+					  :less
+					  exit %3
+					  :notless
+					  exit %4
+					  :check
+					  lt %2 %0 %1
+					  jif %2 :less :notless
+					end
+				`,
+			expected: "less",
+		},
+		"unreachable_not_reached": {
+			input: `
+					start @0
+					  result str
+					  local true
+					  local "yes"
+					  local "no"
+					  jif %0 :yes :no
+					  :yes
+					  exit %1
+					  :no
+					  exit %2
+					  unreachable
+					end
+				`,
+			expected: "yes",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -3376,6 +3472,37 @@ func Test_ir_ValidateError(t *testing.T) {
 				`,
 			expected: shared.ErrNoExit,
 		},
+		"ends_with_label": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  jmp :end
+					  exit %0
+					  :end
+					end
+				`,
+			expected: shared.ErrNoExit,
+		},
+		"ends_with_non_terminator": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					  add %0 %0 %0
+					end
+				`,
+			expected: shared.ErrNoExit,
+		},
+		"empty_block": {
+			input: `
+					start @0
+					  result num
+					end
+				`,
+			expected: shared.ErrNoExit,
+		},
 		"tail_call_not_function": {
 			input: `
 					start @0
@@ -3462,6 +3589,23 @@ func Test_ir_UnionGetWrongMember(t *testing.T) {
 	err = program.Validate()
 	require.NoError(t, err)
 	assert.PanicsWithValue(t, shared.ErrUnionWrongMember, func() { program.Run() })
+}
+
+func Test_ir_Unreachable(t *testing.T) {
+	input := `
+		start @0
+		  result num
+		  unreachable
+		end
+	`
+
+	l := NewLexer(input)
+	program, err := Parse(l)
+	require.NoError(t, err)
+	program.Preprocess()
+	err = program.Validate()
+	require.NoError(t, err)
+	assert.PanicsWithValue(t, shared.ErrUnreachable, func() { program.Run() })
 }
 
 func Test_ir_CallFunctionNotSet(t *testing.T) {

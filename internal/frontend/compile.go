@@ -1387,8 +1387,6 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 		return ir.KindInfo{}, 0, err
 	}
 
-	resultReg := b.declareRegister(ir.Value{Kind: b.block.ResultKind})
-	endLabel := b.newLabel()
 	var matchKind ir.KindInfo
 	for i, arm := range match.Arms {
 		nextLabel := b.newLabel()
@@ -1410,18 +1408,17 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 		}
 
 		if armReg != -1 {
-			b.addInstruction(ir.MakeInstructionCopy(resultReg, armReg))
-			b.addInstruction(ir.MakeInstructionJump(endLabel))
+			b.addInstruction(ir.MakeInstructionExit(armReg))
 		}
 		b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
 	}
-	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	b.addInstruction(ir.MakeInstructionUnreachable())
 
 	if !isMatchExhaustive(b, match, subjectKind) {
 		return ir.KindInfo{}, 0, shared.ErrMatchNotExhaustive
 	}
 
-	return matchKind, resultReg, nil
+	return matchKind, -1, nil
 }
 
 func (c *Compiler) compileMatchCondition(b *blockBuilder, arm MatchArm, subjectReg int) (int, error) {

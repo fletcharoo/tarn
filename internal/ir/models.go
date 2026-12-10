@@ -44,6 +44,7 @@ const (
 	Opcode_OuterGet
 	Opcode_OuterSet
 	Opcode_TailCall
+	Opcode_Unreachable
 )
 
 type Instruction struct {
@@ -208,6 +209,10 @@ func MakeInstructionOuterSet(param1, param2, param3 int) Instruction {
 
 func MakeInstructionTailCall(param1, param2 int) Instruction {
 	return makeInstruction(Opcode_TailCall, param1, param2, 0)
+}
+
+func MakeInstructionUnreachable() Instruction {
+	return makeInstruction(Opcode_Unreachable, 0, 0, 0)
 }
 
 // Values

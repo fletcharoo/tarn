@@ -366,6 +366,8 @@ func (p *Parser) parseBlock() BlockInfo {
 				p2 = p.parseRegisterLabel()
 			}
 			b.Instructions.Add(MakeInstructionTailCall(p1, p2))
+		case TokenType_Unreachable:
+			b.Instructions.Add(MakeInstructionUnreachable())
 		case TokenType_Identifier:
 			p.fail(shared.ErrUnknownOpcode, tok.Value)
 		default:

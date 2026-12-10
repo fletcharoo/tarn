@@ -159,9 +159,6 @@ func (b BlockInfo) expectSameKind(k1 KindInfo, k2 KindInfo, err error, params ..
 }
 
 func (b BlockInfo) validateBlock(blocks []BlockInfo) {
-	exitFound := false
-	tailCallFound := false
-
 	if b.BlockID == 0 && b.HasParam {
 		b.fail(shared.ErrEntryBlockHasParam)
 	}
@@ -177,13 +174,8 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 	for _, instr := range b.Instructions {
 		switch instr.Type {
 		case Opcode_Exit:
-			if exitFound {
-				b.fail(shared.ErrMultipleExitFound)
-			}
-
 			value := b.getDeclaration(instr.Param1)
 			b.expectSameKind(b.ResultKind, value.Kind, shared.ErrExitKindNotResultKind)
-			exitFound = true
 		case Opcode_Add:
 			b.checkDeclarationNumber(instr.Param1)
 			b.checkDeclarationNumber(instr.Param2)
@@ -343,7 +335,6 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			b.expectSameKind(b.ResultKind, resultKind, shared.ErrTailCallResultKind, instr.Param1)
 
 			b.checkCallArg(instr.Param1, instr.Param2)
-			tailCallFound = true
 		case Opcode_OuterGet:
 			to := b.getDeclaration(instr.Param1)
 			from := b.getOuterDeclaration(blocks, instr.Param2, instr.Param3)
@@ -364,7 +355,15 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 		}
 	}
 
-	if !exitFound && !tailCallFound {
+	if len(b.Instructions) == 0 || !isTerminator(b.Instructions[len(b.Instructions)-1].Type) {
 		b.fail(shared.ErrNoExit)
 	}
+}
+
+func isTerminator(op opcode) bool {
+	switch op {
+	case Opcode_Exit, Opcode_TailCall, Opcode_Jump, Opcode_JumpIf, Opcode_Unreachable:
+		return true
+	}
+	return false
 }
