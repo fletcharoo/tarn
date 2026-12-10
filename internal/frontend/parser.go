@@ -22,7 +22,9 @@ import (
 // expression = unary ( operator unary )*
 // unary      = "not" unary | postfix
 // postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget )*
-// pipeTarget = base ( ".(" expression ")" | "." LABEL | "(" NEWLINE? args? ")" )*
+// pipeTarget = "match" "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
+//            | "each" binding "," binding "[" statements "]"
+//            | base ( ".(" expression ")" | "." LABEL | "(" NEWLINE? args? ")" )*
 // args       = expression NEWLINE? ( "," NEWLINE? expression NEWLINE? )*
 // withFields = "{" NEWLINE? path "=" expression NEWLINE? ( "," NEWLINE? path "=" expression NEWLINE? )* "}"
 // path       = LABEL ( "." LABEL )*
@@ -58,7 +60,9 @@ import (
 // A ";" must be followed by another statement on the same line.
 // "(" is a tuple only if its first expression is directly followed by ",", else a block.
 // "(" directly after a postfix on the same line is a call, not a tuple or block.
-// ":" passes the expression before it as the first arg of the last call in pipeTarget, so "x:f(y).z" is "f(x, y).z". A pipeTarget must contain a call.
+// ":" passes the expression before it as the first arg of the last call in pipeTarget, so "x:f(y).z" is "f(x, y).z". A pipeTarget must contain a call, or be a "match" or "each".
+// ":" "match" uses the piped expression as the match subject, so "x:match [...]" is "match x [...]".
+// ":" "each" iterates over the piped list, so "l:each i, v [...]" is "each i, v in l [...]".
 // A NEWLINE directly before ":" is ignored, so a pipe chain can continue on the next line.
 // "match" directly followed by "[" has no subject; its arms are bool guards.
 // "match" followed by an expression compares the subject against each valueArm's literal.
@@ -484,6 +488,17 @@ func (p *Parser) parsePostfix() Expr {
 }
 
 func (p *Parser) parsePipe(subject Expr) Expr {
+	if p.match(TokenType_Match) {
+		return p.parseMatchArms(subject)
+	}
+
+	if p.match(TokenType_Each) {
+		index := p.parseBinding()
+		p.expect(TokenType_Comma, shared.ErrUnexpectedToken)
+		value := p.parseBinding()
+		return p.parseEachListBody(index, value, subject)
+	}
+
 	target := p.parseBase()
 	for {
 		next, ok := p.parseAccessOrCall(target)
@@ -722,6 +737,10 @@ func (p *Parser) parseMatch() Expr {
 		subject = p.parseExpression()
 	}
 
+	return p.parseMatchArms(subject)
+}
+
+func (p *Parser) parseMatchArms(subject Expr) Expr {
 	p.expect(TokenType_OpenBracket, shared.ErrUnexpectedToken)
 	p.skipNewlines()
 
@@ -788,13 +807,7 @@ func (p *Parser) parseEach() Expr {
 	if p.match(TokenType_Comma) {
 		second := p.parseBinding()
 		p.expect(TokenType_In, shared.ErrUnexpectedToken)
-		list := p.parseExpression()
-		return EachList{
-			Index: first,
-			Value: second,
-			List:  list,
-			Body:  p.parseEachBody(),
-		}
+		return p.parseEachListBody(first, second, p.parseExpression())
 	}
 
 	p.expect(TokenType_In, shared.ErrUnexpectedToken)
@@ -805,6 +818,15 @@ func (p *Parser) parseEach() Expr {
 		Value: first,
 		From:  from,
 		To:    to,
+		Body:  p.parseEachBody(),
+	}
+}
+
+func (p *Parser) parseEachListBody(index string, value string, list Expr) Expr {
+	return EachList{
+		Index: index,
+		Value: value,
+		List:  list,
 		Body:  p.parseEachBody(),
 	}
 }

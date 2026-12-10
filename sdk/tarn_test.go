@@ -3941,6 +3941,122 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(2),
 		},
+		"pipe_match_value": {
+			input: `
+				2:match [
+					0 "zero"
+					2 "two"
+					_ "other"
+				]
+				`,
+			expected: "two",
+		},
+		"pipe_match_default": {
+			input: `
+				5:match [
+					0 "zero"
+					_ "other"
+				]
+				`,
+			expected: "other",
+		},
+		"pipe_match_type": {
+			input: `
+				x number or string = "big"
+				x:match [
+					n number "number"
+					s string s
+				]
+				`,
+			expected: "big",
+		},
+		"pipe_match_after_call": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				4:inc():match [
+					5 "five"
+					_ "other"
+				]
+				`,
+			expected: "five",
+		},
+		"pipe_match_then_pipe": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				1:match [
+					1 10
+					_ 0
+				]:inc()
+				`,
+			expected: float64(11),
+		},
+		"pipe_match_multiline": {
+			input: `
+				2
+					:match [
+						2 "two"
+						_ "other"
+					]
+				`,
+			expected: "two",
+		},
+		"pipe_match_binds_tighter_than_operator": {
+			input: `
+				1 + 2:match [
+					2 10
+					_ 0
+				]
+				`,
+			expected: float64(11),
+		},
+		"pipe_match_tail_call_deep_recursion": {
+			input: `
+				f function<n number -> number> = [
+					n:match [
+						0 0
+						_ (n - 1):f()
+					]
+				]
+				f(100000)
+				`,
+			expected: float64(0),
+		},
+		"pipe_each_values": {
+			input: `
+				sum mutable = 0
+				{1, 2, 3}:each _, value [
+					sum = sum + value
+				]
+				sum
+				`,
+			expected: float64(6),
+		},
+		"pipe_each_indexes": {
+			input: `
+				sum mutable = 0
+				{5, 5, 5}:each i, _ [sum = sum + i]
+				sum
+				`,
+			expected: float64(3),
+		},
+		"pipe_each_after_call": {
+			input: `
+				pair function<n number -> list<number>> = [{n, n}]
+				sum mutable = 0
+				3:pair():each _, v [sum = sum + v]
+				sum
+				`,
+			expected: float64(6),
+		},
+		"pipe_each_variable": {
+			input: `
+				l = {1, 2}
+				sum mutable = 0
+				l:each _, v [sum = sum + v]
+				sum
+				`,
+			expected: float64(3),
+		},
 		"pipe_tail_call_deep_recursion": {
 			input: `
 				f function<n number -> number> = [
@@ -5901,6 +6017,57 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrUnexpectedToken,
 		},
+		"pipe_match_no_arms": {
+			input:    `1:match []`,
+			expected: shared.ErrMatchNoArms,
+		},
+		"pipe_match_named_subject": {
+			input: `
+				x = 1
+				1:match x [
+					_ 0
+				]
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"pipe_match_invalid_pattern": {
+			input: `
+				1:match [
+					{1} "a"
+					_ "b"
+				]
+				`,
+			expected: shared.ErrMatchInvalidPattern,
+		},
+		"pipe_match_pattern_kind": {
+			input: `
+				1:match [
+					"a" 2
+					_ 3
+				]
+				`,
+			expected: shared.ErrMatchPatternKind,
+		},
+		"pipe_match_not_exhaustive": {
+			input: `
+				1:match [
+					1 2
+				]
+				`,
+			expected: shared.ErrMatchNotExhaustive,
+		},
+		"pipe_each_not_list": {
+			input:    `1:each _, v [v]`,
+			expected: shared.ErrEachNotList,
+		},
+		"pipe_each_single_binding": {
+			input:    `{1}:each v [v]`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"pipe_each_with_in": {
+			input:    `{1}:each _, v in {2} [v]`,
+			expected: shared.ErrUnexpectedToken,
+		},
 		"equal_different_kinds": {
 			input:    `1 == "a"`,
 			expected: shared.ErrRegistersNotSameKind,
@@ -6265,6 +6432,29 @@ func Test_Compile_TailCall(t *testing.T) {
 				f(1)
 				`,
 			expectTailCall: true,
+		},
+		"pipe_match_arm": {
+			input: `
+				g function<n number -> number> = [n + 1]
+				f function<n number -> number> = [
+					n:match [
+						0 g(n)
+						_ 1
+					]
+				]
+				f(1)
+				`,
+			expectTailCall: true,
+		},
+		"pipe_each": {
+			input: `
+				g function<n number -> number> = [n]
+				f function<l list<number> -> number> = [
+					l:each _, v [g(v)]
+				]
+				f({1, 2})
+				`,
+			expectTailCall: false,
 		},
 		"assignment_wraps_pipe": {
 			input: `
