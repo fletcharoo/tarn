@@ -12,3 +12,9 @@ Language Design Guidelines:
 7. **Data flows left to right:** Pipes pass the value as the first argument, thus the subject of a function should always be the first argument. This allows code to be written in the order of how it executes.
 8. **Small core, large libraries:** The language only has the bare minimum builtin functionality, the rest lives in libraries written in the language itself.
 9. **One program, multiple backends, same functionality:** Whether the program is being embedded, interpreted, or compiled, it should execute the same and provide the exact same output. This allows for rapid development with an interpreter, and fast performance when compiled.
+
+Buildin Rules:
+For a function to be considered a builtin it must match ALL of the following conditions:
+1. Tarn code can't express it (it needs runtime internals)
+2. It has to work on any type (Tarn has no generics)
+3. It has to give byte-identical results on every backend (interpreted, compiled, embedded)
