@@ -97,6 +97,7 @@ var (
 	ErrDestructureNotTuple    = errors.New("destructured value is not of kind tuple; only tuples can be destructured")
 	ErrDestructureCount       = errors.New("destructure has the wrong number of targets for the tuple")
 	ErrDestructureDuplicate   = errors.New("destructure has duplicate labels; every label in a destructure must be unique")
+	ErrConcatKindMismatch     = errors.New("concat operands are not the same kind; both must be strings or lists of the same kind")
 )
 
 type ParseError struct {

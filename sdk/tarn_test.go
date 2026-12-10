@@ -440,6 +440,87 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: []any{"Picard", "Kirk", "Spock"},
 		},
+		"list_concat_numbers": {
+			input:    `{1, 2, 3}..{4, 5, 6}`,
+			expected: []any{float64(1), float64(2), float64(3), float64(4), float64(5), float64(6)},
+		},
+		"list_concat_equal": {
+			input:    `{1, 2, 3}..{4, 5, 6} == {1, 2, 3, 4, 5, 6}`,
+			expected: true,
+		},
+		"list_concat_strings_append": {
+			input: `
+				names mutable = {"Picard", "Kirk"}
+				names = names..{"Janeway"}
+				names
+				`,
+			expected: []any{"Picard", "Kirk", "Janeway"},
+		},
+		"list_concat_chain": {
+			input:    `{1}..{2}..{3}`,
+			expected: []any{float64(1), float64(2), float64(3)},
+		},
+		"list_concat_self": {
+			input: `
+				l = {1, 2}
+				l..l
+				`,
+			expected: []any{float64(1), float64(2), float64(1), float64(2)},
+		},
+		"list_concat_left_unchanged": {
+			input: `
+				a = {1}
+				b = a..{2}
+				a
+				`,
+			expected: []any{float64(1)},
+		},
+		"list_concat_nested": {
+			input:    `{{1}}..{{2, 3}}`,
+			expected: []any{[]any{float64(1)}, []any{float64(2), float64(3)}},
+		},
+		"list_concat_nested_no_alias": {
+			input: `
+				b mutable = {{2}}
+				c mutable = {{1}}..b
+				c.(1).(0) = 9
+				b
+				`,
+			expected: []any{[]any{float64(2)}},
+		},
+		"list_concat_declared_empty": {
+			input: `
+				l mutable list<number>
+				l = l..{1}
+				l
+				`,
+			expected: []any{float64(1)},
+		},
+		"list_concat_in_each": {
+			input: `
+				crew mutable list<string>
+				each _, name in {"Picard", "Kirk", "Janeway"} [
+					crew = crew..{name}
+				]
+				crew
+				`,
+			expected: []any{"Picard", "Kirk", "Janeway"},
+		},
+		"list_concat_in_function": {
+			input: `
+				f function<l list<number> -> list<number>> = [l..{0}]
+				f({1})
+				`,
+			expected: []any{float64(1), float64(0)},
+		},
+		"list_concat_index": {
+			input:    `({1}..{2}).(1)`,
+			expected: float64(2),
+		},
+		"list_concat_string_still_works": {
+			input:    `"a".."b"`,
+			expected: "ab",
+		},
 		"tuple_single_number": {
 			input: `
 				(55,)
@@ -4093,6 +4174,29 @@ func Test_Run_Error(t *testing.T) {
 		"each_not_list": {
 			input:    `each _, value in 1 [value]`,
 			expected: shared.ErrEachNotList,
+		},
+		"list_concat_kind_mismatch": {
+			input:    `{1}..{"a"}`,
+			expected: shared.ErrConcatKindMismatch,
+		},
+		"list_concat_single_value": {
+			input:    `{1}..2`,
+			expected: shared.ErrConcatKindMismatch,
+		},
+		"list_concat_value_list": {
+			input: `
+				n = 1
+				n..{2}
+				`,
+			expected: shared.ErrConcatKindMismatch,
+		},
+		"list_concat_string_list": {
+			input:    `"a"..{"b"}`,
+			expected: shared.ErrConcatKindMismatch,
+		},
+		"list_concat_nested_depth": {
+			input:    `{{1}}..{1}`,
+			expected: shared.ErrConcatKindMismatch,
 		},
 		"each_range_not_number": {
 			input:    `each i in "a" to 5 [i]`,

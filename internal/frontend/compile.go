@@ -1671,6 +1671,11 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 		return 0, err
 	}
 
+	isListOperand := b.getRegisterKind(left).KindType == ir.Kind_List || b.getRegisterKind(right).KindType == ir.Kind_List
+	if operation.OperatorType == TokenType_Concat && isListOperand {
+		return c.compileListConcat(b, left, right)
+	}
+
 	isEquality := operation.OperatorType == TokenType_DoubleEqual || operation.OperatorType == TokenType_NotEqual
 	if isEquality && containsFunctionKind(b.getRegisterKind(left)) {
 		return 0, shared.ErrFunctionNotComparable
@@ -1715,6 +1720,40 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 
 	b.addInstruction(instr)
 	return instr.Param1, nil
+}
+
+func (c *Compiler) compileListConcat(b *blockBuilder, leftReg int, rightReg int) (int, error) {
+	listKind := b.getRegisterKind(leftReg)
+	if !ir.IsSameKind(listKind, b.getRegisterKind(rightReg)) {
+		return 0, shared.ErrConcatKindMismatch
+	}
+
+	resultReg := b.declareRegister(ir.Value{Kind: listKind})
+	rightCopyReg := b.declareRegister(ir.Value{Kind: listKind})
+	counterReg := b.declareRegister(ir.MakeValueNumber(0))
+	zeroReg := b.declareRegister(ir.MakeValueNumber(0))
+	oneReg := b.declareRegister(ir.MakeValueNumber(1))
+	lengthReg := b.declareRegister(ir.MakeValueNumber(0))
+	conditionReg := b.declareRegister(ir.MakeValueBool(false))
+	valueReg := b.declareRegister(ir.Value{Kind: listKind.Params[0]})
+	loopLabel := b.newLabel()
+	bodyLabel := b.newLabel()
+	endLabel := b.newLabel()
+
+	b.addInstruction(ir.MakeInstructionCopy(resultReg, leftReg))
+	b.addInstruction(ir.MakeInstructionCopy(rightCopyReg, rightReg))
+	b.addInstruction(ir.MakeInstructionCopy(counterReg, zeroReg))
+	b.addInstruction(ir.MakeInstructionLineLabel(loopLabel))
+	b.addInstruction(ir.MakeInstructionListLen(rightCopyReg, lengthReg))
+	b.addInstruction(ir.MakeInstructionLessThan(conditionReg, counterReg, lengthReg))
+	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, bodyLabel, endLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
+	b.addInstruction(ir.MakeInstructionListGet(rightCopyReg, valueReg, counterReg))
+	b.addInstruction(ir.MakeInstructionListAdd(resultReg, valueReg))
+	b.addInstruction(ir.MakeInstructionAdd(counterReg, counterReg, oneReg))
+	b.addInstruction(ir.MakeInstructionJump(loopLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	return resultReg, nil
 }
 
 func (c *Compiler) compileLogicalOperation(b *blockBuilder, operation Operation) (int, error) {
