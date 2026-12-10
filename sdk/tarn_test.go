@@ -3818,6 +3818,141 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: "done",
 		},
+		"pipe_single_param": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				4:inc()
+				`,
+			expected: float64(5),
+		},
+		"pipe_extra_args": {
+			input: `
+				sub function<a number, b number -> number> = [a - b]
+				10:sub(3)
+				`,
+			expected: float64(7),
+		},
+		"pipe_chain": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				double function<n number -> number> = [n * 2]
+				4:inc():double()
+				`,
+			expected: float64(10),
+		},
+		"pipe_multiline_chain": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				4
+					:inc()
+					# comment
+
+					:inc()
+				`,
+			expected: float64(6),
+		},
+		"pipe_tuple_spread": {
+			input: `
+				sub function<a number, b number -> number> = [a - b]
+				(10, 3):sub()
+				`,
+			expected: float64(7),
+		},
+		"pipe_tuple_param_multiple_args": {
+			input: `
+				sum function<t tuple<number, number> -> number> = [t.(0) + t.(1)]
+				1:sum(2)
+				`,
+			expected: float64(3),
+		},
+		"pipe_binds_tighter_than_operator": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				2 * 3:inc()
+				`,
+			expected: float64(8),
+		},
+		"pipe_binds_tighter_than_not": {
+			input: `
+				alwaysFalse function<b bool -> bool> = [false]
+				not true:alwaysFalse()
+				`,
+			expected: true,
+		},
+		"pipe_field_after_call": {
+			input: `
+				point record = [x number y number]
+				mk function<n number -> point> = [{x = n, y = 0}]
+				3:mk().x
+				`,
+			expected: float64(3),
+		},
+		"pipe_index_after_call": {
+			input: `
+				incDec function<n number -> number, number> = [(n - 1, n + 1)]
+				10:incDec().(1)
+				`,
+			expected: float64(11),
+		},
+		"pipe_returned_function": {
+			input: `
+				makeAdder function<n number -> function<m number -> number>> = [
+					add function<m number -> number> = [n + m]
+					add
+				]
+				5:makeAdder(1)()
+				`,
+			expected: float64(6),
+		},
+		"pipe_indexed_function": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				fs = {inc}
+				1:fs.(0)()
+				`,
+			expected: float64(2),
+		},
+		"pipe_record_literal_subject": {
+			input: `
+				point record = [x number y number]
+				area function<p point -> number> = [p.x * p.y]
+				{x = 2, y = 3}:area()
+				`,
+			expected: float64(6),
+		},
+		"pipe_union_param": {
+			input: `
+				f function<v number or string -> string> = [
+					match v [
+						n number "number"
+						s string s
+					]
+				]
+				1:f()
+				`,
+			expected: "number",
+		},
+		"pipe_with_after": {
+			input: `
+				point record = [x number y number]
+				mk function<n number -> point> = [{x = n, y = 0}]
+				p = 3:mk() with {y = 2}
+				p.y
+				`,
+			expected: float64(2),
+		},
+		"pipe_tail_call_deep_recursion": {
+			input: `
+				f function<n number -> number> = [
+					match n [
+						0 0
+						_ (n - 1):f()
+					]
+				]
+				f(100000)
+				`,
+			expected: float64(0),
+		},
 	}
 
 	for name, tc := range testCases {
@@ -5708,6 +5843,64 @@ func Test_Run_Error(t *testing.T) {
 			input:    `f(1`,
 			expected: shared.ErrUnexpectedToken,
 		},
+		"pipe_target_not_call": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				1:inc
+				`,
+			expected: shared.ErrPipeTargetNotCall,
+		},
+		"pipe_target_field_not_call": {
+			input:    `1:a.b`,
+			expected: shared.ErrPipeTargetNotCall,
+		},
+		"pipe_field_on_non_record": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				1:inc().x
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"pipe_not_function": {
+			input: `
+				x = 1
+				2:x()
+				`,
+			expected: shared.ErrNotFunction,
+		},
+		"pipe_into_no_params": {
+			input: `
+				ten function<-> number> = [10]
+				1:ten()
+				`,
+			expected: shared.ErrCallArgCount,
+		},
+		"pipe_too_many_args": {
+			input: `
+				sub function<a number, b number -> number> = [a - b]
+				1:sub(2, 3)
+				`,
+			expected: shared.ErrCallArgCount,
+		},
+		"pipe_wrong_kind": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				"a":inc()
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"pipe_missing_target": {
+			input:    `1:`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"pipe_trailing_colon_newline": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				1:
+				inc()
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
 		"equal_different_kinds": {
 			input:    `1 == "a"`,
 			expected: shared.ErrRegistersNotSameKind,
@@ -6054,6 +6247,30 @@ func Test_Compile_TailCall(t *testing.T) {
 			input: `
 				g function<n number -> number> = [n]
 				g(1)
+				`,
+			expectTailCall: false,
+		},
+		"pipe": {
+			input: `
+				g function<n number -> number> = [n + 1]
+				f function<n number -> number> = [n:g()]
+				f(1)
+				`,
+			expectTailCall: true,
+		},
+		"pipe_chain": {
+			input: `
+				g function<n number -> number> = [n + 1]
+				f function<n number -> number> = [n:g():g()]
+				f(1)
+				`,
+			expectTailCall: true,
+		},
+		"assignment_wraps_pipe": {
+			input: `
+				g function<n number -> number> = [n + 1]
+				f function<n number -> number> = [x = n:g()]
+				f(1)
 				`,
 			expectTailCall: false,
 		},

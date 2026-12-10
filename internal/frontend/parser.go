@@ -21,7 +21,8 @@ import (
 // recordDef  = LABEL "record" "=" "[" NEWLINE? ( ( "use" LABEL | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
 // expression = unary ( operator unary )*
 // unary      = "not" unary | postfix
-// postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" )*
+// postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget )*
+// pipeTarget = base ( ".(" expression ")" | "." LABEL | "(" NEWLINE? args? ")" )*
 // args       = expression NEWLINE? ( "," NEWLINE? expression NEWLINE? )*
 // withFields = "{" NEWLINE? path "=" expression NEWLINE? ( "," NEWLINE? path "=" expression NEWLINE? )* "}"
 // path       = LABEL ( "." LABEL )*
@@ -57,6 +58,8 @@ import (
 // A ";" must be followed by another statement on the same line.
 // "(" is a tuple only if its first expression is directly followed by ",", else a block.
 // "(" directly after a postfix on the same line is a call, not a tuple or block.
+// ":" passes the expression before it as the first arg of the last call in pipeTarget, so "x:f(y).z" is "f(x, y).z". A pipeTarget must contain a call.
+// A NEWLINE directly before ":" is ignored, so a pipe chain can continue on the next line.
 // "match" directly followed by "[" has no subject; its arms are bool guards.
 // "match" followed by an expression compares the subject against each valueArm's literal.
 // A "LABEL type" valueArm matches when the subject is of that type, binding it to LABEL in the arm's expression.
@@ -458,21 +461,8 @@ func (p *Parser) parseUnary() Expr {
 func (p *Parser) parsePostfix() Expr {
 	expr := p.parseBase()
 	for {
-		if p.match(TokenType_OpenListIndex) {
-			index := p.parseExpression()
-			p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
-			expr = Index{
-				Target: expr,
-				Index:  index,
-			}
-			continue
-		}
-
-		if p.match(TokenType_Period) {
-			expr = FieldAccess{
-				Target: expr,
-				Field:  p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
-			}
+		if next, ok := p.parseAccessOrCall(expr); ok {
+			expr = next
 			continue
 		}
 
@@ -484,16 +474,76 @@ func (p *Parser) parsePostfix() Expr {
 			continue
 		}
 
-		if p.match(TokenType_OpenParan) {
-			expr = Call{
-				Target: expr,
-				Args:   p.parseCallArgs(),
-			}
+		if p.match(TokenType_Colon) {
+			expr = p.parsePipe(expr)
 			continue
 		}
 
 		return expr
 	}
+}
+
+func (p *Parser) parsePipe(subject Expr) Expr {
+	target := p.parseBase()
+	for {
+		next, ok := p.parseAccessOrCall(target)
+		if !ok {
+			break
+		}
+		target = next
+	}
+
+	piped, ok := pipeIntoLastCall(subject, target)
+	if !ok {
+		p.fail(shared.ErrPipeTargetNotCall)
+	}
+
+	return piped
+}
+
+func pipeIntoLastCall(subject Expr, target Expr) (Expr, bool) {
+	switch t := target.(type) {
+	case Call:
+		t.Args = append([]Expr{subject}, t.Args...)
+		return t, true
+	case FieldAccess:
+		inner, ok := pipeIntoLastCall(subject, t.Target)
+		t.Target = inner
+		return t, ok
+	case Index:
+		inner, ok := pipeIntoLastCall(subject, t.Target)
+		t.Target = inner
+		return t, ok
+	}
+
+	return target, false
+}
+
+func (p *Parser) parseAccessOrCall(expr Expr) (Expr, bool) {
+	if p.match(TokenType_OpenListIndex) {
+		index := p.parseExpression()
+		p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
+		return Index{
+			Target: expr,
+			Index:  index,
+		}, true
+	}
+
+	if p.match(TokenType_Period) {
+		return FieldAccess{
+			Target: expr,
+			Field:  p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
+		}, true
+	}
+
+	if p.match(TokenType_OpenParan) {
+		return Call{
+			Target: expr,
+			Args:   p.parseCallArgs(),
+		}, true
+	}
+
+	return expr, false
 }
 
 func (p *Parser) parseCallArgs() []Expr {

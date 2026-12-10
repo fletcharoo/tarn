@@ -229,6 +229,9 @@ func (l *Lexer) GetToken() (Token, error) {
 
 		if r == '\n' || r == '\r' {
 			l.skipWhitespace()
+			if next, err := l.peekRune(); err == nil && next == ':' {
+				continue
+			}
 			return Token{Type: TokenType_Newline}, nil
 		}
 
