@@ -11,7 +11,8 @@ import (
 )
 
 type Compiler struct {
-	program ir.Program
+	program     ir.Program
+	nextErrorID int
 }
 
 func Compile(input BlockEval) (ir.Program, error) {
@@ -492,6 +493,10 @@ func (c *Compiler) compileDeclaration(b *blockBuilder, declaration VariableAssig
 		return 0, fmt.Errorf("%w: %s", shared.ErrFunctionNoBody, declaration.Label)
 	}
 
+	if kind.KindType == ir.Kind_Error {
+		return 0, fmt.Errorf("%w: %s", shared.ErrErrorNoMessage, declaration.Label)
+	}
+
 	initialReg, ok := b.lookupRecordDefault(kind)
 	if !ok {
 		initialReg = b.declareRegister(ir.Value{Kind: kind, Value: ir.ZeroValue(kind)})
@@ -717,7 +722,7 @@ func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
 		return resultReg, nil
 	case "length":
 		switch b.getRegisterKind(argReg).KindType {
-		case ir.Kind_String, ir.Kind_List, ir.Kind_Tuple, ir.Kind_Record:
+		case ir.Kind_String, ir.Kind_List, ir.Kind_Tuple, ir.Kind_Record, ir.Kind_Error:
 		default:
 			return 0, shared.ErrLenUnsupportedKind
 		}
@@ -806,12 +811,24 @@ func (c *Compiler) compileNewVariableValue(b *blockBuilder, assign VariableAssig
 		return ir.KindInfo{}, 0, err
 	}
 
+	if message, ok := assign.Value.(StringLiteral); ok && kind.KindType == ir.Kind_Error {
+		return kind, c.compileErrorNew(b, message), nil
+	}
+
 	value, err := c.compileValueAs(b, assign.Value, kind)
 	if err != nil {
 		return ir.KindInfo{}, 0, fmt.Errorf("%w: %s is declared as %s", err, assign.Label, assign.Annotation)
 	}
 
 	return kind, value, nil
+}
+
+func (c *Compiler) compileErrorNew(b *blockBuilder, message StringLiteral) int {
+	messageReg := b.declareRegister(ir.MakeValueString(message.Value))
+	errorReg := b.declareRegister(ir.Value{Kind: ir.MakeKindError()})
+	b.addInstruction(ir.MakeInstructionErrorNew(errorReg, messageReg, c.nextErrorID))
+	c.nextErrorID++
+	return errorReg
 }
 
 func (c *Compiler) compileValueAs(b *blockBuilder, expr Expr, kind ir.KindInfo) (int, error) {
@@ -998,7 +1015,7 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 	}
 
 	switch t.Name {
-	case "number", "string", "bool":
+	case "number", "string", "bool", "error":
 		if len(params) != 0 {
 			return ir.KindInfo{}, fmt.Errorf("%w: %s takes no type parameters", shared.ErrInvalidTypeParams, t)
 		}
@@ -1019,6 +1036,8 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 		return ir.MakeKindString(), nil
 	case "bool":
 		return ir.MakeKindBool(), nil
+	case "error":
+		return ir.MakeKindError(), nil
 	case "list":
 		return ir.MakeKindList(params[0]), nil
 	case "tuple":
@@ -1037,7 +1056,7 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 	return kind, nil
 }
 
-var builtinTypeNames = []string{"number", "string", "bool", "list", "tuple", "record", "function"}
+var builtinTypeNames = []string{"number", "string", "bool", "error", "list", "tuple", "record", "function"}
 
 var builtinFunctionNames = []string{"tostring", "length", "panic"}
 
@@ -1238,13 +1257,13 @@ func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
 
 	targetKind := b.getRegisterKind(targetReg)
 	switch targetKind.KindType {
-	case ir.Kind_List:
+	case ir.Kind_List, ir.Kind_Error:
 		indexReg, err := c.compileExpr(b, index.Index)
 		if err != nil {
 			return 0, err
 		}
 
-		resultReg := b.declareRegister(ir.Value{Kind: targetKind.Params[0]})
+		resultReg := b.declareRegister(ir.Value{Kind: elementKind(targetKind)})
 		b.addInstruction(ir.MakeInstructionListGet(targetReg, resultReg, indexReg))
 		return resultReg, nil
 	case ir.Kind_Tuple:
@@ -1260,6 +1279,13 @@ func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
 	}
 
 	return 0, fmt.Errorf("%w: %T", shared.ErrNotIndexable, index.Target)
+}
+
+func elementKind(kind ir.KindInfo) ir.KindInfo {
+	if kind.KindType == ir.Kind_Error {
+		return kind
+	}
+	return kind.Params[0]
 }
 
 func tupleIndex(tupleKind ir.KindInfo, expr Expr) (int, error) {
@@ -1710,7 +1736,7 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	}
 
 	listKind := b.getRegisterKind(listReg)
-	if listKind.KindType != ir.Kind_List {
+	if listKind.KindType != ir.Kind_List && listKind.KindType != ir.Kind_Error {
 		return 0, shared.ErrEachNotList
 	}
 
@@ -1720,7 +1746,7 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	lengthReg := b.declareRegister(ir.MakeValueNumber(0))
 	conditionReg := b.declareRegister(ir.MakeValueBool(false))
 	indexReg := b.declareRegister(ir.MakeValueNumber(0))
-	valueReg := b.declareRegister(ir.Value{Kind: listKind.Params[0]})
+	valueReg := b.declareRegister(ir.Value{Kind: elementKind(listKind)})
 	loopLabel := b.newLabel()
 	bodyLabel := b.newLabel()
 	endLabel := b.newLabel()
@@ -1822,6 +1848,24 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 		right = b.declareNever(b.getRegisterKind(left))
 	}
 
+	isLeftError := b.getRegisterKind(left).KindType == ir.Kind_Error
+	isRightError := b.getRegisterKind(right).KindType == ir.Kind_Error
+	if operation.OperatorType == TokenType_Concat && (isLeftError || isRightError) {
+		return c.compileErrorConcat(b, left, right)
+	}
+
+	if isLeftError && isRightError {
+		switch operation.OperatorType {
+		case TokenType_DoubleEqual:
+			return c.compileErrorIs(b, left, right), nil
+		case TokenType_NotEqual:
+			isReg := c.compileErrorIs(b, left, right)
+			notReg := b.declareRegister(ir.MakeValueBool(false))
+			b.addInstruction(ir.MakeInstructionNot(notReg, isReg))
+			return notReg, nil
+		}
+	}
+
 	isListOperand := b.getRegisterKind(left).KindType == ir.Kind_List || b.getRegisterKind(right).KindType == ir.Kind_List
 	if operation.OperatorType == TokenType_Concat && isListOperand {
 		return c.compileListConcat(b, left, right)
@@ -1871,6 +1915,28 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 
 	b.addInstruction(instr)
 	return instr.Param1, nil
+}
+
+func (c *Compiler) compileErrorConcat(b *blockBuilder, leftReg int, rightReg int) (int, error) {
+	if b.getRegisterKind(leftReg).KindType != ir.Kind_Error {
+		return 0, shared.ErrConcatKindMismatch
+	}
+
+	switch b.getRegisterKind(rightReg).KindType {
+	case ir.Kind_Error, ir.Kind_String:
+	default:
+		return 0, shared.ErrConcatKindMismatch
+	}
+
+	resultReg := b.declareRegister(ir.Value{Kind: ir.MakeKindError()})
+	b.addInstruction(ir.MakeInstructionErrorConcat(resultReg, leftReg, rightReg))
+	return resultReg, nil
+}
+
+func (c *Compiler) compileErrorIs(b *blockBuilder, leftReg int, rightReg int) int {
+	resultReg := b.declareRegister(ir.MakeValueBool(false))
+	b.addInstruction(ir.MakeInstructionErrorIs(resultReg, leftReg, rightReg))
+	return resultReg
 }
 
 func (c *Compiler) compileListConcat(b *blockBuilder, leftReg int, rightReg int) (int, error) {

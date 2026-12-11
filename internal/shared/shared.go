@@ -104,6 +104,7 @@ var (
 	ErrRegisterNotError       = errors.New("register is not of kind error")
 	ErrErrorIDInvalid         = errors.New("error id is invalid; error ids must be at least 0")
 	ErrErrorPartKind          = errors.New("err_concat right operand is not of kind error or string")
+	ErrErrorNoMessage         = errors.New("error declaration has no message; errors must be declared with a string literal like errFoo error = \"message\"")
 )
 
 type ParseError struct {

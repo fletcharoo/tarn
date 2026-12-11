@@ -4314,6 +4314,222 @@ func Test_Run(t *testing.T) {
 			input:    `false and panic("x")`,
 			expected: false,
 		},
+		"error_declaration": {
+			input: `
+				errA error = "failed"
+				tostring(errA)
+				`,
+			expected: "failed",
+		},
+		"error_concat_part": {
+			input: `
+				errA error = "failed to open file"
+				tostring(errA.."filename")
+				`,
+			expected: "failed to open file: filename",
+		},
+		"error_concat_parts": {
+			input: `
+				errA error = "failed"
+				tostring(errA.."a".."b")
+				`,
+			expected: "failed: a, b",
+		},
+		"error_concat_parenthesised_part": {
+			input: `
+				errA error = "failed"
+				tostring(errA..("n: "..tostring(1)))
+				`,
+			expected: "failed: n: 1",
+		},
+		"error_concat_error": {
+			input: `
+				errFailOpenFile error = "failed to open file"
+				errFailReadFile error = "failed to read file"
+				err mutable = errFailOpenFile.."filename"
+				err = err..errFailReadFile
+				tostring(err)
+				`,
+			expected: "failed to open file: filename; failed to read file",
+		},
+		"error_concat_part_after_wrap": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				tostring(errA..errB.."x")
+				`,
+			expected: "a; b: x",
+		},
+		"error_concat_value_semantics": {
+			input: `
+				errA error = "a"
+				withPart = errA.."x"
+				tostring(errA)
+				`,
+			expected: "a",
+		},
+		"error_equal_same": {
+			input: `
+				errA error = "a"
+				errA == errA
+				`,
+			expected: true,
+		},
+		"error_equal_same_message_different_declaration": {
+			input: `
+				errA error = "a"
+				errB error = "a"
+				errA == errB
+				`,
+			expected: false,
+		},
+		"error_equal_ignores_parts": {
+			input: `
+				errA error = "a"
+				(errA.."x") == (errA.."y")
+				`,
+			expected: true,
+		},
+		"error_equal_shared_id_after_wrap": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				errA..errB == errB
+				`,
+			expected: true,
+		},
+		"error_equal_different": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				errA == errB
+				`,
+			expected: false,
+		},
+		"error_not_equal_same": {
+			input: `
+				errA error = "a"
+				errA..errA != errA
+				`,
+			expected: false,
+		},
+		"error_not_equal_different": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				errA != errB
+				`,
+			expected: true,
+		},
+		"error_length_single": {
+			input: `
+				errA error = "a"
+				length(errA.."x")
+				`,
+			expected: float64(1),
+		},
+		"error_length_joined": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				length(errA..errB)
+				`,
+			expected: float64(2),
+		},
+		"error_index": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				err = errA.."x"..errB
+				tostring(err.(0)).."|"..tostring(err.(1))
+				`,
+			expected: "a: x|b",
+		},
+		"error_index_equal": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				err = errA..errB
+				(err.(1) == errB) and (err.(0) != errB)
+				`,
+			expected: true,
+		},
+		"error_each": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				s mutable = ""
+				each i, e in errA..errB [
+					s = s..tostring(i)..tostring(e)
+				]
+				s
+				`,
+			expected: "0a1b",
+		},
+		"error_each_piped": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				count mutable = 0
+				(errA..errB):each _, e [
+					count = count + length(e)
+				]
+				count
+				`,
+			expected: float64(2),
+		},
+		"error_mutable_reassign": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				err mutable = errA
+				err = errB
+				tostring(err)
+				`,
+			expected: "b",
+		},
+		"error_union_return": {
+			input: `
+				errTooBig error = "too big"
+				f function<n number -> number or error> = [errTooBig..tostring(n)]
+				f(20):match [
+					n number "ok"
+					e error tostring(e)
+				]
+				`,
+			expected: "too big: 20",
+		},
+		"error_union_return_value": {
+			input: `
+				errTooBig error = "too big"
+				f function<n number -> number or error> = [n]
+				f(5):match [
+					n number "ok"
+					e error tostring(e)
+				]
+				`,
+			expected: "ok",
+		},
+		"error_match_guard": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				e = errA.."x"
+				match [
+					e == errB "b"
+					e == errA "a"
+					_ "other"
+				]
+				`,
+			expected: "a",
+		},
+		"error_in_list": {
+			input: `
+				errA error = "a"
+				tostring({errA.."x"})
+				`,
+			expected: "{a: x}",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -6647,6 +6863,88 @@ func Test_Run_Error(t *testing.T) {
 			input:    `tostring`,
 			expected: shared.ErrBuiltinNotValue,
 		},
+		"error_concat_string_error": {
+			input: `
+				errA error = "a"
+				"x"..errA
+				`,
+			expected: shared.ErrConcatKindMismatch,
+		},
+		"error_concat_number": {
+			input: `
+				errA error = "a"
+				errA..1
+				`,
+			expected: shared.ErrConcatKindMismatch,
+		},
+		"error_concat_list": {
+			input: `
+				errA error = "a"
+				errA..{1}
+				`,
+			expected: shared.ErrConcatKindMismatch,
+		},
+		"error_declaration_no_message": {
+			input:    `e error`,
+			expected: shared.ErrErrorNoMessage,
+		},
+		"error_declaration_number": {
+			input:    `e error = 1`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"error_declaration_string_variable": {
+			input: `
+				s = "a"
+				e error = s
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"error_assign_string": {
+			input: `
+				e mutable error = "a"
+				e = "b"
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"error_field_access": {
+			input: `
+				errA error = "a"
+				errA.id
+				`,
+			expected: shared.ErrNotRecord,
+		},
+		"error_index_store": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				err mutable = errA
+				err.(0) = errB
+				`,
+			expected: shared.ErrNotIndexable,
+		},
+		"error_assign_immutable": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				errA = errB
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"error_equal_string": {
+			input: `
+				errA error = "a"
+				errA == "a"
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"error_type_params": {
+			input:    `e error<number> = "a"`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"error_record_name_reserved": {
+			input:    `error record = [x number]`,
+			expected: shared.ErrTypeAlreadyDefined,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -6780,6 +7078,14 @@ func Test_Run_Panic(t *testing.T) {
 		"list_first_element": {
 			input:    `{panic("x"), 1}`,
 			expected: "x",
+		},
+		"error": {
+			input: `
+				errA error = "a"
+				errB error = "b"
+				panic(errA.."x"..errB)
+				`,
+			expected: "a: x; b",
 		},
 	}
 
