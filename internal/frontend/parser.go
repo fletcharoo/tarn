@@ -483,6 +483,11 @@ func (p *Parser) parsePostfix() Expr {
 			continue
 		}
 
+		if p.match(TokenType_Question) {
+			expr = ErrorPropagate{Value: expr}
+			continue
+		}
+
 		return expr
 	}
 }

@@ -105,6 +105,10 @@ var (
 	ErrErrorIDInvalid         = errors.New("error id is invalid; error ids must be at least 0")
 	ErrErrorPartKind          = errors.New("err_concat right operand is not of kind error or string")
 	ErrErrorNoMessage         = errors.New("error declaration has no message; errors must be declared with a string literal like errFoo error = \"message\"")
+
+	ErrPropagateOutsideFunction = errors.New("? is only allowed inside a function")
+	ErrPropagateNotErrorUnion   = errors.New("? operand is not a union with error; ? only works on values like number or error")
+	ErrPropagateResultKind      = errors.New("? is in a function whose result kind can't hold an error; the function must return error or a union with error")
 )
 
 type ParseError struct {

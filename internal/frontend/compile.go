@@ -397,6 +397,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return c.compileCall(b, e)
 	case DestructureAssign:
 		return c.compileDestructureAssign(b, e)
+	case ErrorPropagate:
+		return c.compileErrorPropagate(b, e)
 	default:
 		return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, expr)
 	}
@@ -829,6 +831,79 @@ func (c *Compiler) compileErrorNew(b *blockBuilder, message StringLiteral) int {
 	b.addInstruction(ir.MakeInstructionErrorNew(errorReg, messageReg, c.nextErrorID))
 	c.nextErrorID++
 	return errorReg
+}
+
+func (c *Compiler) compileErrorPropagate(b *blockBuilder, propagate ErrorPropagate) (int, error) {
+	if !b.block.HasParent {
+		return 0, shared.ErrPropagateOutsideFunction
+	}
+
+	unionReg, err := c.compileExpr(b, propagate.Value)
+	if err != nil {
+		return 0, err
+	}
+
+	errorKind := ir.MakeKindError()
+	if !isUnionMember(b.getRegisterKind(unionReg), errorKind) {
+		return 0, shared.ErrPropagateNotErrorUnion
+	}
+
+	resultKind := b.block.ResultKind
+	if !ir.IsSameKind(resultKind, errorKind) && !isUnionMember(resultKind, errorKind) {
+		return 0, shared.ErrPropagateResultKind
+	}
+
+	errorLabel := b.newLabel()
+	successLabel := b.newLabel()
+	errorReg := b.declareRegister(ir.Value{Kind: errorKind})
+	conditionReg := b.declareRegister(ir.MakeValueBool(false))
+	b.addInstruction(ir.MakeInstructionUnionIs(conditionReg, unionReg, errorReg))
+	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, errorLabel, successLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(errorLabel))
+	b.addInstruction(ir.MakeInstructionUnionGet(unionReg, errorReg))
+	exitReg, err := b.convertToKind(resultKind, errorReg)
+	if err != nil {
+		return 0, err
+	}
+	b.addInstruction(ir.MakeInstructionExit(exitReg))
+	b.addInstruction(ir.MakeInstructionLineLabel(successLabel))
+	return b.narrowUnionWithout(unionReg, errorKind), nil
+}
+
+func (b *blockBuilder) narrowUnionWithout(unionReg int, removedKind ir.KindInfo) int {
+	var remainingKinds []ir.KindInfo
+	for _, member := range b.getRegisterKind(unionReg).Params {
+		if !ir.IsSameKind(member, removedKind) {
+			remainingKinds = append(remainingKinds, member)
+		}
+	}
+
+	if len(remainingKinds) == 1 {
+		valueReg := b.declareRegister(ir.Value{Kind: remainingKinds[0]})
+		b.addInstruction(ir.MakeInstructionUnionGet(unionReg, valueReg))
+		return valueReg
+	}
+
+	narrowedReg := b.declareRegister(ir.Value{Kind: ir.MakeKindUnion(remainingKinds)})
+	endLabel := b.newLabel()
+	for i, member := range remainingKinds {
+		nextLabel := b.newLabel()
+		memberReg := b.declareRegister(ir.Value{Kind: member})
+		if i < len(remainingKinds)-1 {
+			memberLabel := b.newLabel()
+			conditionReg := b.declareRegister(ir.MakeValueBool(false))
+			b.addInstruction(ir.MakeInstructionUnionIs(conditionReg, unionReg, memberReg))
+			b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, memberLabel, nextLabel))
+			b.addInstruction(ir.MakeInstructionLineLabel(memberLabel))
+		}
+
+		b.addInstruction(ir.MakeInstructionUnionGet(unionReg, memberReg))
+		b.addInstruction(ir.MakeInstructionUnionSet(narrowedReg, memberReg))
+		b.addInstruction(ir.MakeInstructionJump(endLabel))
+		b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
+	}
+	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	return narrowedReg
 }
 
 func (c *Compiler) compileValueAs(b *blockBuilder, expr Expr, kind ir.KindInfo) (int, error) {

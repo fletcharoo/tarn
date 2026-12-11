@@ -4530,6 +4530,180 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: "{a: x}",
 		},
+		"error_propagate_success": {
+			input: `
+				errBad error = "bad"
+				ok function<-> number or error> = [1]
+				fail function<-> number or error> = [errBad]
+				f function<-> number or error> = [
+					n = ok()?
+					n * 2
+				]
+				f():match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "2",
+		},
+		"error_propagate_error": {
+			input: `
+				errBad error = "bad"
+				ok function<-> number or error> = [1]
+				fail function<-> number or error> = [errBad]
+				f function<-> number or error> = [
+					n = fail()?
+					n * 2
+				]
+				f():match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "bad",
+		},
+		"error_propagate_nested_block": {
+			input: `
+				errBad error = "bad"
+				ok function<-> number or error> = [1]
+				fail function<-> number or error> = [errBad]
+				f function<-> number or error> = [
+					x = (
+						n = fail()?
+						n + 1
+					)
+					x * 10
+				]
+				f():match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "bad",
+		},
+		"error_propagate_match_arm": {
+			input: `
+				errBad error = "bad"
+				ok function<-> number or error> = [1]
+				fail function<-> number or error> = [errBad]
+				f function<go bool -> number or error> = [
+					match go [
+						true fail()? + 1
+						false 0
+					]
+				]
+				f(true):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "bad",
+		},
+		"error_propagate_each_body": {
+			input: `
+				errBad error = "bad"
+				ok function<-> number or error> = [1]
+				fail function<-> number or error> = [errBad]
+				f function<-> number or error> = [
+					total mutable = 0
+					each _, g in {ok, fail} [
+						total = total + g()?
+					]
+					total
+				]
+				f():match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "bad",
+		},
+		"error_propagate_error_result": {
+			input: `
+				errBad error = "bad"
+				ok function<-> number or error> = [1]
+				fail function<-> number or error> = [errBad]
+				check function<-> error> = [
+					n = fail()?
+					errBad..tostring(n)
+				]
+				tostring(check())
+				`,
+			expected: "bad",
+		},
+		"error_propagate_tuple_destructure": {
+			input: `
+				pair function<-> tuple<number, string> or error> = [(1, "a")]
+				f function<-> string or error> = [
+					a, b = pair()?
+					b..tostring(a)
+				]
+				f():match [
+					s string s
+					e error tostring(e)
+				]
+				`,
+			expected: "a1",
+		},
+		"error_propagate_pipe": {
+			input: `
+				errBad error = "bad"
+				ok function<-> number or error> = [1]
+				fail function<-> number or error> = [errBad]
+				f function<-> string or error> = [ok()?:tostring()]
+				f():match [
+					s string s
+					e error tostring(e)
+				]
+				`,
+			expected: "1",
+		},
+		"error_propagate_tail": {
+			input: `
+				errBad error = "bad"
+				ok function<-> number or error> = [1]
+				fail function<-> number or error> = [errBad]
+				f function<-> number or error> = [fail()?]
+				f():match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "bad",
+		},
+		"error_propagate_narrow_union": {
+			input: `
+				read function<-> number or string or error> = ["one"]
+				f function<-> string or error> = [
+					v = read()?
+					v:match [
+						n number tostring(n)
+						s string s
+					]
+				]
+				f():match [
+					s string s
+					e error tostring(e)
+				]
+				`,
+			expected: "one",
+		},
+		"error_propagate_nearest_function": {
+			input: `
+				errBad error = "bad"
+				ok function<-> number or error> = [1]
+				fail function<-> number or error> = [errBad]
+				outer function<-> string> = [
+					inner function<-> number or error> = [fail()?]
+					inner():match [
+						n number "value"
+						e error "inner returned "..tostring(e)
+					]
+				]
+				outer()
+				`,
+			expected: "inner returned bad",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -6945,6 +7119,38 @@ func Test_Run_Error(t *testing.T) {
 			input:    `error record = [x number]`,
 			expected: shared.ErrTypeAlreadyDefined,
 		},
+		"error_propagate_outside_function": {
+			input: `
+				ok function<-> number or error> = [1]
+				x = ok()?
+				`,
+			expected: shared.ErrPropagateOutsideFunction,
+		},
+		"error_propagate_operand_number": {
+			input:    `f function<-> number or error> = [1?]`,
+			expected: shared.ErrPropagateNotErrorUnion,
+		},
+		"error_propagate_operand_error": {
+			input: `
+				errBad error = "bad"
+				f function<-> number or error> = [errBad?]
+				`,
+			expected: shared.ErrPropagateNotErrorUnion,
+		},
+		"error_propagate_operand_union_without_error": {
+			input: `
+				g function<-> number or string> = [1]
+				f function<-> number or error> = [g()?]
+				`,
+			expected: shared.ErrPropagateNotErrorUnion,
+		},
+		"error_propagate_result_kind": {
+			input: `
+				ok function<-> number or error> = [1]
+				f function<-> number> = [ok()?]
+				`,
+			expected: shared.ErrPropagateResultKind,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -7391,4 +7597,20 @@ func hasCopy(block ir.BlockInfo) bool {
 func endsWithUnreachable(block ir.BlockInfo) bool {
 	last := block.Instructions[len(block.Instructions)-1]
 	return last.Type == ir.Opcode_Unreachable
+}
+
+func Test_Compile_ErrorPropagateExits(t *testing.T) {
+	input := `
+		ok function<-> number or error> = [1]
+		f function<-> number or error> = [
+			n = ok()?
+			n * 2
+		]
+		f()
+		`
+	block, err := frontend.Parse(frontend.NewLexer(input))
+	require.NoError(t, err)
+	program, err := frontend.Compile(block)
+	require.NoError(t, err)
+	assert.Equal(t, 2, countExits(program.Blocks[2]))
 }
