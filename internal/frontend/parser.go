@@ -18,7 +18,7 @@ import (
 //            | expression ( "mutable"? type? "=" ( "extern" STRING | expression ) | "mutable"? type )?
 // destructure = target ( "," target )+ "=" expression
 // target     = "_" | LABEL "mutable"? type?
-// recordDef  = LABEL "record" "=" "[" NEWLINE? ( ( "use" LABEL | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
+// recordDef  = LABEL "record" "=" "[" NEWLINE? ( ( "embed" LABEL | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
 // expression = unary ( operator unary )*
 // unary      = "not" unary | postfix
 // postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget )*
@@ -75,8 +75,8 @@ import (
 // "extern" STRING is only valid as the value of a LABEL declared with a function type or error. STRING names the host function or error it refers to.
 // A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
 // A recordDef field's default is evaluated once where the record is defined.
-// A recordDef "use" copies the named record's fields and defaults into the record where it appears. The copy is flat: there is no nested field, and the records are unrelated types.
-// A field name can't repeat across a recordDef's own and "use" fields.
+// A recordDef "embed" copies the named record's fields and defaults into the record where it appears. The copy is flat: there is no nested field, and the records are unrelated types.
+// A field name can't repeat across a recordDef's own and "embed" fields.
 // A destructure assigns each value of a tuple to its target in order. The tuple's length must equal the number of targets.
 // A destructure LABEL target follows the same rules as assigning to a LABEL. A "_" target skips its value. A LABEL can't repeat across targets.
 // A destructure evaluates its expression before assigning any target, so "a, b = (b, a)" swaps the values.
@@ -323,7 +323,7 @@ func (p *Parser) parseRecordFields() []RecordField {
 	var fields []RecordField
 	p.skipNewlines()
 	for !p.match(TokenType_CloseBracket) {
-		if p.match(TokenType_Use) {
+		if p.match(TokenType_Embed) {
 			fields = append(fields, RecordField{
 				Type:     TypeAnnotation{Name: p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value},
 				Embedded: true,

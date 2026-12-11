@@ -64,6 +64,7 @@ const (
 	TokenType_Not
 	TokenType_With
 	TokenType_Use
+	TokenType_Embed
 	TokenType_Arrow
 	TokenType_Question
 	TokenType_Extern
@@ -123,6 +124,7 @@ var (
 		TokenType_Not:              "Not",
 		TokenType_With:             "With",
 		TokenType_Use:              "Use",
+		TokenType_Embed:            "Embed",
 		TokenType_Arrow:            "Arrow",
 		TokenType_Question:         "Question",
 		TokenType_Extern:           "Extern",
@@ -172,6 +174,7 @@ var (
 		"not":     {Type: TokenType_Not},
 		"with":    {Type: TokenType_With},
 		"use":     {Type: TokenType_Use},
+		"embed":   {Type: TokenType_Embed},
 		"extern":  {Type: TokenType_Extern},
 	}
 

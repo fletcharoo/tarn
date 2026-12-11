@@ -2776,7 +2776,7 @@ func Test_Run(t *testing.T) {
 			input: `
 				vector2 record = [x number y number]
 				vector3 record = [
-					use vector2
+					embed vector2
 					z number
 				]
 				v vector3 = {x=1, y=2, z=3}
@@ -2787,7 +2787,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_one_line": {
 			input: `
 				vector2 record = [x number y number]
-				vector3 record = [use vector2 z number]
+				vector3 record = [embed vector2 z number]
 				v vector3 = {x=1, y=2, z=3}
 				v
 				`,
@@ -2798,7 +2798,7 @@ func Test_Run(t *testing.T) {
 				inner record = [x number y number]
 				outer record = [
 					a number
-					use inner
+					embed inner
 					b number
 				]
 				v outer = {a=1, x=2, y=3, b=4}
@@ -2809,7 +2809,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_order_end": {
 			input: `
 				inner record = [x number]
-				outer record = [a number use inner]
+				outer record = [a number embed inner]
 				v outer = {x=2, a=1}
 				v
 				`,
@@ -2820,8 +2820,8 @@ func Test_Run(t *testing.T) {
 				named record = [name string]
 				aged record = [age number]
 				person record = [
-					use named
-					use aged
+					embed named
+					embed aged
 				]
 				p person = {name="bo", age=3}
 				p
@@ -2831,7 +2831,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_only": {
 			input: `
 				point record = [x number]
-				wrapper record = [use point]
+				wrapper record = [embed point]
 				w wrapper = {x=5}
 				w
 				`,
@@ -2840,8 +2840,8 @@ func Test_Run(t *testing.T) {
 		"record_embed_transitive": {
 			input: `
 				a record = [x number]
-				b record = [use a y number]
-				c record = [use b z number]
+				b record = [embed a y number]
+				c record = [embed b z number]
 				v c = {x=1, y=2, z=3}
 				v
 				`,
@@ -2850,7 +2850,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_declared_zero": {
 			input: `
 				vector2 record = [x number y number]
-				vector3 record = [use vector2 z number]
+				vector3 record = [embed vector2 z number]
 				v vector3
 				v
 				`,
@@ -2859,7 +2859,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_defaults": {
 			input: `
 				vector2 record = [x number y number = 5]
-				vector3 record = [use vector2 z number]
+				vector3 record = [embed vector2 z number]
 				v vector3 = {x=1, z=3}
 				v
 				`,
@@ -2868,7 +2868,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_defaults_declared": {
 			input: `
 				vector2 record = [x number = 1 y number = 2]
-				vector3 record = [z number = 3 use vector2]
+				vector3 record = [z number = 3 embed vector2]
 				v vector3
 				v
 				`,
@@ -2877,8 +2877,8 @@ func Test_Run(t *testing.T) {
 		"record_embed_defaults_transitive": {
 			input: `
 				a record = [x number = 1]
-				b record = [use a y number = 2]
-				c record = [use b z number = 3]
+				b record = [embed a y number = 2]
+				c record = [embed b z number = 3]
 				v c
 				v
 				`,
@@ -2888,7 +2888,7 @@ func Test_Run(t *testing.T) {
 			input: `
 				n = 2
 				a record = [x number = n * 3]
-				b record = [use a]
+				b record = [embed a]
 				v b
 				v.x
 				`,
@@ -2898,7 +2898,7 @@ func Test_Run(t *testing.T) {
 			input: `
 				point record = [x number = 4]
 				labeled record = [pt point n string = "hi"]
-				wrapper record = [use labeled]
+				wrapper record = [embed labeled]
 				w wrapper
 				w
 				`,
@@ -2907,7 +2907,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_literal_overrides_default": {
 			input: `
 				a record = [x number = 1]
-				b record = [use a]
+				b record = [embed a]
 				v b = {x=8}
 				v.x
 				`,
@@ -2916,7 +2916,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_source_unchanged": {
 			input: `
 				a record = [x number = 1]
-				b record = [use a y number = 2]
+				b record = [embed a y number = 2]
 				v a
 				v
 				`,
@@ -2925,7 +2925,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_union_field": {
 			input: `
 				a record = [value string or number = 5]
-				b record = [use a]
+				b record = [embed a]
 				v b
 				v.value
 				`,
@@ -2934,7 +2934,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_field_access": {
 			input: `
 				vector2 record = [x number y number]
-				vector3 record = [use vector2 z number]
+				vector3 record = [embed vector2 z number]
 				v vector3 = {x=1, y=2, z=3}
 				v.y
 				`,
@@ -2943,7 +2943,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_field_set": {
 			input: `
 				vector2 record = [x number y number]
-				vector3 record = [use vector2 z number]
+				vector3 record = [embed vector2 z number]
 				v mutable vector3 = {x=1, y=2, z=3}
 				v.x = 9
 				v
@@ -2953,7 +2953,7 @@ func Test_Run(t *testing.T) {
 		"record_embed_with": {
 			input: `
 				vector2 record = [x number y number]
-				vector3 record = [use vector2 z number]
+				vector3 record = [embed vector2 z number]
 				v vector3 = {x=1, y=2, z=3}
 				v with {y=7, z=8}
 				`,
@@ -2963,7 +2963,7 @@ func Test_Run(t *testing.T) {
 			input: `
 				point record = [x number]
 				labeled record = [pt point]
-				wrapper record = [use labeled]
+				wrapper record = [embed labeled]
 				w wrapper = {pt={x=1}}
 				w with {pt.x=9}
 				`,
@@ -2973,7 +2973,7 @@ func Test_Run(t *testing.T) {
 			input: `
 				a record = [x number = 1]
 				v = (
-					b record = [use a y number = 2]
+					b record = [embed a y number = 2]
 					w b
 					w
 				)
@@ -6743,7 +6743,7 @@ func Test_Run_Error(t *testing.T) {
 		"record_embed_duplicate_own_field": {
 			input: `
 				a record = [x number]
-				b record = [use a x number]
+				b record = [embed a x number]
 				1
 				`,
 			expected: shared.ErrRecordDuplicateField,
@@ -6751,7 +6751,7 @@ func Test_Run_Error(t *testing.T) {
 		"record_embed_duplicate_own_field_before": {
 			input: `
 				a record = [x number]
-				b record = [x number use a]
+				b record = [x number embed a]
 				1
 				`,
 			expected: shared.ErrRecordDuplicateField,
@@ -6760,7 +6760,7 @@ func Test_Run_Error(t *testing.T) {
 			input: `
 				a record = [x number]
 				b record = [x string]
-				c record = [use a use b]
+				c record = [embed a embed b]
 				1
 				`,
 			expected: shared.ErrRecordDuplicateField,
@@ -6768,31 +6768,43 @@ func Test_Run_Error(t *testing.T) {
 		"record_embed_same_twice": {
 			input: `
 				a record = [x number]
-				b record = [use a use a]
+				b record = [embed a embed a]
 				1
 				`,
 			expected: shared.ErrRecordDuplicateField,
 		},
 		"record_embed_unknown_type": {
-			input:    `b record = [use a]; 1`,
+			input:    `b record = [embed a]; 1`,
 			expected: shared.ErrUnknownType,
 		},
 		"record_embed_self": {
-			input:    `a record = [x number use a]; 1`,
+			input:    `a record = [x number embed a]; 1`,
 			expected: shared.ErrUnknownType,
 		},
 		"record_embed_builtin_type": {
-			input:    `b record = [use number]; 1`,
+			input:    `b record = [embed number]; 1`,
 			expected: shared.ErrNotRecord,
 		},
 		"record_embed_type_params": {
-			input:    `b record = [use list<number>]; 1`,
+			input:    `b record = [embed list<number>]; 1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_embed_old_use_keyword": {
+			input:    `a record = [x number]; b record = [use a]; 1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_embed_keyword_as_label": {
+			input:    `embed = 1; embed`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"record_embed_missing_label": {
+			input:    `b record = [embed]; 1`,
 			expected: shared.ErrUnexpectedToken,
 		},
 		"record_embed_default": {
 			input: `
 				a record = [x number]
-				b record = [use a = 1]
+				b record = [embed a = 1]
 				1
 				`,
 			expected: shared.ErrUnexpectedToken,
@@ -6808,7 +6820,7 @@ func Test_Run_Error(t *testing.T) {
 		"record_embed_no_nested_field": {
 			input: `
 				vector2 record = [x number y number]
-				vector3 record = [use vector2 z number]
+				vector3 record = [embed vector2 z number]
 				v vector3 = {x=1, y=2, z=3}
 				v.vector2
 				`,
@@ -6817,7 +6829,7 @@ func Test_Run_Error(t *testing.T) {
 		"record_embed_not_subtype": {
 			input: `
 				vector2 record = [x number y number]
-				vector3 record = [use vector2 z number]
+				vector3 record = [embed vector2 z number]
 				v vector3 = {x=1, y=2, z=3}
 				w vector2 = v
 				`,

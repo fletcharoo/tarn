@@ -1334,7 +1334,7 @@ func (b *blockBuilder) resolveRecordFieldKinds(field RecordField) ([]ir.KindInfo
 	}
 
 	if kind.KindType != ir.Kind_Record {
-		return nil, fmt.Errorf("%w: use %s", shared.ErrNotRecord, field.Type)
+		return nil, fmt.Errorf("%w: embed %s", shared.ErrNotRecord, field.Type)
 	}
 
 	return kind.Params, nil
