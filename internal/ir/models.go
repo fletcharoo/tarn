@@ -497,6 +497,11 @@ func MakeValueFunction(functionKind KindInfo) Value {
 	}
 }
 
+type ExternFunction struct {
+	Kind KindInfo
+	Call func(arg any) any
+}
+
 // Blocks
 type BlockInfo struct {
 	BlockID      int
@@ -505,6 +510,9 @@ type BlockInfo struct {
 	ParamKind    KindInfo
 	HasParent    bool
 	ParentID     int
+	IsExtern     bool
+	ExternName   string
+	ExternCall   func(arg any) any
 	Instructions Instructions
 	Registers    []Value
 	Declarations []Value

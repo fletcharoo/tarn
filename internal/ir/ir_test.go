@@ -3295,6 +3295,25 @@ func Test_ir_ParseError(t *testing.T) {
 		input    string
 		expected error
 	}{
+		"extern_duplicate": {
+			input: `
+					start @1
+					  result num
+					  extern "time.now"
+					  extern "time.later"
+					end
+				`,
+			expected: shared.ErrBlockHasExtern,
+		},
+		"extern_missing_name": {
+			input: `
+					start @1
+					  result num
+					  extern
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
 		"union_one_kind": {
 			input: `
 					start @0
@@ -3720,6 +3739,93 @@ func Test_ir_ValidateError(t *testing.T) {
 		input    string
 		expected error
 	}{
+		"extern_has_instruction": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  extern "time.now"
+					  unreachable
+					end
+				`,
+			expected: shared.ErrExternHasBody,
+		},
+		"extern_has_local": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  local 1
+					  extern "time.now"
+					end
+				`,
+			expected: shared.ErrExternHasBody,
+		},
+		"extern_has_parent": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  extern "time.now"
+					end
+				`,
+			expected: shared.ErrExternHasParent,
+		},
+		"entry_block_extern": {
+			input: `
+					start @0
+					  result num
+					  extern "time.now"
+					end
+				`,
+			expected: shared.ErrEntryBlockExtern,
+		},
+		"extern_name_invalid_chars": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  extern "time now"
+					end
+				`,
+			expected: shared.ErrExternNameInvalid,
+		},
+		"extern_name_empty": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  extern ""
+					end
+				`,
+			expected: shared.ErrExternNameInvalid,
+		},
 		"copy_function_kind_mismatch": {
 			input: `
 					start @0
@@ -4977,4 +5083,321 @@ func Test_ir_ErrorIDInvalid(t *testing.T) {
 	program.Preprocess()
 	err := program.Validate()
 	require.ErrorIs(t, err, shared.ErrErrorIDInvalid)
+}
+
+func testExterns() map[string]ExternFunction {
+	return map[string]ExternFunction{
+		"str.length": {
+			Kind: MakeKindFunction([]KindInfo{MakeKindString(), MakeKindNumber()}),
+			Call: func(arg any) any { return float64(len(arg.(string))) },
+		},
+		"time.now": {
+			Kind: MakeKindFunction([]KindInfo{MakeKindNumber()}),
+			Call: func(arg any) any { return float64(42) },
+		},
+		"num.parse": {
+			Kind: MakeKindFunction([]KindInfo{MakeKindString(), MakeKindUnion([]KindInfo{MakeKindNumber(), MakeKindError()})}),
+			Call: func(arg any) any {
+				if arg.(string) == "7" {
+					return shared.UnionValue{Tag: 0, Value: float64(7)}
+				}
+				return shared.UnionValue{Tag: 1, Value: []any{[]any{0, "not a number", []any{}}}}
+			},
+		},
+		"list.clear": {
+			Kind: MakeKindFunction([]KindInfo{MakeKindList(MakeKindNumber()), MakeKindList(MakeKindNumber())}),
+			Call: func(arg any) any {
+				arg.([]any)[0] = float64(99)
+				return []any{}
+			},
+		},
+		"host.fail": {
+			Kind: MakeKindFunction([]KindInfo{MakeKindNumber()}),
+			Call: func(arg any) any { panic(shared.ProgramPanic{Message: "host failed"}) },
+		},
+	}
+}
+
+func Test_ir_Extern(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected any
+	}{
+		"extern_with_param": {
+			input: `
+					start @0
+					  result num
+					  local func<str, num>
+					  local "hello"
+					  local num
+					  func_new %0 @1
+					  call %2 %0 %1
+					  exit %2
+					end
+
+					start @1
+					  result num
+					  param str
+					  extern "str.length"
+					end
+				`,
+			expected: float64(5),
+		},
+		"extern_no_param": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  local num
+					  func_new %0 @1
+					  call %1 %0
+					  exit %1
+					end
+
+					start @1
+					  result num
+					  extern "time.now"
+					end
+				`,
+			expected: float64(42),
+		},
+		"extern_returns_value_union": {
+			input: `
+					start @0
+					  result num
+					  local func<str, union<num, err>>
+					  local "7"
+					  local union<num, err>
+					  local num
+					  func_new %0 @1
+					  call %2 %0 %1
+					  union_get %2 %3
+					  exit %3
+					end
+
+					start @1
+					  result union<num, err>
+					  param str
+					  extern "num.parse"
+					end
+				`,
+			expected: float64(7),
+		},
+		"extern_returns_error_union": {
+			input: `
+					start @0
+					  result str
+					  local func<str, union<num, err>>
+					  local "x"
+					  local union<num, err>
+					  local str
+					  func_new %0 @1
+					  call %2 %0 %1
+					  to_str %3 %2
+					  exit %3
+					end
+
+					start @1
+					  result union<num, err>
+					  param str
+					  extern "num.parse"
+					end
+				`,
+			expected: "not a number",
+		},
+		"extern_tail_call": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  func_new %0 @1
+					  tail_call %0
+					end
+
+					start @1
+					  result num
+					  extern "time.now"
+					end
+				`,
+			expected: float64(42),
+		},
+		"extern_passed_as_arg": {
+			input: `
+					start @0
+					  result num
+					  local func<func<str, num>, num>
+					  local func<str, num>
+					  local num
+					  func_new %0 @1
+					  func_new %1 @2
+					  call %2 %0 %1
+					  exit %2
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  param func<str, num>
+					  local "abc"
+					  local num
+					  call %2 %0 %1
+					  exit %2
+					end
+
+					start @2
+					  result num
+					  param str
+					  extern "str.length"
+					end
+				`,
+			expected: float64(3),
+		},
+		"extern_arg_is_copied": {
+			input: `
+					start @0
+					  result num
+					  local func<list<num>, list<num>>
+					  local list<num>
+					  local 1
+					  local list<num>
+					  local 0
+					  local num
+					  func_new %0 @1
+					  list_new %1
+					  list_add %1 %2
+					  call %3 %0 %1
+					  list_get %1 %5 %4
+					  exit %5
+					end
+
+					start @1
+					  result list<num>
+					  param list<num>
+					  extern "list.clear"
+					end
+				`,
+			expected: float64(1),
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			l := NewLexer(tc.input)
+			program, err := Parse(l)
+			require.NoError(t, err)
+			program.Preprocess()
+			err = program.Validate()
+			require.NoError(t, err)
+			err = program.Link(testExterns())
+			require.NoError(t, err)
+			actual := program.Run()
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
+func Test_ir_LinkError(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected error
+	}{
+		"extern_not_found": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  extern "missing.fn"
+					end
+				`,
+			expected: shared.ErrExternNotFound,
+		},
+		"extern_kind_mismatch": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  param num
+					  extern "str.length"
+					end
+				`,
+			expected: shared.ErrExternKindMismatch,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			l := NewLexer(tc.input)
+			program, err := Parse(l)
+			require.NoError(t, err)
+			program.Preprocess()
+			err = program.Validate()
+			require.NoError(t, err)
+			err = program.Link(testExterns())
+			require.ErrorIs(t, err, tc.expected)
+		})
+	}
+}
+
+func Test_ir_ExternNotLinked(t *testing.T) {
+	input := `
+		start @0
+		  result num
+		  local func<num>
+		  local num
+		  func_new %0 @1
+		  call %1 %0
+		  exit %1
+		end
+
+		start @1
+		  result num
+		  extern "time.now"
+		end
+	`
+
+	l := NewLexer(input)
+	program, err := Parse(l)
+	require.NoError(t, err)
+	program.Preprocess()
+	err = program.Validate()
+	require.NoError(t, err)
+	assert.PanicsWithValue(t, shared.ErrExternNotLinked, func() { program.Run() })
+}
+
+func Test_ir_ExternPanic(t *testing.T) {
+	input := `
+		start @0
+		  result num
+		  local func<num>
+		  local num
+		  func_new %0 @1
+		  call %1 %0
+		  exit %1
+		end
+
+		start @1
+		  result num
+		  extern "host.fail"
+		end
+	`
+
+	l := NewLexer(input)
+	program, err := Parse(l)
+	require.NoError(t, err)
+	program.Preprocess()
+	err = program.Validate()
+	require.NoError(t, err)
+	err = program.Link(testExterns())
+	require.NoError(t, err)
+	assert.PanicsWithValue(t, shared.ProgramPanic{Message: "host failed"}, func() { program.Run() })
 }

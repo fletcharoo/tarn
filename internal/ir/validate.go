@@ -174,6 +174,15 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 		b.fail(shared.ErrEntryBlockHasParent)
 	}
 
+	if b.BlockID == 0 && b.IsExtern {
+		b.fail(shared.ErrEntryBlockExtern)
+	}
+
+	if b.IsExtern {
+		b.validateExternBlock()
+		return
+	}
+
 	if b.HasParent && (b.ParentID < 0 || len(blocks) <= b.ParentID) {
 		b.fail(shared.ErrBlockNotFound, b.ParentID)
 	}
@@ -325,7 +334,7 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			}
 
 			child := blocks[instr.Param2]
-			if !child.HasParent || child.ParentID != b.BlockID {
+			if !child.IsExtern && (!child.HasParent || child.ParentID != b.BlockID) {
 				b.fail(shared.ErrBlockNotChild, instr.Param2)
 			}
 			b.expectSameKind(target.Kind, functionKindOfBlock(child), shared.ErrFunctionKindMismatch, instr.Param1, instr.Param2)
@@ -401,6 +410,40 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 	if len(b.Instructions) == 0 || !isTerminator(b.Instructions[len(b.Instructions)-1].Type) {
 		b.fail(shared.ErrNoExit)
 	}
+}
+
+func (b BlockInfo) validateExternBlock() {
+	if b.HasParent {
+		b.fail(shared.ErrExternHasParent)
+	}
+
+	paramCount := 0
+	if b.HasParam {
+		paramCount = 1
+	}
+	if len(b.Instructions) != 0 || len(b.Declarations) != paramCount {
+		b.fail(shared.ErrExternHasBody)
+	}
+
+	if !isValidExternName(b.ExternName) {
+		b.fail(shared.ErrExternNameInvalid, b.ExternName)
+	}
+}
+
+func isValidExternName(name string) bool {
+	if name == "" {
+		return false
+	}
+
+	for _, r := range name {
+		isLetter := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+		isDigit := r >= '0' && r <= '9'
+		if !isLetter && !isDigit && r != '_' && r != '.' {
+			return false
+		}
+	}
+
+	return true
 }
 
 func isTerminator(op opcode) bool {

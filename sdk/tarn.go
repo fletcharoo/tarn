@@ -19,6 +19,9 @@ func Run(input string) (result any, err error) {
 	if err := program.Validate(); err != nil {
 		return nil, err
 	}
+	if err := program.Link(nil); err != nil {
+		return nil, err
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			programPanic, ok := r.(shared.ProgramPanic)

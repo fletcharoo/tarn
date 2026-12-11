@@ -30,6 +30,13 @@ func (p *Program) Run() any {
 func (p *Program) runBlock(b BlockInfo, arg any, parent *frame) any {
 blockLoop:
 	for {
+		if b.IsExtern {
+			if b.ExternCall == nil {
+				panic(shared.ErrExternNotLinked)
+			}
+			return b.ExternCall(shared.DeepCopy(arg))
+		}
+
 		b.Registers = make([]Value, len(b.Declarations))
 		for i := range len(b.Declarations) {
 			b.Registers[i] = Value{Kind: b.Declarations[i].Kind, Value: shared.DeepCopy(b.Declarations[i].Value)}

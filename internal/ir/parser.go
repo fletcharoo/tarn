@@ -198,6 +198,12 @@ func (p *Parser) parseBlock() BlockInfo {
 			}
 			b.HasParent = true
 			b.ParentID = p.parseBlockLabel()
+		case TokenType_Extern:
+			if b.IsExtern {
+				p.fail(shared.ErrBlockHasExtern)
+			}
+			b.IsExtern = true
+			b.ExternName = p.expect(TokenType_StringLiteral, shared.ErrUnexpectedToken).Value
 		case TokenType_Exit:
 			p1 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionExit(p1))

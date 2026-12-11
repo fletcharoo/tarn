@@ -88,6 +88,7 @@ const (
 	TokenType_ErrorNew
 	TokenType_ErrorConcat
 	TokenType_ErrorIs
+	TokenType_Extern
 	TokenType_EqualSign
 	TokenType_FieldLabel
 	TokenType_Identifier
@@ -162,6 +163,7 @@ var (
 		TokenType_ErrorNew:         "ErrorNew",
 		TokenType_ErrorConcat:      "ErrorConcat",
 		TokenType_ErrorIs:          "ErrorIs",
+		TokenType_Extern:           "Extern",
 		TokenType_EqualSign:        "EqualSign",
 		TokenType_FieldLabel:       "FieldLabel",
 		TokenType_Identifier:       "Identifier",
@@ -227,6 +229,7 @@ var (
 		"err_new":     {Type: TokenType_ErrorNew},
 		"err_concat":  {Type: TokenType_ErrorConcat},
 		"err_is":      {Type: TokenType_ErrorIs},
+		"extern":      {Type: TokenType_Extern},
 	}
 
 	TokenTypeSymbolMap map[rune]Token = map[rune]Token{
