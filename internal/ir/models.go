@@ -47,6 +47,9 @@ const (
 	Opcode_ToString
 	Opcode_Len
 	Opcode_Panic
+	Opcode_ErrorNew
+	Opcode_ErrorConcat
+	Opcode_ErrorIs
 )
 
 type Instruction struct {
@@ -225,6 +228,18 @@ func MakeInstructionPanic(param1 int) Instruction {
 	return makeInstruction(Opcode_Panic, param1, 0, 0)
 }
 
+func MakeInstructionErrorNew(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_ErrorNew, param1, param2, param3)
+}
+
+func MakeInstructionErrorConcat(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_ErrorConcat, param1, param2, param3)
+}
+
+func MakeInstructionErrorIs(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_ErrorIs, param1, param2, param3)
+}
+
 // Values
 type kindType int
 
@@ -238,6 +253,7 @@ const (
 	Kind_Union
 	Kind_Record
 	Kind_Function
+	Kind_Error
 )
 
 type KindInfo struct {
@@ -324,6 +340,12 @@ func MakeKindFunction(paramAndResultKinds []KindInfo) KindInfo {
 	return KindInfo{
 		KindType: Kind_Function,
 		Params:   paramAndResultKinds,
+	}
+}
+
+func MakeKindError() KindInfo {
+	return KindInfo{
+		KindType: Kind_Error,
 	}
 }
 
@@ -452,6 +474,13 @@ func MakeValueUnion(memberKinds []KindInfo, value shared.UnionValue) Value {
 func MakeValueRecord(recordKind KindInfo, value []any) Value {
 	return Value{
 		Kind:  recordKind,
+		Value: value,
+	}
+}
+
+func MakeValueError(value []any) Value {
+	return Value{
+		Kind:  MakeKindError(),
 		Value: value,
 	}
 }

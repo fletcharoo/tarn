@@ -77,6 +77,13 @@ func (b BlockInfo) checkDeclarationBool(regNum int) {
 	}
 }
 
+func (b BlockInfo) checkDeclarationError(regNum int) {
+	value := b.getDeclaration(regNum)
+	if value.Kind.KindType != Kind_Error {
+		b.fail(shared.ErrRegisterNotError, regNum)
+	}
+}
+
 func (b BlockInfo) checkUnionMember(unionRegNum, memberRegNum int) {
 	union := b.getDeclaration(unionRegNum)
 	b.expectKind(union.Kind.KindType, Kind_Union, shared.ErrRegisterNotUnion, unionRegNum)
@@ -229,13 +236,17 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			b.expectSameKind(value.Kind, target.Kind.Params[0], shared.ErrRegisterNotListKind, instr.Param1, instr.Param3)
 		case Opcode_ListGet:
 			from := b.getDeclaration(instr.Param1)
-			b.expectKind(from.Kind.KindType, Kind_List, shared.ErrRegisterNotList, instr.Param1)
-			if len(from.Kind.Params) != 1 {
-				b.fail(shared.ErrListNoSubKind, instr.Param1)
-			}
-
 			to := b.getDeclaration(instr.Param2)
-			b.expectSameKind(to.Kind, from.Kind.Params[0], shared.ErrRegisterNotListKind, instr.Param1, instr.Param2)
+			if from.Kind.KindType == Kind_Error {
+				b.expectKind(to.Kind.KindType, Kind_Error, shared.ErrRegisterNotError, instr.Param2)
+			} else {
+				b.expectKind(from.Kind.KindType, Kind_List, shared.ErrRegisterNotList, instr.Param1)
+				if len(from.Kind.Params) != 1 {
+					b.fail(shared.ErrListNoSubKind, instr.Param1)
+				}
+
+				b.expectSameKind(to.Kind, from.Kind.Params[0], shared.ErrRegisterNotListKind, instr.Param1, instr.Param2)
+			}
 
 			index := b.getDeclaration(instr.Param3)
 			b.expectKind(index.Kind.KindType, Kind_Number, shared.ErrRegisterNotNumber, instr.Param3)
@@ -350,12 +361,31 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			b.checkDeclarationNumber(instr.Param1)
 			source := b.getDeclaration(instr.Param2)
 			switch source.Kind.KindType {
-			case Kind_String, Kind_List, Kind_Tuple, Kind_Record:
+			case Kind_String, Kind_List, Kind_Tuple, Kind_Record, Kind_Error:
 			default:
 				b.fail(shared.ErrLenUnsupportedKind, instr.Param2)
 			}
 		case Opcode_Panic:
 			b.checkDeclarationString(instr.Param1)
+		case Opcode_ErrorNew:
+			b.checkDeclarationError(instr.Param1)
+			b.checkDeclarationString(instr.Param2)
+			if instr.Param3 < 0 {
+				b.fail(shared.ErrErrorIDInvalid, instr.Param3)
+			}
+		case Opcode_ErrorConcat:
+			b.checkDeclarationError(instr.Param1)
+			b.checkDeclarationError(instr.Param2)
+			part := b.getDeclaration(instr.Param3)
+			switch part.Kind.KindType {
+			case Kind_Error, Kind_String:
+			default:
+				b.fail(shared.ErrErrorPartKind, instr.Param3)
+			}
+		case Opcode_ErrorIs:
+			b.checkDeclarationBool(instr.Param1)
+			b.checkDeclarationError(instr.Param2)
+			b.checkDeclarationError(instr.Param3)
 		case Opcode_LineLabel:
 			continue
 		case Opcode_Jump:

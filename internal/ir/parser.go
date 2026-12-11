@@ -179,6 +179,8 @@ func (p *Parser) parseBlock() BlockInfo {
 					b.Declarations = append(b.Declarations, MakeValueRecord(localKind, ZeroValue(localKind).([]any)))
 				case Kind_Function:
 					b.Declarations = append(b.Declarations, MakeValueFunction(localKind))
+				case Kind_Error:
+					b.Declarations = append(b.Declarations, MakeValueError(nil))
 				default:
 					p.fail(shared.ErrUnsupportedKind, localKind.KindType)
 				}
@@ -375,6 +377,21 @@ func (p *Parser) parseBlock() BlockInfo {
 		case TokenType_Panic:
 			p1 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionPanic(p1))
+		case TokenType_ErrorNew:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseErrorID()
+			b.Instructions.Add(MakeInstructionErrorNew(p1, p2, p3))
+		case TokenType_ErrorConcat:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionErrorConcat(p1, p2, p3))
+		case TokenType_ErrorIs:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionErrorIs(p1, p2, p3))
 		case TokenType_Identifier:
 			p.fail(shared.ErrUnknownOpcode, tok.Value)
 		default:
@@ -393,6 +410,8 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 		return MakeKindNumber()
 	case TokenType_BoolType:
 		return MakeKindBool()
+	case TokenType_ErrorType:
+		return MakeKindError()
 	case TokenType_ListType:
 		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
 		subKind := p.parseKind(p.next().Type)
@@ -479,6 +498,13 @@ func (p *Parser) parseDepth() int {
 	depth, err := strconv.Atoi(tok.Value)
 	p.noerr(err)
 	return depth
+}
+
+func (p *Parser) parseErrorID() int {
+	tok := p.expect(TokenType_NumberLiteral, shared.ErrUnexpectedToken)
+	errorID, err := strconv.Atoi(tok.Value)
+	p.noerr(err)
+	return errorID
 }
 
 func (p *Parser) parseFieldLabel(b BlockInfo, recordReg int) int {

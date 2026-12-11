@@ -2807,6 +2807,472 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: "ok",
 		},
+		"err_new": {
+			input: `
+					start @0
+					  result err
+					  local "failed to open file"
+					  local err
+					  err_new %1 %0 0
+					  exit %1
+					end
+				`,
+			expected: []any{[]any{0, "failed to open file", []any{}}},
+		},
+		"err_concat_str": {
+			input: `
+					start @0
+					  result err
+					  local "failed to open file"
+					  local "filename"
+					  local err
+					  err_new %2 %0 0
+					  err_concat %2 %2 %1
+					  exit %2
+					end
+				`,
+			expected: []any{[]any{0, "failed to open file", []any{"filename"}}},
+		},
+		"err_concat_err": {
+			input: `
+					start @0
+					  result err
+					  local "failed to open file"
+					  local "failed to read file"
+					  local err
+					  local err
+					  local err
+					  err_new %2 %0 0
+					  err_new %3 %1 1
+					  err_concat %4 %2 %3
+					  exit %4
+					end
+				`,
+			expected: []any{
+				[]any{0, "failed to open file", []any{}},
+				[]any{1, "failed to read file", []any{}},
+			},
+		},
+		"err_concat_str_after_err_adds_to_last_entry": {
+			input: `
+					start @0
+					  result err
+					  local "failed to open file"
+					  local "failed to read file"
+					  local "x"
+					  local err
+					  local err
+					  err_new %3 %0 0
+					  err_new %4 %1 1
+					  err_concat %3 %3 %4
+					  err_concat %3 %3 %2
+					  exit %3
+					end
+				`,
+			expected: []any{
+				[]any{0, "failed to open file", []any{}},
+				[]any{1, "failed to read file", []any{"x"}},
+			},
+		},
+		"err_concat_keeps_left_source": {
+			input: `
+					start @0
+					  result str
+					  local "failed to open file"
+					  local "filename"
+					  local err
+					  local err
+					  local str
+					  err_new %2 %0 0
+					  err_concat %3 %2 %1
+					  to_str %4 %2
+					  exit %4
+					end
+				`,
+			expected: "failed to open file",
+		},
+		"err_concat_keeps_right_source": {
+			input: `
+					start @0
+					  result str
+					  local "failed to open file"
+					  local "failed to read file"
+					  local "x"
+					  local err
+					  local err
+					  local err
+					  local str
+					  err_new %3 %0 0
+					  err_new %4 %1 1
+					  err_concat %5 %3 %4
+					  err_concat %5 %5 %2
+					  to_str %6 %4
+					  exit %6
+					end
+				`,
+			expected: "failed to read file",
+		},
+		"err_example_to_str": {
+			input: `
+					start @0
+					  result str
+					  local "failed to open file"
+					  local "failed to read file"
+					  local "filename"
+					  local err
+					  local err
+					  local str
+					  err_new %3 %0 0
+					  err_concat %3 %3 %2
+					  err_new %4 %1 1
+					  err_concat %3 %3 %4
+					  to_str %5 %3
+					  exit %5
+					end
+				`,
+			expected: "failed to open file: filename; failed to read file",
+		},
+		"to_str_err_no_parts": {
+			input: `
+					start @0
+					  result str
+					  local "failed to open file"
+					  local err
+					  local str
+					  err_new %1 %0 0
+					  to_str %2 %1
+					  exit %2
+					end
+				`,
+			expected: "failed to open file",
+		},
+		"to_str_err_many_parts": {
+			input: `
+					start @0
+					  result str
+					  local "failed to open file"
+					  local "a"
+					  local "b"
+					  local err
+					  local str
+					  err_new %3 %0 0
+					  err_concat %3 %3 %1
+					  err_concat %3 %3 %2
+					  to_str %4 %3
+					  exit %4
+					end
+				`,
+			expected: "failed to open file: a, b",
+		},
+		"to_str_err_many_entries_with_parts": {
+			input: `
+					start @0
+					  result str
+					  local "m1"
+					  local "m2"
+					  local "m3"
+					  local "p1"
+					  local "p2"
+					  local err
+					  local err
+					  local err
+					  local str
+					  err_new %5 %0 0
+					  err_concat %5 %5 %3
+					  err_concat %5 %5 %4
+					  err_new %6 %1 1
+					  err_new %7 %2 2
+					  err_concat %5 %5 %6
+					  err_concat %5 %5 %7
+					  err_concat %5 %5 %3
+					  err_concat %5 %5 %4
+					  to_str %8 %5
+					  exit %8
+					end
+				`,
+			expected: "m1: p1, p2; m2; m3: p1, p2",
+		},
+		"to_str_err_in_list": {
+			input: `
+					start @0
+					  result str
+					  local "failed to open file"
+					  local "a"
+					  local err
+					  local list<err>
+					  local str
+					  err_new %2 %0 0
+					  err_concat %2 %2 %1
+					  list_new %3
+					  list_add %3 %2
+					  to_str %4 %3
+					  exit %4
+					end
+				`,
+			expected: "{failed to open file: a}",
+		},
+		"err_is_true": {
+			input: `
+					start @0
+					  result bool
+					  local "failed to open file"
+					  local "failed to read file"
+					  local err
+					  local err
+					  local bool
+					  err_new %2 %0 0
+					  err_new %3 %1 1
+					  err_concat %2 %2 %3
+					  err_is %4 %2 %3
+					  exit %4
+					end
+				`,
+			expected: true,
+		},
+		"err_is_symmetric": {
+			input: `
+					start @0
+					  result bool
+					  local "failed to open file"
+					  local "failed to read file"
+					  local err
+					  local err
+					  local bool
+					  err_new %2 %0 0
+					  err_new %3 %1 1
+					  err_concat %2 %2 %3
+					  err_is %4 %3 %2
+					  exit %4
+					end
+				`,
+			expected: true,
+		},
+		"err_is_false": {
+			input: `
+					start @0
+					  result bool
+					  local "failed to open file"
+					  local "failed to read file"
+					  local err
+					  local err
+					  local bool
+					  err_new %2 %0 0
+					  err_new %3 %1 1
+					  err_is %4 %2 %3
+					  exit %4
+					end
+				`,
+			expected: false,
+		},
+		"err_is_ignores_parts": {
+			input: `
+					start @0
+					  result bool
+					  local "failed to open file"
+					  local "filename"
+					  local err
+					  local err
+					  local bool
+					  err_new %2 %0 0
+					  err_concat %3 %2 %1
+					  err_is %4 %3 %2
+					  exit %4
+					end
+				`,
+			expected: true,
+		},
+		"err_is_same_message_different_id": {
+			input: `
+					start @0
+					  result bool
+					  local "failed"
+					  local err
+					  local err
+					  local bool
+					  err_new %1 %0 0
+					  err_new %2 %0 1
+					  err_is %3 %1 %2
+					  exit %3
+					end
+				`,
+			expected: false,
+		},
+		"eq_err_structural": {
+			input: `
+					start @0
+					  result bool
+					  local "failed to open file"
+					  local "filename"
+					  local err
+					  local err
+					  local bool
+					  err_new %2 %0 0
+					  err_concat %3 %2 %1
+					  eq %4 %3 %2
+					  exit %4
+					end
+				`,
+			expected: false,
+		},
+		"len_err": {
+			input: `
+					start @0
+					  result num
+					  local "failed to open file"
+					  local "failed to read file"
+					  local err
+					  local err
+					  local num
+					  err_new %2 %0 0
+					  err_new %3 %1 1
+					  err_concat %2 %2 %3
+					  len %4 %2
+					  exit %4
+					end
+				`,
+			expected: float64(2),
+		},
+		"list_get_err": {
+			input: `
+					start @0
+					  result err
+					  local "failed to open file"
+					  local "failed to read file"
+					  local err
+					  local err
+					  local err
+					  local 1
+					  err_new %2 %0 0
+					  err_new %3 %1 1
+					  err_concat %2 %2 %3
+					  list_get %2 %4 %5
+					  exit %4
+					end
+				`,
+			expected: []any{[]any{1, "failed to read file", []any{}}},
+		},
+		"list_get_err_to_str": {
+			input: `
+					start @0
+					  result str
+					  local "failed to open file"
+					  local "failed to read file"
+					  local "filename"
+					  local err
+					  local err
+					  local err
+					  local 0
+					  local str
+					  err_new %3 %0 0
+					  err_concat %3 %3 %2
+					  err_new %4 %1 1
+					  err_concat %3 %3 %4
+					  list_get %3 %5 %6
+					  to_str %7 %5
+					  exit %7
+					end
+				`,
+			expected: "failed to open file: filename",
+		},
+		"list_get_err_is_declared_error": {
+			input: `
+					start @0
+					  result bool
+					  local "failed to open file"
+					  local "failed to read file"
+					  local err
+					  local err
+					  local err
+					  local 1
+					  local bool
+					  err_new %2 %0 0
+					  err_new %3 %1 1
+					  err_concat %2 %2 %3
+					  list_get %2 %4 %5
+					  err_is %6 %4 %3
+					  exit %6
+					end
+				`,
+			expected: true,
+		},
+		"list_get_err_keeps_source": {
+			input: `
+					start @0
+					  result str
+					  local "failed to open file"
+					  local "a"
+					  local err
+					  local err
+					  local 0
+					  local str
+					  err_new %2 %0 0
+					  list_get %2 %3 %4
+					  err_concat %3 %3 %1
+					  to_str %5 %2
+					  exit %5
+					end
+				`,
+			expected: "failed to open file",
+		},
+		"copy_err": {
+			input: `
+					start @0
+					  result err
+					  local "failed to open file"
+					  local err
+					  local err
+					  err_new %1 %0 0
+					  copy %2 %1
+					  exit %2
+					end
+				`,
+			expected: []any{[]any{0, "failed to open file", []any{}}},
+		},
+		"union_err_member": {
+			input: `
+					start @0
+					  result str
+					  local "failed to open file"
+					  local err
+					  local union<num, err>
+					  local err
+					  local str
+					  err_new %1 %0 0
+					  union_set %2 %1
+					  union_get %2 %3
+					  to_str %4 %3
+					  exit %4
+					end
+				`,
+			expected: "failed to open file",
+		},
+		"call_err_param_and_result": {
+			input: `
+					start @0
+					  result str
+					  local func<err, err>
+					  local "failed to open file"
+					  local err
+					  local err
+					  local str
+					  func_new %0 @1
+					  err_new %2 %1 0
+					  call %3 %0 %2
+					  to_str %4 %3
+					  exit %4
+					end
+
+					start @1
+					  result err
+					  parent @0
+					  param err
+					  local "ctx"
+					  err_concat %0 %0 %1
+					  exit %0
+					end
+				`,
+			expected: "failed to open file: ctx",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -3197,6 +3663,43 @@ func Test_ir_ParseError(t *testing.T) {
 					start @0
 					  result num
 					  panic
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"err_new_missing_id": {
+			input: `
+					start @0
+					  result err
+					  local "failed"
+					  local err
+					  err_new %1 %0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"err_new_id_not_number": {
+			input: `
+					start @0
+					  result err
+					  local "failed"
+					  local err
+					  err_new %1 %0 %0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"err_concat_missing_operand": {
+			input: `
+					start @0
+					  result err
+					  local "failed"
+					  local err
+					  err_new %1 %0 0
+					  err_concat %1 %1
+					  exit %1
 					end
 				`,
 			expected: shared.ErrUnexpectedToken,
@@ -4036,6 +4539,193 @@ func Test_ir_ValidateError(t *testing.T) {
 				`,
 			expected: shared.ErrRegisterNotString,
 		},
+		"err_new_dst_not_err": {
+			input: `
+					start @0
+					  result str
+					  local "failed"
+					  local str
+					  err_new %1 %0 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotError,
+		},
+		"err_new_message_not_str": {
+			input: `
+					start @0
+					  result err
+					  local 1
+					  local err
+					  err_new %1 %0 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotString,
+		},
+		"err_concat_dst_not_err": {
+			input: `
+					start @0
+					  result str
+					  local "failed"
+					  local err
+					  local str
+					  err_new %1 %0 0
+					  err_concat %2 %1 %0
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotError,
+		},
+		"err_concat_left_not_err": {
+			input: `
+					start @0
+					  result err
+					  local "failed"
+					  local err
+					  err_concat %1 %0 %0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotError,
+		},
+		"err_concat_right_num": {
+			input: `
+					start @0
+					  result err
+					  local "failed"
+					  local err
+					  local 1
+					  err_new %1 %0 0
+					  err_concat %1 %1 %2
+					  exit %1
+					end
+				`,
+			expected: shared.ErrErrorPartKind,
+		},
+		"err_concat_right_list": {
+			input: `
+					start @0
+					  result err
+					  local "failed"
+					  local err
+					  local list<str>
+					  err_new %1 %0 0
+					  err_concat %1 %1 %2
+					  exit %1
+					end
+				`,
+			expected: shared.ErrErrorPartKind,
+		},
+		"err_is_dst_not_bool": {
+			input: `
+					start @0
+					  result num
+					  local "failed"
+					  local err
+					  local 1
+					  err_new %1 %0 0
+					  err_is %2 %1 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotBool,
+		},
+		"err_is_operand_not_err": {
+			input: `
+					start @0
+					  result bool
+					  local "failed"
+					  local err
+					  local bool
+					  err_new %1 %0 0
+					  err_is %2 %1 %0
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotError,
+		},
+		"list_get_err_dst_not_err": {
+			input: `
+					start @0
+					  result str
+					  local "failed"
+					  local err
+					  local str
+					  local 0
+					  err_new %1 %0 0
+					  list_get %1 %2 %3
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotError,
+		},
+		"list_get_err_index_not_num": {
+			input: `
+					start @0
+					  result err
+					  local "failed"
+					  local err
+					  local err
+					  err_new %1 %0 0
+					  list_get %1 %2 %0
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"list_set_err": {
+			input: `
+					start @0
+					  result err
+					  local "failed"
+					  local err
+					  local 0
+					  err_new %1 %0 0
+					  list_set %1 %2 %1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotList,
+		},
+		"list_del_err": {
+			input: `
+					start @0
+					  result err
+					  local "failed"
+					  local err
+					  local 0
+					  err_new %1 %0 0
+					  list_del %1 %2
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotList,
+		},
+		"list_add_err": {
+			input: `
+					start @0
+					  result err
+					  local "failed"
+					  local err
+					  err_new %1 %0 0
+					  list_add %1 %1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotList,
+		},
+		"list_new_err": {
+			input: `
+					start @0
+					  result err
+					  local err
+					  list_new %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrListNoSubKind,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -4276,4 +4966,15 @@ func Test_ir_RecordRunTwice(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []any{float64(2)}, program.Run())
 	assert.Equal(t, []any{float64(2)}, program.Run())
+}
+
+func Test_ir_ErrorIDInvalid(t *testing.T) {
+	program := Program{Blocks: []BlockInfo{{
+		ResultKind:   MakeKindError(),
+		Declarations: []Value{MakeValueString("failed"), MakeValueError(nil)},
+		Instructions: Instructions{MakeInstructionErrorNew(1, 0, -1), MakeInstructionExit(1)},
+	}}}
+	program.Preprocess()
+	err := program.Validate()
+	require.ErrorIs(t, err, shared.ErrErrorIDInvalid)
 }

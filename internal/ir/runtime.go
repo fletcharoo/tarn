@@ -86,6 +86,9 @@ blockLoop:
 			case Opcode_ListGet:
 				index := int(b.Registers[instr.Param3].Value.(float64))
 				value := b.Registers[instr.Param1].Value.([]any)[index]
+				if b.Registers[instr.Param1].Kind.KindType == Kind_Error {
+					value = []any{shared.DeepCopy(value)}
+				}
 				b.Registers[instr.Param2].Value = value
 			case Opcode_ListDel:
 				index := int(b.Registers[instr.Param2].Value.(float64))
@@ -201,6 +204,23 @@ blockLoop:
 			case Opcode_Panic:
 				message := b.Registers[instr.Param1].Value.(string)
 				panic(shared.ProgramPanic{Message: message})
+			case Opcode_ErrorNew:
+				message := b.Registers[instr.Param2].Value.(string)
+				b.Registers[instr.Param1].Value = []any{[]any{instr.Param3, message, []any{}}}
+			case Opcode_ErrorConcat:
+				entries := shared.DeepCopy(b.Registers[instr.Param2].Value).([]any)
+				switch right := b.Registers[instr.Param3].Value.(type) {
+				case string:
+					lastEntry := entries[len(entries)-1].([]any)
+					lastEntry[2] = append(lastEntry[2].([]any), right)
+				case []any:
+					entries = append(entries, shared.DeepCopy(right).([]any)...)
+				}
+				b.Registers[instr.Param1].Value = entries
+			case Opcode_ErrorIs:
+				leftEntries := b.Registers[instr.Param2].Value.([]any)
+				rightEntries := b.Registers[instr.Param3].Value.([]any)
+				b.Registers[instr.Param1].Value = errorsShareID(leftEntries, rightEntries)
 			case Opcode_OuterGet:
 				value := current.ancestor(instr.Param2).registers[instr.Param3].Value
 				b.Registers[instr.Param1].Value = shared.DeepCopy(value)
@@ -262,9 +282,39 @@ func formatValue(kind KindInfo, value any, nested bool) string {
 		return formatValue(kind.Params[union.Tag], union.Value, nested)
 	case Kind_Function:
 		return "function"
+	case Kind_Error:
+		entries := value.([]any)
+		renderedEntries := make([]string, len(entries))
+		for i, entry := range entries {
+			entryFields := entry.([]any)
+			message := entryFields[1].(string)
+			entryParts := entryFields[2].([]any)
+			if len(entryParts) == 0 {
+				renderedEntries[i] = message
+				continue
+			}
+			partStrings := make([]string, len(entryParts))
+			for j, part := range entryParts {
+				partStrings[j] = part.(string)
+			}
+			renderedEntries[i] = message + ": " + strings.Join(partStrings, ", ")
+		}
+		return strings.Join(renderedEntries, "; ")
 	}
 
 	return ""
+}
+
+func errorsShareID(leftEntries, rightEntries []any) bool {
+	for _, leftEntry := range leftEntries {
+		for _, rightEntry := range rightEntries {
+			if leftEntry.([]any)[0] == rightEntry.([]any)[0] {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func formatNumber(number float64) string {
@@ -288,7 +338,7 @@ func ZeroValue(k KindInfo) any {
 		return float64(0)
 	case Kind_Bool:
 		return false
-	case Kind_List:
+	case Kind_List, Kind_Error:
 		return make([]any, 0)
 	case Kind_Tuple, Kind_Record:
 		tuple := make([]any, len(k.Params))

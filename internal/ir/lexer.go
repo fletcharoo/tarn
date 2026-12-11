@@ -84,6 +84,10 @@ const (
 	TokenType_ToString
 	TokenType_Len
 	TokenType_Panic
+	TokenType_ErrorType
+	TokenType_ErrorNew
+	TokenType_ErrorConcat
+	TokenType_ErrorIs
 	TokenType_EqualSign
 	TokenType_FieldLabel
 	TokenType_Identifier
@@ -154,6 +158,10 @@ var (
 		TokenType_ToString:         "ToString",
 		TokenType_Len:              "Len",
 		TokenType_Panic:            "Panic",
+		TokenType_ErrorType:        "ErrorType",
+		TokenType_ErrorNew:         "ErrorNew",
+		TokenType_ErrorConcat:      "ErrorConcat",
+		TokenType_ErrorIs:          "ErrorIs",
 		TokenType_EqualSign:        "EqualSign",
 		TokenType_FieldLabel:       "FieldLabel",
 		TokenType_Identifier:       "Identifier",
@@ -215,6 +223,10 @@ var (
 		"to_str":      {Type: TokenType_ToString},
 		"len":         {Type: TokenType_Len},
 		"panic":       {Type: TokenType_Panic},
+		"err":         {Type: TokenType_ErrorType},
+		"err_new":     {Type: TokenType_ErrorNew},
+		"err_concat":  {Type: TokenType_ErrorConcat},
+		"err_is":      {Type: TokenType_ErrorIs},
 	}
 
 	TokenTypeSymbolMap map[rune]Token = map[rune]Token{

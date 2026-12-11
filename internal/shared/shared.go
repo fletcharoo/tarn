@@ -98,9 +98,12 @@ var (
 	ErrDestructureCount       = errors.New("destructure has the wrong number of targets for the tuple")
 	ErrDestructureDuplicate   = errors.New("destructure has duplicate labels; every label in a destructure must be unique")
 	ErrConcatKindMismatch     = errors.New("concat operands are not the same kind; both must be strings or lists of the same kind")
-	ErrLenUnsupportedKind     = errors.New("len source must be a string, list, tuple, or record")
+	ErrLenUnsupportedKind     = errors.New("len source must be a string, list, tuple, record, or error")
 	ErrBuiltinReserved        = errors.New("name is reserved for a builtin function")
 	ErrBuiltinNotValue        = errors.New("builtin function can only be called, not used as a value")
+	ErrRegisterNotError       = errors.New("register is not of kind error")
+	ErrErrorIDInvalid         = errors.New("error id is invalid; error ids must be at least 0")
+	ErrErrorPartKind          = errors.New("err_concat right operand is not of kind error or string")
 )
 
 type ParseError struct {
