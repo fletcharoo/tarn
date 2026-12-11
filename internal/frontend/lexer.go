@@ -31,6 +31,8 @@ const (
 	TokenType_Hyphen
 	TokenType_Asterisk
 	TokenType_ForwardSlash
+	TokenType_Percent
+	TokenType_DoublePercent
 	TokenType_OpenParan
 	TokenType_CloseParan
 	TokenType_OpenBracket
@@ -89,6 +91,8 @@ var (
 		TokenType_Hyphen:           "Hyphen",
 		TokenType_Asterisk:         "Asterisk",
 		TokenType_ForwardSlash:     "ForwardSlash",
+		TokenType_Percent:          "Percent",
+		TokenType_DoublePercent:    "DoublePercent",
 		TokenType_OpenParan:        "OpenParan",
 		TokenType_CloseParan:       "CloseParan",
 		TokenType_OpenBracket:      "OpenBracket",
@@ -129,6 +133,8 @@ var (
 		"-":  {Type: TokenType_Hyphen},
 		"*":  {Type: TokenType_Asterisk},
 		"/":  {Type: TokenType_ForwardSlash},
+		"%":  {Type: TokenType_Percent},
+		"%%": {Type: TokenType_DoublePercent},
 		"(":  {Type: TokenType_OpenParan},
 		")":  {Type: TokenType_CloseParan},
 		"[":  {Type: TokenType_OpenBracket},

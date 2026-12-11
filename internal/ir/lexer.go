@@ -32,6 +32,8 @@ const (
 	TokenType_Sub
 	TokenType_Mul
 	TokenType_Div
+	TokenType_Rem
+	TokenType_Mod
 	TokenType_Concat
 	TokenType_Comma
 	TokenType_Copy
@@ -82,6 +84,7 @@ const (
 	TokenType_TailCall
 	TokenType_Unreachable
 	TokenType_ToString
+	TokenType_ToNumber
 	TokenType_Len
 	TokenType_Panic
 	TokenType_ErrorType
@@ -109,6 +112,8 @@ var (
 		TokenType_Sub:              "Sub",
 		TokenType_Mul:              "Mul",
 		TokenType_Div:              "Div",
+		TokenType_Rem:              "Rem",
+		TokenType_Mod:              "Mod",
 		TokenType_Concat:           "Concat",
 		TokenType_Comma:            "Comma",
 		TokenType_Copy:             "Copy",
@@ -157,6 +162,7 @@ var (
 		TokenType_TailCall:         "TailCall",
 		TokenType_Unreachable:      "Unreachable",
 		TokenType_ToString:         "ToString",
+		TokenType_ToNumber:         "ToNumber",
 		TokenType_Len:              "Len",
 		TokenType_Panic:            "Panic",
 		TokenType_ErrorType:        "ErrorType",
@@ -179,6 +185,8 @@ var (
 		"sub":         {Type: TokenType_Sub},
 		"mul":         {Type: TokenType_Mul},
 		"div":         {Type: TokenType_Div},
+		"rem":         {Type: TokenType_Rem},
+		"mod":         {Type: TokenType_Mod},
 		"concat":      {Type: TokenType_Concat},
 		"copy":        {Type: TokenType_Copy},
 		"str":         {Type: TokenType_StringType},
@@ -223,6 +231,7 @@ var (
 		"tail_call":   {Type: TokenType_TailCall},
 		"unreachable": {Type: TokenType_Unreachable},
 		"to_str":      {Type: TokenType_ToString},
+		"to_num":      {Type: TokenType_ToNumber},
 		"len":         {Type: TokenType_Len},
 		"panic":       {Type: TokenType_Panic},
 		"err":         {Type: TokenType_ErrorType},

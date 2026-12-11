@@ -104,6 +104,8 @@ var (
 	ErrRegisterNotError       = errors.New("register is not of kind error")
 	ErrErrorIDInvalid         = errors.New("error id is invalid; error ids must be at least 0")
 	ErrErrorPartKind          = errors.New("err_concat right operand is not of kind error or string")
+	ErrToNumberDestKind       = errors.New("to_num destination must be a union of exactly number and error")
+	ErrToNumberNotString      = errors.New("tonumber arg must be a string")
 	ErrErrorNoMessage         = errors.New("error declaration has no message; errors must be declared with a string literal like errFoo error = \"message\"")
 	ErrBlockHasExtern         = errors.New("block already has an extern; blocks can have at most 1 extern")
 	ErrEntryBlockExtern       = errors.New("entry block is an extern; block 0 can't be an extern")

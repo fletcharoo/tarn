@@ -208,6 +208,14 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			b.checkDeclarationNumber(instr.Param1)
 			b.checkDeclarationNumber(instr.Param2)
 			b.checkDeclarationNumber(instr.Param3)
+		case Opcode_Remainder:
+			b.checkDeclarationNumber(instr.Param1)
+			b.checkDeclarationNumber(instr.Param2)
+			b.checkDeclarationNumber(instr.Param3)
+		case Opcode_Modulo:
+			b.checkDeclarationNumber(instr.Param1)
+			b.checkDeclarationNumber(instr.Param2)
+			b.checkDeclarationNumber(instr.Param3)
 		case Opcode_Concat:
 			b.checkDeclarationString(instr.Param1)
 			b.checkDeclarationString(instr.Param2)
@@ -366,6 +374,19 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 		case Opcode_ToString:
 			b.checkDeclarationString(instr.Param1)
 			b.getDeclaration(instr.Param2)
+		case Opcode_ToNumber:
+			destination := b.getDeclaration(instr.Param1)
+			isNumberOrError := destination.Kind.KindType == Kind_Union &&
+				len(destination.Kind.Params) == 2 &&
+				unionMemberIndex(destination.Kind, MakeKindNumber()) != -1 &&
+				unionMemberIndex(destination.Kind, MakeKindError()) != -1
+			if !isNumberOrError {
+				b.fail(shared.ErrToNumberDestKind, instr.Param1)
+			}
+			b.checkDeclarationString(instr.Param2)
+			if instr.Param3 < 0 {
+				b.fail(shared.ErrErrorIDInvalid, instr.Param3)
+			}
 		case Opcode_Len:
 			b.checkDeclarationNumber(instr.Param1)
 			source := b.getDeclaration(instr.Param2)

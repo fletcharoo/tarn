@@ -2,6 +2,7 @@ package ir
 
 import (
 	"runtime/debug"
+	"strings"
 	"testing"
 
 	"github.com/fletcharoo/tarn/internal/shared"
@@ -2450,6 +2451,595 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: "yes",
 		},
+		"rem_positive": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  add %5 %0 %3
+					  rem %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "1",
+		},
+		"rem_negative_dividend": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %4 %0 %2
+					  add %5 %0 %3
+					  rem %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "-1",
+		},
+		"rem_negative_divisor": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  sub %5 %0 %3
+					  rem %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "1",
+		},
+		"rem_both_negative": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %4 %0 %2
+					  sub %5 %0 %3
+					  rem %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "-1",
+		},
+		"rem_fraction": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 5.5
+					  local 2
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  add %5 %0 %3
+					  rem %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "1.5",
+		},
+		"rem_zero_divisor": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local 0
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  add %5 %0 %3
+					  rem %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "nan",
+		},
+		"rem_zero_result": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 6
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  add %5 %0 %3
+					  rem %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "0",
+		},
+		"rem_zero_result_negative_dividend": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 6
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %4 %0 %2
+					  add %5 %0 %3
+					  rem %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "-0",
+		},
+		"rem_inf_divisor": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local num
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  div %3 %1 %0
+					  add %5 %0 %3
+					  rem %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "7",
+		},
+		"rem_inf_dividend": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local num
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  div %2 %1 %0
+					  add %4 %0 %2
+					  add %5 %0 %3
+					  rem %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "nan",
+		},
+		"mod_positive": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  add %5 %0 %3
+					  mod %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "1",
+		},
+		"mod_negative_dividend": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %4 %0 %2
+					  add %5 %0 %3
+					  mod %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "2",
+		},
+		"mod_negative_divisor": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  sub %5 %0 %3
+					  mod %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "-2",
+		},
+		"mod_both_negative": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %4 %0 %2
+					  sub %5 %0 %3
+					  mod %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "-1",
+		},
+		"mod_fraction": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 5.5
+					  local 2
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  add %5 %0 %3
+					  mod %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "1.5",
+		},
+		"mod_negative_fraction": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 5.5
+					  local 2
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %4 %0 %2
+					  add %5 %0 %3
+					  mod %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "0.5",
+		},
+		"mod_zero_divisor": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local 0
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  add %5 %0 %3
+					  mod %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "nan",
+		},
+		"mod_zero_result_negative_dividend": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 6
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %4 %0 %2
+					  add %5 %0 %3
+					  mod %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "0",
+		},
+		"mod_zero_result_negative_divisor": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 6
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  sub %5 %0 %3
+					  mod %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "-0",
+		},
+		"mod_inf_divisor": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 7
+					  local num
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %4 %0 %2
+					  div %3 %1 %0
+					  add %5 %0 %3
+					  mod %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "7",
+		},
+		"mod_negative_dividend_inf_divisor": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 1
+					  local 1
+					  local num
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %4 %0 %2
+					  div %3 %1 %0
+					  add %5 %0 %3
+					  mod %6 %4 %5
+					  to_str %7 %6
+					  exit %7
+					end
+				`,
+			expected: "inf",
+		},
+		"to_num_valid": {
+			input: `
+					start @0
+					  result union<num, err>
+					  local "3.5"
+					  local union<num, err>
+					  to_num %1 %0 3
+					  exit %1
+					end
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: float64(3.5)},
+		},
+		"to_num_valid_error_first": {
+			input: `
+					start @0
+					  result union<err, num>
+					  local "-0.25"
+					  local union<err, num>
+					  to_num %1 %0 3
+					  exit %1
+					end
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(-0.25)},
+		},
+		"to_num_whole_number": {
+			input: `
+					start @0
+					  result union<num, err>
+					  local "42"
+					  local union<num, err>
+					  to_num %1 %0 3
+					  exit %1
+					end
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: float64(42)},
+		},
+		"to_num_invalid": {
+			input: `
+					start @0
+					  result union<num, err>
+					  local "abc"
+					  local union<num, err>
+					  to_num %1 %0 3
+					  exit %1
+					end
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: []any{[]any{3, "invalid number", []any{"abc"}}}},
+		},
+		"to_num_invalid_error_first": {
+			input: `
+					start @0
+					  result union<err, num>
+					  local "abc"
+					  local union<err, num>
+					  to_num %1 %0 3
+					  exit %1
+					end
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: []any{[]any{3, "invalid number", []any{"abc"}}}},
+		},
+		"to_num_invalid_renders": {
+			input: `
+					start @0
+					  result str
+					  local "1e5"
+					  local union<num, err>
+					  local str
+					  to_num %1 %0 3
+					  to_str %2 %1
+					  exit %2
+					end
+				`,
+			expected: "invalid number: 1e5",
+		},
+		"to_num_nan": {
+			input: `
+					start @0
+					  result str
+					  local "nan"
+					  local union<num, err>
+					  local str
+					  to_num %1 %0 3
+					  to_str %2 %1
+					  exit %2
+					end
+				`,
+			expected: "nan",
+		},
+		"to_num_inf": {
+			input: `
+					start @0
+					  result str
+					  local "inf"
+					  local union<num, err>
+					  local str
+					  to_num %1 %0 3
+					  to_str %2 %1
+					  exit %2
+					end
+				`,
+			expected: "inf",
+		},
+		"to_num_negative_inf": {
+			input: `
+					start @0
+					  result str
+					  local "-inf"
+					  local union<num, err>
+					  local str
+					  to_num %1 %0 3
+					  to_str %2 %1
+					  exit %2
+					end
+				`,
+			expected: "-inf",
+		},
+		"to_num_negative_zero": {
+			input: `
+					start @0
+					  result str
+					  local "-0"
+					  local union<num, err>
+					  local str
+					  to_num %1 %0 3
+					  to_str %2 %1
+					  exit %2
+					end
+				`,
+			expected: "-0",
+		},
+		"to_num_out_of_range": {
+			input: `
+					start @0
+					  result str
+					  local "1` + strings.Repeat("0", 400) + `"
+					  local union<num, err>
+					  local str
+					  to_num %1 %0 3
+					  to_str %2 %1
+					  exit %2
+					end
+				`,
+			expected: "invalid number: 1" + strings.Repeat("0", 400),
+		},
 		"to_str_str": {
 			input: `
 					start @0
@@ -3384,6 +3974,40 @@ func Test_ir_ParseError(t *testing.T) {
 				`,
 			expected: shared.ErrUnexpectedToken,
 		},
+		"rem_missing_register": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  rem %0 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"mod_missing_register": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  mod %0 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"to_num_missing_error_id": {
+			input: `
+					start @0
+					  result union<num, err>
+					  local "1"
+					  local union<num, err>
+					  to_num %1 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
 		"union_set_missing_register": {
 			input: `
 					start @0
@@ -3739,6 +4363,90 @@ func Test_ir_ValidateError(t *testing.T) {
 		input    string
 		expected error
 	}{
+		"rem_string_operand": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  local "a"
+					  rem %0 %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"rem_string_destination": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  local "a"
+					  rem %1 %0 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"mod_string_operand": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  local "a"
+					  mod %0 %1 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"to_num_destination_not_union": {
+			input: `
+					start @0
+					  result num
+					  local "1"
+					  local num
+					  to_num %1 %0 1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrToNumberDestKind,
+		},
+		"to_num_destination_missing_error": {
+			input: `
+					start @0
+					  result union<num, str>
+					  local "1"
+					  local union<num, str>
+					  to_num %1 %0 1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrToNumberDestKind,
+		},
+		"to_num_destination_extra_member": {
+			input: `
+					start @0
+					  result union<num, err, str>
+					  local "1"
+					  local union<num, err, str>
+					  to_num %1 %0 1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrToNumberDestKind,
+		},
+		"to_num_source_not_string": {
+			input: `
+					start @0
+					  result union<num, err>
+					  local 1
+					  local union<num, err>
+					  to_num %1 %0 1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotString,
+		},
 		"extern_has_instruction": {
 			input: `
 					start @0
@@ -5079,6 +5787,18 @@ func Test_ir_ErrorIDInvalid(t *testing.T) {
 		ResultKind:   MakeKindError(),
 		Declarations: []Value{MakeValueString("failed"), MakeValueError(nil)},
 		Instructions: Instructions{MakeInstructionErrorNew(1, 0, -1), MakeInstructionExit(1)},
+	}}}
+	program.Preprocess()
+	err := program.Validate()
+	require.ErrorIs(t, err, shared.ErrErrorIDInvalid)
+}
+
+func Test_ir_ToNumberErrorIDInvalid(t *testing.T) {
+	numberOrError := MakeKindUnion([]KindInfo{MakeKindNumber(), MakeKindError()})
+	program := Program{Blocks: []BlockInfo{{
+		ResultKind:   numberOrError,
+		Declarations: []Value{MakeValueString("1"), {Kind: numberOrError}},
+		Instructions: Instructions{MakeInstructionToNumber(1, 0, -1), MakeInstructionExit(1)},
 	}}}
 	program.Preprocess()
 	err := program.Validate()

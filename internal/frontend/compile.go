@@ -753,6 +753,21 @@ func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
 		resultReg := b.declareRegister(ir.MakeValueString(""))
 		b.addInstruction(ir.MakeInstructionToString(resultReg, argReg))
 		return resultReg, nil
+	case "tonumber":
+		if b.getRegisterKind(argReg).KindType != ir.Kind_String {
+			return 0, shared.ErrToNumberNotString
+		}
+
+		numberOrError := TypeAnnotation{Members: []TypeAnnotation{{Name: "number"}, {Name: "error"}}}
+		resultKind, err := b.resolveType(numberOrError)
+		if err != nil {
+			return 0, err
+		}
+
+		resultReg := b.declareRegister(ir.Value{Kind: resultKind})
+		b.addInstruction(ir.MakeInstructionToNumber(resultReg, argReg, c.nextErrorID))
+		c.nextErrorID++
+		return resultReg, nil
 	case "length":
 		switch b.getRegisterKind(argReg).KindType {
 		case ir.Kind_String, ir.Kind_List, ir.Kind_Tuple, ir.Kind_Record, ir.Kind_Error:
@@ -1164,7 +1179,7 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 
 var builtinTypeNames = []string{"number", "string", "bool", "error", "list", "tuple", "record", "function"}
 
-var builtinFunctionNames = []string{"tostring", "length", "panic"}
+var builtinFunctionNames = []string{"tostring", "tonumber", "length", "panic"}
 
 func (b *blockBuilder) resolveFunctionType(t TypeAnnotation) (ir.KindInfo, error) {
 	inputKinds := make([]ir.KindInfo, len(t.Inputs))
@@ -1996,6 +2011,12 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	case TokenType_ForwardSlash:
 		param1 := b.declareRegister(ir.MakeValueNumber(0))
 		instr = ir.MakeInstructionDivide(param1, left, right)
+	case TokenType_Percent:
+		param1 := b.declareRegister(ir.MakeValueNumber(0))
+		instr = ir.MakeInstructionRemainder(param1, left, right)
+	case TokenType_DoublePercent:
+		param1 := b.declareRegister(ir.MakeValueNumber(0))
+		instr = ir.MakeInstructionModulo(param1, left, right)
 	case TokenType_Concat:
 		param1 := b.declareRegister(ir.MakeValueString(""))
 		instr = ir.MakeInstructionConcat(param1, left, right)

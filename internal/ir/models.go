@@ -12,6 +12,8 @@ const (
 	Opcode_Subtract
 	Opcode_Multiply
 	Opcode_Divide
+	Opcode_Remainder
+	Opcode_Modulo
 	Opcode_Concat
 	Opcode_Copy
 	Opcode_ListNew
@@ -45,6 +47,7 @@ const (
 	Opcode_TailCall
 	Opcode_Unreachable
 	Opcode_ToString
+	Opcode_ToNumber
 	Opcode_Len
 	Opcode_Panic
 	Opcode_ErrorNew
@@ -86,6 +89,14 @@ func MakeInstructionMultiply(param1, param2, param3 int) Instruction {
 
 func MakeInstructionDivide(param1, param2, param3 int) Instruction {
 	return makeInstruction(Opcode_Divide, param1, param2, param3)
+}
+
+func MakeInstructionRemainder(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_Remainder, param1, param2, param3)
+}
+
+func MakeInstructionModulo(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_Modulo, param1, param2, param3)
 }
 
 func MakeInstructionConcat(param1, param2, param3 int) Instruction {
@@ -218,6 +229,10 @@ func MakeInstructionUnreachable() Instruction {
 
 func MakeInstructionToString(param1, param2 int) Instruction {
 	return makeInstruction(Opcode_ToString, param1, param2, 0)
+}
+
+func MakeInstructionToNumber(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_ToNumber, param1, param2, param3)
 }
 
 func MakeInstructionLen(param1, param2 int) Instruction {

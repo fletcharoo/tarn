@@ -252,6 +252,8 @@ var validOperationSymbols map[tokenType]struct{} = map[tokenType]struct{}{
 	TokenType_Hyphen:           {},
 	TokenType_Asterisk:         {},
 	TokenType_ForwardSlash:     {},
+	TokenType_Percent:          {},
+	TokenType_DoublePercent:    {},
 	TokenType_Concat:           {},
 	TokenType_DoubleEqual:      {},
 	TokenType_NotEqual:         {},

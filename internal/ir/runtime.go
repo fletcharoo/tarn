@@ -2,6 +2,7 @@ package ir
 
 import (
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/fletcharoo/tarn/internal/shared"
 )
+
+var numberFormat = regexp.MustCompile(`^(-?[0-9]+(\.[0-9]+)?|nan|inf|-inf)$`)
 
 type frame struct {
 	registers []Value
@@ -70,6 +73,14 @@ blockLoop:
 				num1 := b.Registers[instr.Param2].Value.(float64)
 				num2 := b.Registers[instr.Param3].Value.(float64)
 				b.Registers[instr.Param1].Value = num1 / num2
+			case Opcode_Remainder:
+				num1 := b.Registers[instr.Param2].Value.(float64)
+				num2 := b.Registers[instr.Param3].Value.(float64)
+				b.Registers[instr.Param1].Value = math.Mod(num1, num2)
+			case Opcode_Modulo:
+				num1 := b.Registers[instr.Param2].Value.(float64)
+				num2 := b.Registers[instr.Param3].Value.(float64)
+				b.Registers[instr.Param1].Value = flooredModulo(num1, num2)
 			case Opcode_Concat:
 				str1 := b.Registers[instr.Param2].Value.(string)
 				str2 := b.Registers[instr.Param3].Value.(string)
@@ -201,6 +212,10 @@ blockLoop:
 			case Opcode_ToString:
 				source := b.Registers[instr.Param2]
 				b.Registers[instr.Param1].Value = formatValue(source.Kind, source.Value, false)
+			case Opcode_ToNumber:
+				destination := b.Registers[instr.Param1]
+				source := b.Registers[instr.Param2].Value.(string)
+				b.Registers[instr.Param1].Value = parseNumber(destination.Kind, source, instr.Param3)
 			case Opcode_Len:
 				switch source := b.Registers[instr.Param2].Value.(type) {
 				case string:
@@ -310,6 +325,30 @@ func formatValue(kind KindInfo, value any, nested bool) string {
 	}
 
 	return ""
+}
+
+func flooredModulo(dividend, divisor float64) float64 {
+	remainder := math.Mod(dividend, divisor)
+	if remainder != 0 && (remainder < 0) != (divisor < 0) {
+		remainder += divisor
+	}
+
+	if remainder == 0 {
+		return math.Copysign(0, divisor)
+	}
+
+	return remainder
+}
+
+func parseNumber(resultKind KindInfo, source string, errorID int) shared.UnionValue {
+	if numberFormat.MatchString(source) {
+		if number, err := strconv.ParseFloat(source, 64); err == nil {
+			return shared.UnionValue{Tag: unionMemberIndex(resultKind, MakeKindNumber()), Value: number}
+		}
+	}
+
+	invalidNumber := []any{[]any{errorID, "invalid number", []any{source}}}
+	return shared.UnionValue{Tag: unionMemberIndex(resultKind, MakeKindError()), Value: invalidNumber}
 }
 
 func errorsShareID(leftEntries, rightEntries []any) bool {

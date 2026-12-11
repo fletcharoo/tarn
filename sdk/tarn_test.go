@@ -4530,6 +4530,336 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: "{a: x}",
 		},
+		"remainder": {
+			input: `
+				7 % 3
+				`,
+			expected: float64(1),
+		},
+		"remainder_negative_dividend": {
+			input: `
+				(0 - 7) % 3
+				`,
+			expected: float64(-1),
+		},
+		"remainder_negative_divisor": {
+			input: `
+				7 % (0 - 3)
+				`,
+			expected: float64(1),
+		},
+		"remainder_fraction": {
+			input: `
+				5.5 % 2
+				`,
+			expected: float64(1.5),
+		},
+		"remainder_zero_divisor": {
+			input: `
+				tostring(7 % 0)
+				`,
+			expected: "nan",
+		},
+		"modulo": {
+			input: `
+				7 %% 3
+				`,
+			expected: float64(1),
+		},
+		"modulo_negative_dividend": {
+			input: `
+				(0 - 7) %% 3
+				`,
+			expected: float64(2),
+		},
+		"modulo_negative_divisor": {
+			input: `
+				7 %% (0 - 3)
+				`,
+			expected: float64(-2),
+		},
+		"modulo_both_negative": {
+			input: `
+				(0 - 7) %% (0 - 3)
+				`,
+			expected: float64(-1),
+		},
+		"modulo_zero_result_negative_dividend": {
+			input: `
+				tostring((0 - 6) %% 3)
+				`,
+			expected: "0",
+		},
+		"modulo_zero_divisor": {
+			input: `
+				tostring(7 %% 0)
+				`,
+			expected: "nan",
+		},
+		"remainder_left_to_right": {
+			input: `
+				7 % 3 + 1
+				`,
+			expected: float64(2),
+		},
+		"modulo_left_to_right": {
+			input: `
+				2 + 7 %% 3
+				`,
+			expected: float64(0),
+		},
+		"remainder_then_modulo": {
+			input: `
+				(0 - 7) % 4 %% 4
+				`,
+			expected: float64(1),
+		},
+		"tonumber_number": {
+			input: `
+				tonumber("3.5"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "3.5",
+		},
+		"tonumber_whole_number": {
+			input: `
+				tonumber("42"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "42",
+		},
+		"tonumber_negative": {
+			input: `
+				tonumber("-0.25"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "-0.25",
+		},
+		"tonumber_nan": {
+			input: `
+				tonumber("nan"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "nan",
+		},
+		"tonumber_inf": {
+			input: `
+				tonumber("inf"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "inf",
+		},
+		"tonumber_negative_inf": {
+			input: `
+				tonumber("-inf"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "-inf",
+		},
+		"tonumber_invalid": {
+			input: `
+				tonumber("abc"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: abc",
+		},
+		"tonumber_empty": {
+			input: `
+				tonumber(""):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: ",
+		},
+		"tonumber_leading_space": {
+			input: `
+				tonumber(" 1"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number:  1",
+		},
+		"tonumber_trailing_space": {
+			input: `
+				tonumber("1 "):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: 1 ",
+		},
+		"tonumber_plus_sign": {
+			input: `
+				tonumber("+1"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: +1",
+		},
+		"tonumber_exponent": {
+			input: `
+				tonumber("1e5"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: 1e5",
+		},
+		"tonumber_leading_decimal": {
+			input: `
+				tonumber(".5"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: .5",
+		},
+		"tonumber_trailing_decimal": {
+			input: `
+				tonumber("5."):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: 5.",
+		},
+		"tonumber_hex": {
+			input: `
+				tonumber("0x1p3"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: 0x1p3",
+		},
+		"tonumber_underscore": {
+			input: `
+				tonumber("1_000"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: 1_000",
+		},
+		"tonumber_capitalised_inf": {
+			input: `
+				tonumber("Inf"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: Inf",
+		},
+		"tonumber_infinity": {
+			input: `
+				tonumber("infinity"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: infinity",
+		},
+		"tonumber_variable": {
+			input: `
+				s = "8"
+				match tonumber(s) [
+					n number n * 2
+					e error 0
+				]
+				`,
+			expected: float64(16),
+		},
+		"tonumber_round_trip": {
+			input: `
+				x = (0 - 1) / 3
+				match tonumber(tostring(x)) [
+					n number n == x
+					e error false
+				]
+				`,
+			expected: true,
+		},
+		"tonumber_piped": {
+			input: `
+				"12":tonumber():match [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(12),
+		},
+		"tonumber_annotated": {
+			input: `
+				x number or error = tonumber("5")
+				match x [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(5),
+		},
+		"tonumber_propagate_success": {
+			input: `
+				double function<s string -> number or error> = [
+					n = tonumber(s)?
+					n * 2
+				]
+				double("4"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "8",
+		},
+		"tonumber_propagate_error": {
+			input: `
+				double function<s string -> number or error> = [
+					n = tonumber(s)?
+					n * 2
+				]
+				double("x"):match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "invalid number: x",
+		},
+		"tonumber_function_result": {
+			input: `
+				parse function<s string -> number or error> = [tonumber(s)]
+				parse("7"):match [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(7),
+		},
+		"tonumber_error_context": {
+			input: `
+				match tonumber("x") [
+					n number ""
+					e error tostring(e..("line 3"))
+				]
+				`,
+			expected: "invalid number: x, line 3",
+		},
 		"error_propagate_success": {
 			input: `
 				errBad error = "bad"
@@ -6972,6 +7302,66 @@ func Test_Run_Error(t *testing.T) {
 		"panic_no_args": {
 			input:    `panic()`,
 			expected: shared.ErrCallArgCount,
+		},
+		"tonumber_not_string": {
+			input: `
+				tonumber(5)
+				`,
+			expected: shared.ErrToNumberNotString,
+		},
+		"tonumber_no_args": {
+			input: `
+				tonumber()
+				`,
+			expected: shared.ErrCallArgCount,
+		},
+		"tonumber_two_args": {
+			input: `
+				tonumber("1", "2")
+				`,
+			expected: shared.ErrCallArgCount,
+		},
+		"tonumber_as_value": {
+			input: `
+				f = tonumber
+				`,
+			expected: shared.ErrBuiltinNotValue,
+		},
+		"tonumber_reserved_variable": {
+			input: `
+				tonumber = 3
+				`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"tonumber_reserved_function": {
+			input: `
+				tonumber function<s string -> number> = [1]
+				`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"tonumber_result_as_number": {
+			input: `
+				tonumber("1") + 1
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"tonumber_result_declared_number": {
+			input: `
+				n number = tonumber("1")
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"remainder_string_operand": {
+			input: `
+				"a" % 2
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"modulo_string_operand": {
+			input: `
+				7 %% "a"
+				`,
+			expected: shared.ErrRegisterNotNumber,
 		},
 		"builtin_reserved_variable": {
 			input:    `length = 3`,

@@ -227,6 +227,16 @@ func (p *Parser) parseBlock() BlockInfo {
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionDivide(p1, p2, p3))
+		case TokenType_Rem:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionRemainder(p1, p2, p3))
+		case TokenType_Mod:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionModulo(p1, p2, p3))
 		case TokenType_Concat:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
@@ -376,6 +386,11 @@ func (p *Parser) parseBlock() BlockInfo {
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionToString(p1, p2))
+		case TokenType_ToNumber:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseErrorID()
+			b.Instructions.Add(MakeInstructionToNumber(p1, p2, p3))
 		case TokenType_Len:
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
