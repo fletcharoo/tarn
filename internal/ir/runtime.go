@@ -1,7 +1,11 @@
 package ir
 
 import (
+	"math"
 	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/fletcharoo/tarn/internal/shared"
 )
@@ -88,9 +92,6 @@ blockLoop:
 				target := b.Registers[instr.Param1].Value.([]any)
 				target = slices.Delete(target, index, index+1)
 				b.Registers[instr.Param1].Value = target
-			case Opcode_ListLen:
-				length := len(b.Registers[instr.Param1].Value.([]any))
-				b.Registers[instr.Param2].Value = float64(length)
 			case Opcode_TupleNew:
 				b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
 			case Opcode_TupleSet:
@@ -187,6 +188,19 @@ blockLoop:
 				continue blockLoop
 			case Opcode_Unreachable:
 				panic(shared.ErrUnreachable)
+			case Opcode_ToString:
+				source := b.Registers[instr.Param2]
+				b.Registers[instr.Param1].Value = formatValue(source.Kind, source.Value, false)
+			case Opcode_Len:
+				switch source := b.Registers[instr.Param2].Value.(type) {
+				case string:
+					b.Registers[instr.Param1].Value = float64(utf8.RuneCountInString(source))
+				case []any:
+					b.Registers[instr.Param1].Value = float64(len(source))
+				}
+			case Opcode_Panic:
+				message := b.Registers[instr.Param1].Value.(string)
+				panic(shared.ProgramPanic{Message: message})
 			case Opcode_OuterGet:
 				value := current.ancestor(instr.Param2).registers[instr.Param3].Value
 				b.Registers[instr.Param1].Value = shared.DeepCopy(value)
@@ -209,6 +223,61 @@ blockLoop:
 
 		return nil
 	}
+}
+
+func formatValue(kind KindInfo, value any, nested bool) string {
+	switch kind.KindType {
+	case Kind_String:
+		if nested {
+			return `"` + value.(string) + `"`
+		}
+		return value.(string)
+	case Kind_Number:
+		return formatNumber(value.(float64))
+	case Kind_Bool:
+		return strconv.FormatBool(value.(bool))
+	case Kind_List:
+		items := value.([]any)
+		parts := make([]string, len(items))
+		for i, item := range items {
+			parts[i] = formatValue(kind.Params[0], item, true)
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	case Kind_Tuple:
+		items := value.([]any)
+		parts := make([]string, len(items))
+		for i, item := range items {
+			parts[i] = formatValue(kind.Params[i], item, true)
+		}
+		return "(" + strings.Join(parts, ", ") + ")"
+	case Kind_Record:
+		fields := value.([]any)
+		parts := make([]string, len(fields))
+		for i, field := range fields {
+			parts[i] = kind.Params[i].FieldName + "=" + formatValue(kind.Params[i], field, true)
+		}
+		return kind.KindName + "{" + strings.Join(parts, ", ") + "}"
+	case Kind_Union:
+		union := value.(shared.UnionValue)
+		return formatValue(kind.Params[union.Tag], union.Value, nested)
+	case Kind_Function:
+		return "function"
+	}
+
+	return ""
+}
+
+func formatNumber(number float64) string {
+	switch {
+	case math.IsNaN(number):
+		return "nan"
+	case math.IsInf(number, 1):
+		return "inf"
+	case math.IsInf(number, -1):
+		return "-inf"
+	}
+
+	return strconv.FormatFloat(number, 'f', -1, 64)
 }
 
 func ZeroValue(k KindInfo) any {

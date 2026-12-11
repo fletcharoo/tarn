@@ -18,7 +18,7 @@ var (
 	ErrVariableNotMutable     = errors.New("attempting to assign an immutable variable")
 	ErrNoBlocks               = errors.New("program has no blocks; program must have at least 1 block")
 	ErrBlockHasResult         = errors.New("block already has a result instruction; blocks must have exactly 1 result instruction")
-	ErrNoExit                 = errors.New("block must end with exit, tail_call, jump, or jif")
+	ErrNoExit                 = errors.New("block must end with exit, tail_call, jmp, jif, unreachable, or panic")
 	ErrExitKindNotResultKind  = errors.New("exit instruction kind does not match block result kind")
 	ErrRegisterOutOfBounds    = errors.New("register number is out of bounds")
 	ErrRegistersNotSameKind   = errors.New("two registers are not the same kind")
@@ -98,10 +98,19 @@ var (
 	ErrDestructureCount       = errors.New("destructure has the wrong number of targets for the tuple")
 	ErrDestructureDuplicate   = errors.New("destructure has duplicate labels; every label in a destructure must be unique")
 	ErrConcatKindMismatch     = errors.New("concat operands are not the same kind; both must be strings or lists of the same kind")
+	ErrLenUnsupportedKind     = errors.New("len source must be a string, list, tuple, or record")
 )
 
 type ParseError struct {
 	Err error
+}
+
+type ProgramPanic struct {
+	Message string
+}
+
+func (p ProgramPanic) Error() string {
+	return "panic: " + p.Message
 }
 
 type UnionValue struct {

@@ -1089,7 +1089,7 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: []any{"world"},
 		},
-		"list_len": {
+		"len_list": {
 			input: `
 					start @0
 					  result num
@@ -1100,7 +1100,7 @@ func Test_ir(t *testing.T) {
 					  list_new %0
 					  list_add %0 %1
 					  list_add %0 %2
-					  list_len %0 %3
+					  len %3 %0
 					  exit %3
 					end
 				`,
@@ -2450,6 +2450,363 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: "yes",
 		},
+		"to_str_str": {
+			input: `
+					start @0
+					  result str
+					  local "hi"
+					  local str
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "hi",
+		},
+		"to_str_whole_number": {
+			input: `
+					start @0
+					  result str
+					  local 10
+					  local str
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "10",
+		},
+		"to_str_fractional_number": {
+			input: `
+					start @0
+					  result str
+					  local 3.14
+					  local str
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "3.14",
+		},
+		"to_str_negative_number": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 0.5
+					  local num
+					  local str
+					  sub %2 %0 %1
+					  to_str %3 %2
+					  exit %3
+					end
+				`,
+			expected: "-0.5",
+		},
+		"to_str_large_number_no_exponent": {
+			input: `
+					start @0
+					  result str
+					  local 1000000000000000000000
+					  local str
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "1000000000000000000000",
+		},
+		"to_str_nan": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local num
+					  local str
+					  div %1 %0 %0
+					  to_str %2 %1
+					  exit %2
+					end
+				`,
+			expected: "nan",
+		},
+		"to_str_inf": {
+			input: `
+					start @0
+					  result str
+					  local 1
+					  local 0
+					  local num
+					  local str
+					  div %2 %0 %1
+					  to_str %3 %2
+					  exit %3
+					end
+				`,
+			expected: "inf",
+		},
+		"to_str_negative_inf": {
+			input: `
+					start @0
+					  result str
+					  local 1
+					  local 0
+					  local num
+					  local str
+					  sub %2 %1 %0
+					  div %2 %2 %1
+					  to_str %3 %2
+					  exit %3
+					end
+				`,
+			expected: "-inf",
+		},
+		"to_str_bool": {
+			input: `
+					start @0
+					  result str
+					  local true
+					  local str
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "true",
+		},
+		"to_str_list_of_str": {
+			input: `
+					start @0
+					  result str
+					  local list<str>
+					  local "a"
+					  local "b"
+					  local str
+					  list_new %0
+					  list_add %0 %1
+					  list_add %0 %2
+					  to_str %3 %0
+					  exit %3
+					end
+				`,
+			expected: `{"a", "b"}`,
+		},
+		"to_str_empty_list": {
+			input: `
+					start @0
+					  result str
+					  local list<num>
+					  local str
+					  list_new %0
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "{}",
+		},
+		"to_str_nested_list": {
+			input: `
+					start @0
+					  result str
+					  local list<list<num>>
+					  local list<num>
+					  local 1
+					  local 2
+					  local str
+					  list_new %0
+					  list_new %1
+					  list_add %1 %2
+					  list_add %1 %3
+					  list_add %0 %1
+					  list_new %1
+					  list_add %0 %1
+					  to_str %4 %0
+					  exit %4
+					end
+				`,
+			expected: "{{1, 2}, {}}",
+		},
+		"to_str_tuple": {
+			input: `
+					start @0
+					  result str
+					  local tuple<num, str>
+					  local 0
+					  local 1
+					  local 0.5
+					  local "a"
+					  local str
+					  tuple_new %0
+					  tuple_set %0 %1 %3
+					  tuple_set %0 %2 %4
+					  to_str %5 %0
+					  exit %5
+					end
+				`,
+			expected: `(0.5, "a")`,
+		},
+		"to_str_record": {
+			input: `
+					start @0
+					  result str
+					  local record<person = .name str, .age num>
+					  local "Ada"
+					  local 36
+					  local str
+					  record_new %0
+					  record_set %0 .name %1
+					  record_set %0 .age %2
+					  to_str %3 %0
+					  exit %3
+					end
+				`,
+			expected: `person{name="Ada", age=36}`,
+		},
+		"to_str_union_str_raw": {
+			input: `
+					start @0
+					  result str
+					  local union<str, num>
+					  local "hi"
+					  local str
+					  union_set %0 %1
+					  to_str %2 %0
+					  exit %2
+					end
+				`,
+			expected: "hi",
+		},
+		"to_str_list_of_union": {
+			input: `
+					start @0
+					  result str
+					  local list<union<str, num>>
+					  local union<str, num>
+					  local "a"
+					  local 1
+					  local str
+					  list_new %0
+					  union_set %1 %2
+					  list_add %0 %1
+					  union_set %1 %3
+					  list_add %0 %1
+					  to_str %4 %0
+					  exit %4
+					end
+				`,
+			expected: `{"a", 1}`,
+		},
+		"to_str_function": {
+			input: `
+					start @0
+					  result str
+					  local func<num>
+					  local str
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "function",
+		},
+		"len_str": {
+			input: `
+					start @0
+					  result num
+					  local "hello"
+					  local num
+					  len %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(5),
+		},
+		"len_str_empty": {
+			input: `
+					start @0
+					  result num
+					  local ""
+					  local num
+					  len %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(0),
+		},
+		"len_str_multibyte": {
+			input: `
+					start @0
+					  result num
+					  local "héllo"
+					  local num
+					  len %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(5),
+		},
+		"len_str_emoji_modifier": {
+			input: `
+					start @0
+					  result num
+					  local "👍🏽"
+					  local num
+					  len %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(2),
+		},
+		"len_list_empty": {
+			input: `
+					start @0
+					  result num
+					  local list<num>
+					  local num
+					  list_new %0
+					  len %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(0),
+		},
+		"len_tuple": {
+			input: `
+					start @0
+					  result num
+					  local tuple<num, str, bool>
+					  local num
+					  tuple_new %0
+					  len %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(3),
+		},
+		"len_record": {
+			input: `
+					start @0
+					  result num
+					  local record<point = .x num, .y num>
+					  local num
+					  record_new %0
+					  len %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(2),
+		},
+		"panic_branch_not_taken": {
+			input: `
+					start @0
+					  result str
+					  local false
+					  local "boom"
+					  local "ok"
+					  jif %0 :fail :pass
+					  :fail
+					  panic %1
+					  :pass
+					  exit %2
+					end
+				`,
+			expected: "ok",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -2809,6 +3166,37 @@ func Test_ir_ParseError(t *testing.T) {
 					  local num
 					  tail_call
 					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"to_str_missing_source": {
+			input: `
+					start @0
+					  result str
+					  local str
+					  to_str %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"len_missing_source": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  len %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"panic_missing_message": {
+			input: `
+					start @0
+					  result num
+					  panic
 					end
 				`,
 			expected: shared.ErrUnexpectedToken,
@@ -3555,6 +3943,99 @@ func Test_ir_ValidateError(t *testing.T) {
 				`,
 			expected: shared.ErrRegisterNotParamKind,
 		},
+		"to_str_destination_not_str": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  local 1
+					  to_str %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotString,
+		},
+		"to_str_source_out_of_bounds": {
+			input: `
+					start @0
+					  result str
+					  local str
+					  to_str %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterOutOfBounds,
+		},
+		"len_destination_not_num": {
+			input: `
+					start @0
+					  result str
+					  local str
+					  local "a"
+					  len %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"len_bool": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  local true
+					  len %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrLenUnsupportedKind,
+		},
+		"len_num": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  local 1
+					  len %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrLenUnsupportedKind,
+		},
+		"len_union": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  local union<str, num>
+					  len %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrLenUnsupportedKind,
+		},
+		"len_function": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  local func<num>
+					  len %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrLenUnsupportedKind,
+		},
+		"panic_message_not_str": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  panic %0
+					end
+				`,
+			expected: shared.ErrRegisterNotString,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -3606,6 +4087,64 @@ func Test_ir_Unreachable(t *testing.T) {
 	err = program.Validate()
 	require.NoError(t, err)
 	assert.PanicsWithValue(t, shared.ErrUnreachable, func() { program.Run() })
+}
+
+func Test_ir_Panic(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected shared.ProgramPanic
+	}{
+		"panic_last_instruction": {
+			input: `
+					start @0
+					  result num
+					  local "boom"
+					  panic %0
+					end
+				`,
+			expected: shared.ProgramPanic{Message: "boom"},
+		},
+		"panic_after_to_str": {
+			input: `
+					start @0
+					  result num
+					  local 42
+					  local str
+					  to_str %1 %0
+					  panic %1
+					end
+				`,
+			expected: shared.ProgramPanic{Message: "42"},
+		},
+		"panic_branch_taken": {
+			input: `
+					start @0
+					  result str
+					  local true
+					  local "boom"
+					  local "ok"
+					  jif %0 :fail :pass
+					  :fail
+					  panic %1
+					  :pass
+					  exit %2
+					end
+				`,
+			expected: shared.ProgramPanic{Message: "boom"},
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			l := NewLexer(tc.input)
+			program, err := Parse(l)
+			require.NoError(t, err)
+			program.Preprocess()
+			err = program.Validate()
+			require.NoError(t, err)
+			assert.PanicsWithValue(t, tc.expected, func() { program.Run() })
+		})
+	}
 }
 
 func Test_ir_CallFunctionNotSet(t *testing.T) {

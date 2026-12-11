@@ -1,8 +1,11 @@
 package sdk
 
-import "github.com/fletcharoo/tarn/internal/frontend"
+import (
+	"github.com/fletcharoo/tarn/internal/frontend"
+	"github.com/fletcharoo/tarn/internal/shared"
+)
 
-func Run(input string) (any, error) {
+func Run(input string) (result any, err error) {
 	lexer := frontend.NewLexer(input)
 	block, err := frontend.Parse(lexer)
 	if err != nil {
@@ -16,5 +19,14 @@ func Run(input string) (any, error) {
 	if err := program.Validate(); err != nil {
 		return nil, err
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			programPanic, ok := r.(shared.ProgramPanic)
+			if !ok {
+				panic(r)
+			}
+			err = programPanic
+		}
+	}()
 	return program.Run(), nil
 }

@@ -19,7 +19,6 @@ const (
 	Opcode_ListSet
 	Opcode_ListGet
 	Opcode_ListDel
-	Opcode_ListLen
 	Opcode_TupleNew
 	Opcode_TupleSet
 	Opcode_TupleGet
@@ -45,6 +44,9 @@ const (
 	Opcode_OuterSet
 	Opcode_TailCall
 	Opcode_Unreachable
+	Opcode_ToString
+	Opcode_Len
+	Opcode_Panic
 )
 
 type Instruction struct {
@@ -109,10 +111,6 @@ func MakeInstructionListGet(param1, param2, param3 int) Instruction {
 
 func MakeInstructionListDel(param1, param2 int) Instruction {
 	return makeInstruction(Opcode_ListDel, param1, param2, 0)
-}
-
-func MakeInstructionListLen(param1, param2 int) Instruction {
-	return makeInstruction(Opcode_ListLen, param1, param2, 0)
 }
 
 func MakeInstructionTupleNew(param1 int) Instruction {
@@ -213,6 +211,18 @@ func MakeInstructionTailCall(param1, param2 int) Instruction {
 
 func MakeInstructionUnreachable() Instruction {
 	return makeInstruction(Opcode_Unreachable, 0, 0, 0)
+}
+
+func MakeInstructionToString(param1, param2 int) Instruction {
+	return makeInstruction(Opcode_ToString, param1, param2, 0)
+}
+
+func MakeInstructionLen(param1, param2 int) Instruction {
+	return makeInstruction(Opcode_Len, param1, param2, 0)
+}
+
+func MakeInstructionPanic(param1 int) Instruction {
+	return makeInstruction(Opcode_Panic, param1, 0, 0)
 }
 
 // Values

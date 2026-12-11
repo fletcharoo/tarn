@@ -239,7 +239,7 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 
 			index := b.getDeclaration(instr.Param3)
 			b.expectKind(index.Kind.KindType, Kind_Number, shared.ErrRegisterNotNumber, instr.Param3)
-		case Opcode_ListDel, Opcode_ListLen:
+		case Opcode_ListDel:
 			target := b.getDeclaration(instr.Param1)
 			b.expectKind(target.Kind.KindType, Kind_List, shared.ErrRegisterNotList, instr.Param1)
 			if len(target.Kind.Params) != 1 {
@@ -343,6 +343,19 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			to := b.getOuterDeclaration(blocks, instr.Param1, instr.Param2)
 			from := b.getDeclaration(instr.Param3)
 			b.expectSameKind(to.Kind, from.Kind, shared.ErrRegistersNotSameKind, instr.Param2, instr.Param3)
+		case Opcode_ToString:
+			b.checkDeclarationString(instr.Param1)
+			b.getDeclaration(instr.Param2)
+		case Opcode_Len:
+			b.checkDeclarationNumber(instr.Param1)
+			source := b.getDeclaration(instr.Param2)
+			switch source.Kind.KindType {
+			case Kind_String, Kind_List, Kind_Tuple, Kind_Record:
+			default:
+				b.fail(shared.ErrLenUnsupportedKind, instr.Param2)
+			}
+		case Opcode_Panic:
+			b.checkDeclarationString(instr.Param1)
 		case Opcode_LineLabel:
 			continue
 		case Opcode_Jump:
@@ -362,7 +375,7 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 
 func isTerminator(op opcode) bool {
 	switch op {
-	case Opcode_Exit, Opcode_TailCall, Opcode_Jump, Opcode_JumpIf, Opcode_Unreachable:
+	case Opcode_Exit, Opcode_TailCall, Opcode_Jump, Opcode_JumpIf, Opcode_Unreachable, Opcode_Panic:
 		return true
 	}
 	return false

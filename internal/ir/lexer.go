@@ -50,7 +50,6 @@ const (
 	TokenType_ListSet
 	TokenType_ListGet
 	TokenType_ListDel
-	TokenType_ListLen
 	TokenType_TupleType
 	TokenType_TupleNew
 	TokenType_TupleSet
@@ -82,6 +81,9 @@ const (
 	TokenType_OuterSet
 	TokenType_TailCall
 	TokenType_Unreachable
+	TokenType_ToString
+	TokenType_Len
+	TokenType_Panic
 	TokenType_EqualSign
 	TokenType_FieldLabel
 	TokenType_Identifier
@@ -118,7 +120,6 @@ var (
 		TokenType_ListSet:          "ListSet",
 		TokenType_ListGet:          "ListGet",
 		TokenType_ListDel:          "ListDel",
-		TokenType_ListLen:          "ListLen",
 		TokenType_TupleType:        "TupleType",
 		TokenType_TupleNew:         "TupleNew",
 		TokenType_TupleSet:         "TupleSet",
@@ -150,6 +151,9 @@ var (
 		TokenType_OuterSet:         "OuterSet",
 		TokenType_TailCall:         "TailCall",
 		TokenType_Unreachable:      "Unreachable",
+		TokenType_ToString:         "ToString",
+		TokenType_Len:              "Len",
+		TokenType_Panic:            "Panic",
 		TokenType_EqualSign:        "EqualSign",
 		TokenType_FieldLabel:       "FieldLabel",
 		TokenType_Identifier:       "Identifier",
@@ -178,7 +182,6 @@ var (
 		"list_set":    {Type: TokenType_ListSet},
 		"list_get":    {Type: TokenType_ListGet},
 		"list_del":    {Type: TokenType_ListDel},
-		"list_len":    {Type: TokenType_ListLen},
 		"tuple":       {Type: TokenType_TupleType},
 		"tuple_new":   {Type: TokenType_TupleNew},
 		"tuple_set":   {Type: TokenType_TupleSet},
@@ -209,6 +212,9 @@ var (
 		"outer_set":   {Type: TokenType_OuterSet},
 		"tail_call":   {Type: TokenType_TailCall},
 		"unreachable": {Type: TokenType_Unreachable},
+		"to_str":      {Type: TokenType_ToString},
+		"len":         {Type: TokenType_Len},
+		"panic":       {Type: TokenType_Panic},
 	}
 
 	TokenTypeSymbolMap map[rune]Token = map[rune]Token{

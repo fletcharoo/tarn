@@ -249,10 +249,6 @@ func (p *Parser) parseBlock() BlockInfo {
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionListDel(p1, p2))
-		case TokenType_ListLen:
-			p1 := p.parseRegisterLabel()
-			p2 := p.parseRegisterLabel()
-			b.Instructions.Add(MakeInstructionListLen(p1, p2))
 		case TokenType_TupleNew:
 			p1 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionTupleNew(p1))
@@ -368,6 +364,17 @@ func (p *Parser) parseBlock() BlockInfo {
 			b.Instructions.Add(MakeInstructionTailCall(p1, p2))
 		case TokenType_Unreachable:
 			b.Instructions.Add(MakeInstructionUnreachable())
+		case TokenType_ToString:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionToString(p1, p2))
+		case TokenType_Len:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionLen(p1, p2))
+		case TokenType_Panic:
+			p1 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionPanic(p1))
 		case TokenType_Identifier:
 			p.fail(shared.ErrUnknownOpcode, tok.Value)
 		default:
