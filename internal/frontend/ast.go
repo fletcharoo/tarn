@@ -31,6 +31,7 @@ const (
 	ExprType_ErrorPropagate
 	ExprType_Extern
 	ExprType_ExternError
+	ExprType_UseModule
 )
 
 type Expr interface {
@@ -64,6 +65,7 @@ func (DestructureAssign) Type() int { return ExprType_DestructureAssign }
 func (ErrorPropagate) Type() int    { return ExprType_ErrorPropagate }
 func (ExternFunction) Type() int    { return ExprType_Extern }
 func (ExternError) Type() int       { return ExprType_ExternError }
+func (UseModule) Type() int         { return ExprType_UseModule }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -93,6 +95,7 @@ type VariableAssign struct {
 	Label      string
 	Value      Expr
 	Mutable    bool
+	Public     bool
 	Annotation *TypeAnnotation
 }
 
@@ -108,6 +111,7 @@ type DestructureTarget struct {
 }
 
 type TypeAnnotation struct {
+	Module  string
 	Name    string
 	Params  []TypeAnnotation
 	Members []TypeAnnotation
@@ -145,15 +149,20 @@ func (t TypeAnnotation) String() string {
 		return t.Name + "<" + joinedInputs + "-> " + strings.Join(outputs, ", ") + ">"
 	}
 
+	name := t.Name
+	if t.Module != "" {
+		name = t.Module + "." + t.Name
+	}
+
 	if len(t.Params) == 0 {
-		return t.Name
+		return name
 	}
 
 	params := make([]string, len(t.Params))
 	for i, p := range t.Params {
 		params[i] = p.String()
 	}
-	return t.Name + "<" + strings.Join(params, ", ") + ">"
+	return name + "<" + strings.Join(params, ", ") + ">"
 }
 
 type Call struct {
@@ -209,6 +218,7 @@ type EachRange struct {
 
 type RecordDefinition struct {
 	Label  string
+	Public bool
 	Fields []RecordField
 }
 
@@ -287,4 +297,9 @@ type ExternFunction struct {
 
 type ExternError struct {
 	Name string
+}
+
+type UseModule struct {
+	Label string
+	Path  string
 }

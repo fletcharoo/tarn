@@ -15,10 +15,11 @@ import (
 // separator  = NEWLINE | ";"
 // statement  = recordDef
 //            | destructure
-//            | expression ( "mutable"? type? "=" ( "extern" STRING | expression ) | "mutable"? type )?
+//            | LABEL "=" "use" STRING
+//            | expression ( "public"? "mutable"? type? "=" ( "extern" STRING | expression ) | "public"? "mutable"? type )?
 // destructure = target ( "," target )+ "=" expression
 // target     = "_" | LABEL "mutable"? type?
-// recordDef  = LABEL "record" "=" "[" NEWLINE? ( ( "embed" LABEL | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
+// recordDef  = LABEL "public"? "record" "=" "[" NEWLINE? ( ( "embed" typeName | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
 // expression = unary ( operator unary )*
 // unary      = "not" unary | postfix
 // postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget )*
@@ -46,7 +47,8 @@ import (
 // binding    = LABEL | "_"
 // type       = simpleType ( "or" simpleType )*
 // simpleType = "function" "<" ( LABEL type ( "," LABEL type )* )? "->" type ( "," type )* ">"
-//            | LABEL ( "<" type ( "," type )* ">" )?
+//            | typeName ( "<" type ( "," type )* ">" )?
+// typeName   = LABEL ( "." LABEL )?
 // operator   = "+" | "-" | "*" | "/" | ".." | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
 //
 // NEWLINE is one or more consecutive line breaks.
@@ -72,6 +74,11 @@ import (
 // "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
 // A type without "=" declares a new LABEL holding the type's zero value.
 // A function type names each input; names must be unique and don't affect the type. A function type must have at least 1 output.
+// "public" marks a declaration as reachable from files that import its module. It's only valid at the top level of a module file, and can't be used with "mutable".
+// "use" STRING imports the module in the folder at STRING, relative to the folder of the file containing it. A module is every ".tarn" file directly in that folder.
+// "use" statements must come before every other statement at the top level of a file. Each file lists its own "use" statements.
+// A module file's top level can only declare: variables, functions, errors, externs, records, destructures, and "use".
+// A typeName "mod.name" is the public type "name" of the module imported as "mod". "mod.name" in an expression is the module's public value "name".
 // "extern" STRING is only valid as the value of a LABEL declared with a function type or error. STRING names the host function or error it refers to.
 // A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
 // A recordDef field's default is evaluated once where the record is defined.
@@ -178,7 +185,11 @@ func (p *Parser) parseStatement() Expr {
 }
 
 func (p *Parser) finishStatement(target Expr) Expr {
+	public := p.match(TokenType_Public)
 	mutable := p.match(TokenType_Mutable)
+	if public && mutable {
+		p.fail(shared.ErrPublicMutable, target)
+	}
 
 	var annotation *TypeAnnotation
 	if p.check(TokenType_Label) {
@@ -187,24 +198,27 @@ func (p *Parser) finishStatement(target Expr) Expr {
 	}
 
 	if p.check(TokenType_Comma) {
+		if public {
+			p.fail(shared.ErrInvalidAssignment, target)
+		}
 		return p.parseDestructure(p.destructureTarget(target, mutable, annotation))
 	}
 
 	if annotation != nil && isRecordAnnotation(*annotation) {
-		return p.parseRecordDefinition(target, mutable)
+		return p.parseRecordDefinition(target, mutable, public)
 	}
 
 	if annotation != nil && !p.check(TokenType_Equal) {
-		return p.parseDeclaration(target, mutable, annotation)
+		return p.parseDeclaration(target, mutable, public, annotation)
 	}
 
-	if mutable || annotation != nil {
+	if mutable || public || annotation != nil {
 		p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
-		return p.parseAssignment(target, mutable, annotation)
+		return p.parseAssignment(target, mutable, public, annotation)
 	}
 
 	if p.match(TokenType_Equal) {
-		return p.parseAssignment(target, false, nil)
+		return p.parseAssignment(target, false, false, nil)
 	}
 
 	return target
@@ -227,12 +241,8 @@ func (p *Parser) parseType() TypeAnnotation {
 }
 
 func (p *Parser) parseSingleType() TypeAnnotation {
-	name := p.expect(TokenType_Label, shared.ErrUnexpectedToken)
-	t := TypeAnnotation{
-		Name: name.Value,
-	}
-
-	if t.Name == "function" {
+	t := p.parseTypeName()
+	if t.Name == "function" && t.Module == "" {
 		p.expect(TokenType_LessThan, shared.ErrUnexpectedToken)
 		t.Inputs = p.parseFunctionInputs()
 		p.expect(TokenType_Arrow, shared.ErrUnexpectedToken)
@@ -251,6 +261,19 @@ func (p *Parser) parseSingleType() TypeAnnotation {
 	}
 
 	p.closeTypeParams()
+	return t
+}
+
+func (p *Parser) parseTypeName() TypeAnnotation {
+	t := TypeAnnotation{
+		Name: p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
+	}
+
+	if p.match(TokenType_Period) {
+		t.Module = t.Name
+		t.Name = p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value
+	}
+
 	return t
 }
 
@@ -301,7 +324,7 @@ func isRecordAnnotation(t TypeAnnotation) bool {
 	return t.Name == "record" && len(t.Params) == 0 && len(t.Members) == 0
 }
 
-func (p *Parser) parseRecordDefinition(target Expr, mutable bool) Expr {
+func (p *Parser) parseRecordDefinition(target Expr, mutable bool, public bool) Expr {
 	if mutable {
 		p.fail(shared.ErrRecordMutable)
 	}
@@ -315,6 +338,7 @@ func (p *Parser) parseRecordDefinition(target Expr, mutable bool) Expr {
 	p.expect(TokenType_OpenBracket, shared.ErrUnexpectedToken)
 	return RecordDefinition{
 		Label:  variable.Label,
+		Public: public,
 		Fields: p.parseRecordFields(),
 	}
 }
@@ -325,7 +349,7 @@ func (p *Parser) parseRecordFields() []RecordField {
 	for !p.match(TokenType_CloseBracket) {
 		if p.match(TokenType_Embed) {
 			fields = append(fields, RecordField{
-				Type:     TypeAnnotation{Name: p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value},
+				Type:     p.parseTypeName(),
 				Embedded: true,
 			})
 			p.skipNewlines()
@@ -360,7 +384,7 @@ func (p *Parser) parseRecordFields() []RecordField {
 	return fields
 }
 
-func (p *Parser) parseDeclaration(target Expr, mutable bool, annotation *TypeAnnotation) Expr {
+func (p *Parser) parseDeclaration(target Expr, mutable bool, public bool, annotation *TypeAnnotation) Expr {
 	variable, ok := target.(VariableReturn)
 	if !ok {
 		p.fail(shared.ErrInvalidAssignment, target)
@@ -369,13 +393,18 @@ func (p *Parser) parseDeclaration(target Expr, mutable bool, annotation *TypeAnn
 	return VariableAssign{
 		Label:      variable.Label,
 		Mutable:    mutable,
+		Public:     public,
 		Annotation: annotation,
 	}
 }
 
-func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnnotation) Expr {
+func (p *Parser) parseAssignment(target Expr, mutable bool, public bool, annotation *TypeAnnotation) Expr {
 	if p.match(TokenType_Extern) {
-		return p.parseExternAssignment(target, mutable, annotation)
+		return p.parseExternAssignment(target, mutable, public, annotation)
+	}
+
+	if p.match(TokenType_Use) {
+		return p.parseUse(target, mutable || public || annotation != nil)
 	}
 
 	value := p.parseExpression()
@@ -385,10 +414,11 @@ func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnno
 			Label:      t.Label,
 			Value:      value,
 			Mutable:    mutable,
+			Public:     public,
 			Annotation: annotation,
 		}
 	case Index:
-		if mutable || annotation != nil {
+		if mutable || public || annotation != nil {
 			p.fail(shared.ErrInvalidAssignment, target, t)
 		}
 		return IndexSet{
@@ -397,7 +427,7 @@ func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnno
 			Value:  value,
 		}
 	case FieldAccess:
-		if mutable || annotation != nil {
+		if mutable || public || annotation != nil {
 			p.fail(shared.ErrInvalidAssignment, target, t)
 		}
 		return FieldSet{
@@ -411,7 +441,19 @@ func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnno
 	return nil
 }
 
-func (p *Parser) parseExternAssignment(target Expr, mutable bool, annotation *TypeAnnotation) Expr {
+func (p *Parser) parseUse(target Expr, hasModifiers bool) Expr {
+	variable, ok := target.(VariableReturn)
+	if !ok || hasModifiers {
+		p.fail(shared.ErrInvalidAssignment, target)
+	}
+
+	return UseModule{
+		Label: variable.Label,
+		Path:  p.expect(TokenType_StringLiteral, shared.ErrUnexpectedToken).Value,
+	}
+}
+
+func (p *Parser) parseExternAssignment(target Expr, mutable bool, public bool, annotation *TypeAnnotation) Expr {
 	variable, ok := target.(VariableReturn)
 	if !ok || annotation == nil || (len(annotation.Outputs) == 0 && !isErrorAnnotation(*annotation)) {
 		p.fail(shared.ErrExternInvalidType, target)
@@ -427,6 +469,7 @@ func (p *Parser) parseExternAssignment(target Expr, mutable bool, annotation *Ty
 		Label:      variable.Label,
 		Value:      value,
 		Mutable:    mutable,
+		Public:     public,
 		Annotation: annotation,
 	}
 }

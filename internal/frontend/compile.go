@@ -14,14 +14,158 @@ type Compiler struct {
 	program      ir.Program
 	nextErrorID  int
 	externErrors map[string]shared.ExternError
+	modules      map[string]*moduleInfo
+	moduleOrder  []*moduleInfo
+	imports      map[string]*moduleInfo
+}
+
+type moduleInfo struct {
+	variables map[string]variableInfo
+	types     map[string]typeInfo
+	public    map[string]bool
 }
 
 func Compile(input BlockEval, externErrors map[string]shared.ExternError) (ir.Program, error) {
-	c := &Compiler{externErrors: externErrors}
-	if _, err := c.compileBlock(input.Expressions); err != nil {
+	if slices.ContainsFunc(input.Expressions, isUseModule) {
+		return ir.Program{}, shared.ErrUseEmbedded
+	}
+
+	return CompileProgram(LoadedProgram{Entry: File{Body: input}}, externErrors)
+}
+
+func CompileProgram(loaded LoadedProgram, externErrors map[string]shared.ExternError) (ir.Program, error) {
+	c := &Compiler{externErrors: externErrors, modules: map[string]*moduleInfo{}}
+	c.program.Blocks = append(c.program.Blocks, ir.BlockInfo{})
+	b := &blockBuilder{compiler: c}
+	for _, module := range loaded.Modules {
+		if err := c.compileModule(b, module); err != nil {
+			return ir.Program{}, err
+		}
+	}
+
+	b.scopes, b.typeScopes = nil, nil
+	b.pushScope()
+	result, err := c.compileFile(b, loaded.Entry, nil)
+	if err != nil {
 		return ir.Program{}, err
 	}
+
+	b.block.ResultKind = b.block.Declarations[result].Kind
+	b.addInstruction(ir.MakeInstructionExit(result))
+	c.program.Blocks[0] = b.block
 	return c.program, nil
+}
+
+func isUseModule(expr Expr) bool {
+	_, ok := expr.(UseModule)
+	return ok
+}
+
+func (c *Compiler) compileModule(b *blockBuilder, module Module) error {
+	info := &moduleInfo{public: map[string]bool{}}
+	b.scopes, b.typeScopes = nil, nil
+	b.pushScope()
+	for _, file := range module.Files {
+		if _, err := c.compileFile(b, file, info); err != nil {
+			return err
+		}
+	}
+
+	info.variables, info.types = b.scopes[0], b.typeScopes[0]
+	c.modules[module.Path] = info
+	c.moduleOrder = append(c.moduleOrder, info)
+	return nil
+}
+
+func (c *Compiler) compileFile(b *blockBuilder, file File, module *moduleInfo) (int, error) {
+	c.imports = map[string]*moduleInfo{}
+	statements := file.Body.Expressions
+	for len(statements) > 0 {
+		use, ok := statements[0].(UseModule)
+		if !ok {
+			break
+		}
+
+		if err := c.declareImport(b, use, file.Imports[use.Label]); err != nil {
+			return 0, fileError(file, err)
+		}
+		statements = statements[1:]
+	}
+
+	if module == nil {
+		result, err := c.compileExprs(b, statements)
+		return result, fileError(file, err)
+	}
+
+	for _, statement := range statements {
+		if err := c.compileModuleStatement(b, statement, module); err != nil {
+			return 0, fileError(file, err)
+		}
+	}
+
+	return 0, nil
+}
+
+func fileError(file File, err error) error {
+	if err == nil || file.Path == "" {
+		return err
+	}
+
+	return fmt.Errorf("%s: %w", file.Path, err)
+}
+
+func (c *Compiler) declareImport(b *blockBuilder, use UseModule, modulePath string) error {
+	if isBuiltinName(use.Label) {
+		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, use.Label)
+	}
+
+	_, isVariable := b.lookupVariable(use.Label)
+	_, isType := b.lookupType(use.Label)
+	_, isImport := c.imports[use.Label]
+	if isVariable || isType || isImport {
+		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, use.Label)
+	}
+
+	module, ok := c.modules[modulePath]
+	if !ok {
+		return fmt.Errorf("%w: %s", shared.ErrModuleNotFound, use.Path)
+	}
+
+	c.imports[use.Label] = module
+	return nil
+}
+
+func (c *Compiler) compileModuleStatement(b *blockBuilder, statement Expr, module *moduleInfo) error {
+	switch s := statement.(type) {
+	case VariableAssign:
+		if _, ok := b.lookupVariable(s.Label); ok {
+			return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, s.Label)
+		}
+
+		module.public[s.Label] = s.Public
+		s.Public = false
+		_, err := c.compileExpr(b, s)
+		return err
+	case RecordDefinition:
+		module.public[s.Label] = s.Public
+		s.Public = false
+		_, err := c.compileExpr(b, s)
+		return err
+	case DestructureAssign:
+		for _, target := range s.Targets {
+			if _, ok := b.lookupVariable(target.Label); ok {
+				return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, target.Label)
+			}
+		}
+
+		_, err := c.compileExpr(b, s)
+		return err
+	case UseModule:
+		_, err := c.compileExpr(b, s)
+		return err
+	}
+
+	return fmt.Errorf("%w: %T", shared.ErrModuleBodyNotDeclaration, statement)
 }
 
 func ResolveType(t TypeAnnotation) (ir.KindInfo, error) {
@@ -36,6 +180,7 @@ type typeInfo struct {
 }
 
 type blockBuilder struct {
+	compiler   *Compiler
 	block      ir.BlockInfo
 	parent     *blockBuilder
 	scopes     []map[string]variableInfo
@@ -80,7 +225,80 @@ func (b *blockBuilder) lookupRecordDefault(kind ir.KindInfo) (int, bool) {
 			}
 		}
 	}
+
+	compiler := b.root().compiler
+	if compiler == nil {
+		return 0, false
+	}
+
+	for _, module := range compiler.moduleOrder {
+		if info, ok := module.types[kind.KindName]; ok && ir.IsSameKind(info.kind, kind) {
+			return b.readVariable(variableInfo{register: info.defaultRegister, depth: b.rootDepth()}), true
+		}
+	}
 	return 0, false
+}
+
+func (b *blockBuilder) root() *blockBuilder {
+	root := b
+	for root.parent != nil {
+		root = root.parent
+	}
+	return root
+}
+
+func (b *blockBuilder) rootDepth() int {
+	depth := 0
+	for builder := b; builder.parent != nil; builder = builder.parent {
+		depth++
+	}
+	return depth
+}
+
+func (b *blockBuilder) importedModule(label string) (*moduleInfo, bool) {
+	compiler := b.root().compiler
+	if compiler == nil {
+		return nil, false
+	}
+
+	module, ok := compiler.imports[label]
+	return module, ok
+}
+
+func (b *blockBuilder) readModuleMember(module *moduleInfo, name string) (int, error) {
+	v, ok := module.variables[name]
+	if !ok {
+		return 0, fmt.Errorf("%w: %s", shared.ErrModuleMemberNotFound, name)
+	}
+
+	if !module.public[name] {
+		return 0, fmt.Errorf("%w: %s", shared.ErrModuleMemberNotPublic, name)
+	}
+
+	v.depth = b.rootDepth()
+	return b.readVariable(v), nil
+}
+
+func (b *blockBuilder) resolveModuleType(t TypeAnnotation) (ir.KindInfo, error) {
+	module, ok := b.importedModule(t.Module)
+	if !ok {
+		return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnknownType, t)
+	}
+
+	info, ok := module.types[t.Name]
+	if !ok {
+		return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnknownType, t)
+	}
+
+	if !module.public[t.Name] {
+		return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrModuleMemberNotPublic, t)
+	}
+
+	if len(t.Params) != 0 {
+		return ir.KindInfo{}, fmt.Errorf("%w: %s takes no type parameters", shared.ErrInvalidTypeParams, t)
+	}
+
+	return info.kind, nil
 }
 
 func (b *blockBuilder) declareType(label string, info typeInfo) {
@@ -137,6 +355,10 @@ func (b *blockBuilder) writeVariable(v variableInfo, valueReg int) {
 func (b *blockBuilder) declareVariable(label string, v variableInfo) error {
 	if isBuiltinName(label) {
 		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, label)
+	}
+
+	if _, ok := b.importedModule(label); ok {
+		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, label)
 	}
 
 	b.scopes[len(b.scopes)-1][label] = v
@@ -220,25 +442,6 @@ type variableInfo struct {
 	depth    int
 }
 
-func (c *Compiler) compileBlock(exprs []Expr) (int, error) {
-	blockID := len(c.program.Blocks)
-	c.program.Blocks = append(c.program.Blocks, ir.BlockInfo{})
-
-	b := &blockBuilder{
-		block: ir.BlockInfo{BlockID: blockID},
-	}
-	b.pushScope()
-	result, err := c.compileExprs(b, exprs)
-	if err != nil {
-		return 0, err
-	}
-
-	b.block.ResultKind = b.block.Declarations[result].Kind
-	b.addInstruction(ir.MakeInstructionExit(result))
-	c.program.Blocks[blockID] = b.block
-	return blockID, nil
-}
-
 func (c *Compiler) compileExprs(b *blockBuilder, exprs []Expr) (int, error) {
 	if len(exprs) == 0 {
 		return 0, shared.ErrEmptyBlock
@@ -290,11 +493,18 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		}
 
 		varInfo, ok := b.lookupVariable(e.Label)
+		if _, isModule := b.importedModule(e.Label); !ok && isModule {
+			return 0, fmt.Errorf("%w: %s", shared.ErrModuleNotValue, e.Label)
+		}
 		if !ok {
 			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotDefined, e.Label)
 		}
 		return b.readVariable(varInfo), nil
 	case VariableAssign:
+		if e.Public {
+			return 0, fmt.Errorf("%w: %s", shared.ErrPublicNotModuleTopLevel, e.Label)
+		}
+
 		if e.Value == nil {
 			return c.compileDeclaration(b, e)
 		}
@@ -396,7 +606,12 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	case EachRange:
 		return c.compileEachRange(b, e)
 	case RecordDefinition:
+		if e.Public {
+			return 0, fmt.Errorf("%w: %s", shared.ErrPublicNotModuleTopLevel, e.Label)
+		}
 		return 0, c.defineRecord(b, e)
+	case UseModule:
+		return 0, fmt.Errorf("%w: %s", shared.ErrUseNotTopOfFile, e.Label)
 	case RecordLiteral:
 		return 0, shared.ErrRecordLiteralNoType
 	case FieldAccess:
@@ -1033,6 +1248,12 @@ func recordField(recordKind ir.KindInfo, fieldName string) (int, ir.KindInfo, er
 }
 
 func (c *Compiler) compileFieldAccess(b *blockBuilder, access FieldAccess) (int, error) {
+	if variable, ok := access.Target.(VariableReturn); ok {
+		if module, ok := b.importedModule(variable.Label); ok {
+			return b.readModuleMember(module, access.Field)
+		}
+	}
+
 	targetReg, err := c.compileExpr(b, access.Target)
 	if err != nil {
 		return 0, err
@@ -1133,6 +1354,10 @@ func checkAnnotation(b *blockBuilder, assign VariableAssign, variableKind ir.Kin
 func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 	if len(t.Members) != 0 {
 		return b.resolveUnionType(t)
+	}
+
+	if t.Module != "" {
+		return b.resolveModuleType(t)
 	}
 
 	if t.Name == "function" {
@@ -1238,6 +1463,10 @@ func packKinds(kinds []ir.KindInfo) ir.KindInfo {
 func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) error {
 	if isBuiltinName(definition.Label) {
 		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, definition.Label)
+	}
+
+	if _, ok := b.importedModule(definition.Label); ok {
+		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, definition.Label)
 	}
 
 	if _, ok := b.lookupType(definition.Label); ok || slices.Contains(builtinTypeNames, definition.Label) {
@@ -1459,6 +1688,9 @@ func assignableKind(b *blockBuilder, target Expr) (ir.KindInfo, error) {
 	switch t := target.(type) {
 	case VariableReturn:
 		varInfo, ok := b.lookupVariable(t.Label)
+		if _, isModule := b.importedModule(t.Label); !ok && isModule {
+			return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrInvalidAssignment, t.Label)
+		}
 		if !ok {
 			return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrVariableNotDefined, t.Label)
 		}

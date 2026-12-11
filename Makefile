@@ -1,6 +1,6 @@
 # Makefile
 
-.PHONY: help test com
+.PHONY: help test com build/cli
 
 ifeq (com,$(firstword $(MAKECMDGOALS)))
 export COM_MSG := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
@@ -22,6 +22,9 @@ help: ## Show this help.
 
 test: ## Run all tests.
 	go test -count 1 ./...
+
+build/cli: ## Build the tarn CLI into bin/.
+	go build -o bin/tarn ./cmd/tarn
 
 com:
 	@echo 'error: no commit message. usage: make com "msg"'; exit 1

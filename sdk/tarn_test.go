@@ -6817,6 +6817,98 @@ func Test_Run_Error(t *testing.T) {
 			input:    `use = 1; use`,
 			expected: shared.ErrUnexpectedToken,
 		},
+		"use_embedded": {
+			input:    `m = use "./m"; 1`,
+			expected: shared.ErrUseEmbedded,
+		},
+		"use_in_block": {
+			input:    `f function<-> number> = [m = use "./m"; 1]; f()`,
+			expected: shared.ErrUseNotTopOfFile,
+		},
+		"use_mutable": {
+			input:    `m mutable = use "./m"; 1`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"use_public": {
+			input:    `m public = use "./m"; 1`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"use_typed": {
+			input:    `m number = use "./m"; 1`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"use_index_target": {
+			input:    `l mutable = {1}; l.(0) = use "./m"; 1`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"use_path_not_string": {
+			input:    `m = use 1; 1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"public_mutable": {
+			input:    `x public mutable = 1; x`,
+			expected: shared.ErrPublicMutable,
+		},
+		"public_after_mutable": {
+			input:    `x mutable public = 1; x`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"public_in_entry": {
+			input:    `x public = 1; x`,
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"public_declaration_in_entry": {
+			input:    `x public number; x`,
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"public_record_in_entry": {
+			input:    `p public record = [x number]; 1`,
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"public_function_in_entry": {
+			input:    `f public function<-> number> = [1]; f()`,
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"public_extern_in_entry": {
+			input:    `f public function<-> number> = extern "f"; 1`,
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"public_in_function": {
+			input:    `f function<-> number> = [x public = 1; x]; f()`,
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"public_mutable_record": {
+			input:    `p public mutable record = [x number]; 1`,
+			expected: shared.ErrPublicMutable,
+		},
+		"public_destructure": {
+			input:    `a public, b = (1, 2); a`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"public_index_set": {
+			input:    `l mutable = {1}; l.(0) public = 2; 1`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"public_field_set": {
+			input:    `p record = [x number]; v mutable p; v.x public = 2; 1`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"public_as_label": {
+			input:    `public = 1; public`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"qualified_type_not_imported": {
+			input:    `x m.point = 1; x`,
+			expected: shared.ErrUnknownType,
+		},
+		"qualified_embed_not_imported": {
+			input:    `b record = [embed m.a]; 1`,
+			expected: shared.ErrUnknownType,
+		},
+		"qualified_type_missing_name": {
+			input:    `x m. = 1; x`,
+			expected: shared.ErrUnexpectedToken,
+		},
 		"record_embed_no_nested_field": {
 			input: `
 				vector2 record = [x number y number]

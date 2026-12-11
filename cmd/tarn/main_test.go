@@ -1,0 +1,900 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+	"testing/fstest"
+
+	"github.com/fletcharoo/tarn/internal/shared"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func fileSystem(files map[string]string) fstest.MapFS {
+	fsys := fstest.MapFS{}
+	for name, source := range files {
+		fsys[name] = &fstest.MapFile{Data: []byte(source)}
+	}
+	return fsys
+}
+
+func Test_Execute(t *testing.T) {
+	testCases := map[string]struct {
+		files    map[string]string
+		expected int
+	}{
+		"no_modules": {
+			files:    map[string]string{"main.tarn": "7"},
+			expected: 7,
+		},
+		"public_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.double(4)
+					`,
+				"g/g.tarn": `double public function<n number -> number> = [n * 2]`,
+			},
+			expected: 8,
+		},
+		"public_value": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.ten
+					`,
+				"g/g.tarn": `ten public number = 10`,
+			},
+			expected: 10,
+		},
+		"public_error": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					match g.check(5) [
+						n number n
+						e error match [
+							e == g.errBad 3
+							_ 4
+						]
+					]
+					`,
+				"g/g.tarn": `
+					errBad public error = "bad"
+					check public function<n number -> number or error> = [errBad]
+					`,
+			},
+			expected: 3,
+		},
+		"private_function_used_inside_module": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.quadruple(2)
+					`,
+				"g/g.tarn": `
+					double function<n number -> number> = [n * 2]
+					quadruple public function<n number -> number> = [double(double(n))]
+					`,
+			},
+			expected: 8,
+		},
+		"private_mutable_state": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.bump()
+					g.bump()
+					`,
+				"g/g.tarn": `
+					count mutable = 0
+					bump public function<-> number> = [
+						count = count + 1
+						count
+					]
+					`,
+			},
+			expected: 2,
+		},
+		"record_declaration_default": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.point
+					p.x
+					`,
+				"g/g.tarn": `
+					point public record = [
+						x number = 7
+						y number = 1
+					]
+					`,
+			},
+			expected: 7,
+		},
+		"record_literal_default": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.point = {y = 2}
+					p.x + p.y
+					`,
+				"g/g.tarn": `point public record = [x number = 7 y number = 1]`,
+			},
+			expected: 9,
+		},
+		"record_literal_arg_default": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.sum({y = 2})
+					`,
+				"g/g.tarn": `
+					point public record = [x number = 7 y number = 1]
+					sum public function<p point -> number> = [p.x + p.y]
+					`,
+			},
+			expected: 9,
+		},
+		"record_default_from_module_not_imported": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					a.getX({y = 1})
+					`,
+				"a/a.tarn": `
+					b = use "../b"
+					getX public function<p b.point -> number> = [p.x]
+					`,
+				"b/b.tarn": `point public record = [x number = 7 y number = 1]`,
+			},
+			expected: 7,
+		},
+		"nested_record_default": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					box record = [p g.point]
+					b box
+					b.p.x
+					`,
+				"g/g.tarn": `point public record = [x number = 7]`,
+			},
+			expected: 7,
+		},
+		"embed_qualified_record": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					point3 record = [
+						embed g.point
+						z number = 1
+					]
+					v point3
+					v.x + v.z
+					`,
+				"g/g.tarn": `point public record = [x number = 7]`,
+			},
+			expected: 8,
+		},
+		"match_qualified_type_arm": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					v g.point or number = 5
+					match v [
+						p g.point p.x
+						n number n
+					]
+					`,
+				"g/g.tarn": `point public record = [x number = 7]`,
+			},
+			expected: 5,
+		},
+		"function_type_with_qualified_type": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					getX function<p g.point -> number> = [p.x]
+					getX({x = 3})
+					`,
+				"g/g.tarn": `point public record = [x number = 7]`,
+			},
+			expected: 3,
+		},
+		"with_on_module_record": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p = g.origin with {x = 4}
+					p.x + g.origin.x
+					`,
+				"g/g.tarn": `
+					point public record = [x number = 7]
+					origin public point = {x = 1}
+					`,
+			},
+			expected: 5,
+		},
+		"pipe_into_module_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					4:g.double()
+					`,
+				"g/g.tarn": `double public function<n number -> number> = [n * 2]`,
+			},
+			expected: 8,
+		},
+		"module_function_value": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					f function<n number -> number> = g.double
+					f(5)
+					`,
+				"g/g.tarn": `double public function<n number -> number> = [n * 2]`,
+			},
+			expected: 10,
+		},
+		"module_member_in_nested_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					outer function<-> number> = [
+						inner function<-> number> = [g.double(g.three)]
+						inner()
+					]
+					outer()
+					`,
+				"g/g.tarn": `
+					three public number = 3
+					double public function<n number -> number> = [n * 2]
+					`,
+			},
+			expected: 6,
+		},
+		"tail_call_module_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					f function<n number -> number> = [g.double(n)]
+					f(6)
+					`,
+				"g/g.tarn": `double public function<n number -> number> = [n * 2]`,
+			},
+			expected: 12,
+		},
+		"dependencies_initialised_first": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					a.value
+					`,
+				"a/a.tarn": `
+					b = use "../b"
+					value public number = b.start * 2
+					`,
+				"b/b.tarn": `start public number = 3`,
+			},
+			expected: 6,
+		},
+		"multi_file_module_lexical_order": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					m.total
+					`,
+				"m/a.tarn": `base number = 4`,
+				"m/b.tarn": `total public number = base + 1`,
+			},
+			expected: 5,
+		},
+		"per_file_imports": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					m.total
+					`,
+				"m/a.tarn": `
+					u = use "../u"
+					base number = u.one + 1
+					`,
+				"m/b.tarn": `total public number = base * 3`,
+				"u/u.tarn": `one public number = 1`,
+			},
+			expected: 6,
+		},
+		"same_label_in_different_files": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					m.total
+					`,
+				"m/a.tarn": `
+					u = use "../u"
+					first number = u.one
+					`,
+				"m/b.tarn": `
+					u = use "../u"
+					total public number = first + u.one
+					`,
+				"u/u.tarn": `one public number = 1`,
+			},
+			expected: 2,
+		},
+		"two_modules_same_names": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					b = use "./b"
+					a.x + b.x
+					`,
+				"a/a.tarn": `x public number = 1`,
+				"b/b.tarn": `x public number = 2`,
+			},
+			expected: 3,
+		},
+		"module_imported_by_two_modules": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					b = use "./b"
+					a.x + b.x
+					`,
+				"a/a.tarn": `
+					c = use "../c"
+					x public number = c.x
+					`,
+				"b/b.tarn": `
+					c = use "../c"
+					x public number = c.x * 2
+					`,
+				"c/c.tarn": `x public number = 3`,
+			},
+			expected: 9,
+		},
+		"unused_use": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					1
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: 1,
+		},
+		"module_destructure": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.sum
+					`,
+				"g/g.tarn": `
+					a, b = (1, 2)
+					sum public number = a + b
+					`,
+			},
+			expected: 3,
+		},
+		"module_errors_do_not_collide": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					b = use "./b"
+					match [
+						a.err == b.err 1
+						_ 0
+					]
+					`,
+				"a/a.tarn": `err public error = "same"`,
+				"b/b.tarn": `err public error = "same"`,
+			},
+			expected: 0,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			actual, err := execute(fileSystem(tc.files), "main.tarn")
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
+func Test_Execute_Error(t *testing.T) {
+	testCases := map[string]struct {
+		files    map[string]string
+		expected error
+		contains string
+	}{
+		"private_member": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.secret
+					`,
+				"g/g.tarn": `secret number = 1`,
+			},
+			expected: shared.ErrModuleMemberNotPublic,
+			contains: "main.tarn: ",
+		},
+		"private_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.double(1)
+					`,
+				"g/g.tarn": `double function<n number -> number> = [n * 2]`,
+			},
+			expected: shared.ErrModuleMemberNotPublic,
+		},
+		"private_type": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.point
+					1
+					`,
+				"g/g.tarn": `point record = [x number]`,
+			},
+			expected: shared.ErrModuleMemberNotPublic,
+		},
+		"missing_member": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.missing
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrModuleMemberNotFound,
+		},
+		"type_as_member_value": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					x = g.point
+					1
+					`,
+				"g/g.tarn": `point public record = [x number]`,
+			},
+			expected: shared.ErrModuleMemberNotFound,
+		},
+		"missing_type": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.missing
+					1
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrUnknownType,
+		},
+		"value_as_type": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.x
+					1
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrUnknownType,
+		},
+		"qualified_type_params": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.point<number>
+					1
+					`,
+				"g/g.tarn": `point public record = [x number]`,
+			},
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"module_as_value": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					x = g
+					1
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrModuleNotValue,
+		},
+		"assign_module_member": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.x = 2
+					1
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrInvalidAssignment,
+		},
+		"assign_module_member_index": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.l.(0) = 2
+					1
+					`,
+				"g/g.tarn": `l public = {1}`,
+			},
+			expected: shared.ErrInvalidAssignment,
+		},
+		"redeclare_import_label": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g = 1
+					g
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"import_label_as_param": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					f function<g number -> number> = [g]
+					f(1)
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"import_label_as_record": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g record = [x number]
+					1
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"duplicate_import_label": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g = use "./h"
+					1
+					`,
+				"g/g.tarn": `x public number = 1`,
+				"h/h.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"import_label_matches_module_variable": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/a.tarn": `u number = 1`,
+				"m/b.tarn": `u = use "../u"`,
+				"u/u.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"import_label_builtin": {
+			files: map[string]string{
+				"main.tarn": `
+					length = use "./g"
+					1
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrBuiltinReserved,
+		},
+		"use_after_statement": {
+			files: map[string]string{
+				"main.tarn": `
+					x = 1
+					g = use "./g"
+					x
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrUseNotTopOfFile,
+		},
+		"use_after_statement_in_module": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/m.tarn": `
+					x number = 1
+					g = use "../g"
+					`,
+				"g/g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrUseNotTopOfFile,
+		},
+		"import_not_shared_between_files": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					m.total
+					`,
+				"m/a.tarn": `
+					u = use "../u"
+					base number = u.one
+					`,
+				"m/b.tarn": `total public number = u.one`,
+				"u/u.tarn": `one public number = 1`,
+			},
+			expected: shared.ErrVariableNotDefined,
+			contains: "m/b.tarn: ",
+		},
+		"module_cannot_see_entry": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/m.tarn": `y public number = x`,
+			},
+			expected: shared.ErrVariableNotDefined,
+		},
+		"module_cannot_see_other_module": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					b = use "./b"
+					1
+					`,
+				"a/a.tarn": `x number = 1`,
+				"b/b.tarn": `y public number = x`,
+			},
+			expected: shared.ErrVariableNotDefined,
+		},
+		"later_file_declaration": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/a.tarn": `total public number = base + 1`,
+				"m/b.tarn": `base number = 4`,
+			},
+			expected: shared.ErrVariableNotDefined,
+		},
+		"module_expression_statement": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/m.tarn": `1 + 2`,
+			},
+			expected: shared.ErrModuleBodyNotDeclaration,
+			contains: "m/m.tarn: ",
+		},
+		"module_call_statement": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/m.tarn": `
+					f function<-> number> = [1]
+					f()
+					`,
+			},
+			expected: shared.ErrModuleBodyNotDeclaration,
+		},
+		"module_reassignment": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/m.tarn": `
+					x mutable = 1
+					x = 2
+					`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"module_redeclared_across_files": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/a.tarn": `x number = 1`,
+				"m/b.tarn": `x number = 2`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"module_destructure_reassignment": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/m.tarn": `
+					a mutable = 1
+					a, b = (2, 3)
+					`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"public_mutable_in_module": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/m.tarn": `x public mutable number = 1`,
+			},
+			expected: shared.ErrPublicMutable,
+		},
+		"public_in_module_function": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/m.tarn": `f function<-> number> = [x public = 1; x]`,
+			},
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"public_in_entry": {
+			files: map[string]string{
+				"main.tarn": `
+					x public = 1
+					x
+					`,
+			},
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"extern_not_linked": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m/m.tarn": `write function<s string -> number> = extern "io.write"`,
+			},
+			expected: shared.ErrExternNotFound,
+		},
+		"import_cycle": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					1
+					`,
+				"a/a.tarn": `b = use "../b"`,
+				"b/b.tarn": `a = use "../a"`,
+			},
+			expected: shared.ErrImportCycle,
+		},
+		"entry_only_uses": {
+			files: map[string]string{
+				"main.tarn": `g = use "./g"`,
+				"g/g.tarn":  `x public number = 1`,
+			},
+			expected: shared.ErrEmptyBlock,
+		},
+		"result_not_number": {
+			files:    map[string]string{"main.tarn": `"hello"`},
+			expected: shared.ErrEntryResultNotNumber,
+		},
+		"exit_code_negative": {
+			files:    map[string]string{"main.tarn": `0 - 1`},
+			expected: shared.ErrInvalidExitCode,
+			contains: "-1",
+		},
+		"exit_code_too_big": {
+			files:    map[string]string{"main.tarn": `256`},
+			expected: shared.ErrInvalidExitCode,
+		},
+		"exit_code_not_whole": {
+			files:    map[string]string{"main.tarn": `1.5`},
+			expected: shared.ErrInvalidExitCode,
+		},
+		"exit_code_nan": {
+			files:    map[string]string{"main.tarn": `0 / 0`},
+			expected: shared.ErrInvalidExitCode,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			_, err := execute(fileSystem(tc.files), "main.tarn")
+			require.ErrorIs(t, err, tc.expected)
+			assert.ErrorContains(t, err, tc.contains)
+		})
+	}
+}
+
+func Test_Execute_Panic(t *testing.T) {
+	fsys := fileSystem(map[string]string{
+		"main.tarn": `
+			g = use "./g"
+			g.fail()
+			`,
+		"g/g.tarn": `fail public function<-> number> = [panic("boom")]`,
+	})
+
+	_, err := execute(fsys, "main.tarn")
+	assert.Equal(t, shared.ProgramPanic{Message: "boom"}, err)
+}
+
+func Test_RunCommand(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "lib"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("lib = use \"../lib\"\nlib.code\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "lib", "lib.tarn"), []byte("code public number = 42\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "panic.tarn"), []byte("panic(\"boom\")\n1\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "bad.tarn"), []byte("\"text\"\n"), 0o644))
+
+	testCases := map[string]struct {
+		args     []string
+		expected int
+		stderr   string
+	}{
+		"exit_code": {
+			args:     []string{"run", filepath.Join(folder, "app", "main.tarn")},
+			expected: 42,
+		},
+		"panic": {
+			args:     []string{"run", filepath.Join(folder, "panic.tarn")},
+			expected: 1,
+			stderr:   "panic: boom\n",
+		},
+		"error": {
+			args:     []string{"run", filepath.Join(folder, "bad.tarn")},
+			expected: 1,
+			stderr:   "error: " + shared.ErrEntryResultNotNumber.Error() + "\n",
+		},
+		"no_args": {
+			args:     []string{},
+			expected: 2,
+			stderr:   "usage: tarn run <file.tarn>\n",
+		},
+		"unknown_command": {
+			args:     []string{"build", "main.tarn"},
+			expected: 2,
+			stderr:   "usage: tarn run <file.tarn>\n",
+		},
+		"missing_file": {
+			args:     []string{"run"},
+			expected: 2,
+			stderr:   "usage: tarn run <file.tarn>\n",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			actual := runCommand(tc.args, &stderr)
+			assert.Equal(t, tc.expected, actual)
+			assert.Equal(t, tc.stderr, stderr.String())
+		})
+	}
+}
+
+func Test_RunCommand_RelativePath(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "main.tarn"), []byte("5\n"), 0o644))
+	t.Chdir(folder)
+
+	var stderr bytes.Buffer
+	assert.Equal(t, 5, runCommand([]string{"run", "main.tarn"}, &stderr))
+	assert.Empty(t, stderr.String())
+}
