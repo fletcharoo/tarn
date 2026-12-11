@@ -15,7 +15,7 @@ import (
 // separator  = NEWLINE | ";"
 // statement  = recordDef
 //            | destructure
-//            | expression ( "mutable"? type? "=" expression | "mutable"? type )?
+//            | expression ( "mutable"? type? "=" ( "extern" STRING | expression ) | "mutable"? type )?
 // destructure = target ( "," target )+ "=" expression
 // target     = "_" | LABEL "mutable"? type?
 // recordDef  = LABEL "record" "=" "[" NEWLINE? ( ( "use" LABEL | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
@@ -72,6 +72,7 @@ import (
 // "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
 // A type without "=" declares a new LABEL holding the type's zero value.
 // A function type names each input; names must be unique and don't affect the type. A function type must have at least 1 output.
+// "extern" STRING is only valid as the value of a LABEL declared with a function type. STRING names the host function that implements it.
 // A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
 // A recordDef field's default is evaluated once where the record is defined.
 // A recordDef "use" copies the named record's fields and defaults into the record where it appears. The copy is flat: there is no nested field, and the records are unrelated types.
@@ -101,6 +102,27 @@ func Parse(l *Lexer) (program BlockEval, err error) {
 	}()
 
 	return p.parseProgram(), nil
+}
+
+func ParseType(l *Lexer) (t TypeAnnotation, err error) {
+	p := &Parser{
+		lexer: l,
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			pe, ok := r.(shared.ParseError)
+			if !ok {
+				panic(r)
+			}
+
+			err = pe.Err
+		}
+	}()
+
+	t = p.parseType()
+	p.expect(TokenType_EOF, shared.ErrUnexpectedToken)
+	return t, nil
 }
 
 type Parser struct {
@@ -352,6 +374,10 @@ func (p *Parser) parseDeclaration(target Expr, mutable bool, annotation *TypeAnn
 }
 
 func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnnotation) Expr {
+	if p.match(TokenType_Extern) {
+		return p.parseExternAssignment(target, mutable, annotation)
+	}
+
 	value := p.parseExpression()
 	switch t := target.(type) {
 	case VariableReturn:
@@ -383,6 +409,20 @@ func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnno
 
 	p.fail(shared.ErrInvalidAssignment, target)
 	return nil
+}
+
+func (p *Parser) parseExternAssignment(target Expr, mutable bool, annotation *TypeAnnotation) Expr {
+	variable, ok := target.(VariableReturn)
+	if !ok || annotation == nil || len(annotation.Outputs) == 0 {
+		p.fail(shared.ErrExternNotFunction, target)
+	}
+
+	return VariableAssign{
+		Label:      variable.Label,
+		Value:      ExternFunction{Name: p.expect(TokenType_StringLiteral, shared.ErrUnexpectedToken).Value},
+		Mutable:    mutable,
+		Annotation: annotation,
+	}
 }
 
 func (p *Parser) parseDestructure(first DestructureTarget) Expr {

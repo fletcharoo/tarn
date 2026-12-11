@@ -64,6 +64,7 @@ const (
 	TokenType_Use
 	TokenType_Arrow
 	TokenType_Question
+	TokenType_Extern
 )
 
 type Token struct {
@@ -120,6 +121,7 @@ var (
 		TokenType_Use:              "Use",
 		TokenType_Arrow:            "Arrow",
 		TokenType_Question:         "Question",
+		TokenType_Extern:           "Extern",
 	}
 
 	TokenTypeSymbolMap map[string]Token = map[string]Token{
@@ -164,6 +166,7 @@ var (
 		"not":     {Type: TokenType_Not},
 		"with":    {Type: TokenType_With},
 		"use":     {Type: TokenType_Use},
+		"extern":  {Type: TokenType_Extern},
 	}
 
 	ErrInvalidRune      = errors.New("invalid rune")

@@ -4708,7 +4708,7 @@ func Test_Run(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			actual, err := Run(tc.input)
+			actual, err := Run(tc.input, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, actual)
 		})
@@ -7151,11 +7151,64 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrPropagateResultKind,
 		},
+		"extern_not_found": {
+			input: `
+				f function<-> number> = extern "missing.fn"
+				f()
+				`,
+			expected: shared.ErrExternNotFound,
+		},
+		"extern_kind_mismatch": {
+			input: `
+				f function<n number -> number> = extern "str.length"
+				f(1)
+				`,
+			expected: shared.ErrExternKindMismatch,
+		},
+		"extern_name_invalid": {
+			input: `
+				f function<-> number> = extern "time now"
+				f()
+				`,
+			expected: shared.ErrExternNameInvalid,
+		},
+		"extern_not_function_type": {
+			input:    `x number = extern "time.now"`,
+			expected: shared.ErrExternNotFunction,
+		},
+		"extern_union_type": {
+			input:    `x function<-> number> or number = extern "time.now"`,
+			expected: shared.ErrExternNotFunction,
+		},
+		"extern_no_annotation": {
+			input:    `f = extern "time.now"`,
+			expected: shared.ErrExternNotFunction,
+		},
+		"extern_field_set": {
+			input:    `r.f = extern "time.now"`,
+			expected: shared.ErrExternNotFunction,
+		},
+		"extern_index_set": {
+			input:    `l.(0) = extern "time.now"`,
+			expected: shared.ErrExternNotFunction,
+		},
+		"extern_call_arg": {
+			input:    `f(extern "time.now")`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"extern_as_label": {
+			input:    `extern = 1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"extern_name_not_string": {
+			input:    `f function<-> number> = extern time`,
+			expected: shared.ErrUnexpectedToken,
+		},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			_, err := Run(tc.input)
+			_, err := Run(tc.input, testExterns())
 			require.ErrorIs(t, err, tc.expected)
 		})
 	}
@@ -7169,6 +7222,13 @@ func Test_Run_Panic(t *testing.T) {
 		"top_level": {
 			input:    `panic("boom")`,
 			expected: "boom",
+		},
+		"extern": {
+			input: `
+				fail function<-> number> = extern "host.fail"
+				fail()
+				`,
+			expected: "host failed",
 		},
 		"number": {
 			input:    `panic(42)`,
@@ -7297,10 +7357,197 @@ func Test_Run_Panic(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			_, err := Run(tc.input)
+			_, err := Run(tc.input, testExterns())
 			var programPanic shared.ProgramPanic
 			require.ErrorAs(t, err, &programPanic)
 			assert.Equal(t, tc.expected, programPanic.Message)
+		})
+	}
+}
+
+func testExterns() map[string]Extern {
+	return map[string]Extern{
+		"str.length": {
+			Type: "function<s string -> number>",
+			Call: func(arg any) any { return float64(len(arg.(string))) },
+		},
+		"time.now": {
+			Type: "function<-> number>",
+			Call: func(arg any) any { return float64(42) },
+		},
+		"time.later": {
+			Type: "function<-> number>",
+			Call: func(arg any) any { return float64(43) },
+		},
+		"num.parse": {
+			Type: "function<s string -> number or error>",
+			Call: func(arg any) any {
+				if arg.(string) == "7" {
+					return UnionValue{Tag: 0, Value: float64(7)}
+				}
+				return UnionValue{Tag: 1, Value: []any{[]any{0, "not a number", []any{}}}}
+			},
+		},
+		"pair.swap": {
+			Type: "function<a number, b string -> string, number>",
+			Call: func(arg any) any {
+				pair := arg.([]any)
+				return []any{pair[1], pair[0]}
+			},
+		},
+		"list.clear": {
+			Type: "function<l list<number> -> list<number>>",
+			Call: func(arg any) any {
+				arg.([]any)[0] = float64(99)
+				return []any{}
+			},
+		},
+		"host.fail": {
+			Type: "function<-> number>",
+			Call: func(arg any) any { panic(ProgramPanic{Message: "host failed"}) },
+		},
+	}
+}
+
+func Test_Run_Extern(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected any
+	}{
+		"no_input": {
+			input: `
+				now function<-> number> = extern "time.now"
+				now()
+				`,
+			expected: float64(42),
+		},
+		"single_input": {
+			input: `
+				strlen function<s string -> number> = extern "str.length"
+				strlen("hello")
+				`,
+			expected: float64(5),
+		},
+		"multiple_inputs_and_outputs": {
+			input: `
+				swap function<a number, b string -> string, number> = extern "pair.swap"
+				s, n = swap(1, "x")
+				s..tostring(n)
+				`,
+			expected: "x1",
+		},
+		"error_union_propagate": {
+			input: `
+				parse function<s string -> number or error> = extern "num.parse"
+				next function<s string -> number or error> = [parse(s)? + 1]
+				next("7"):match [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(8),
+		},
+		"error_union_match_error": {
+			input: `
+				parse function<s string -> number or error> = extern "num.parse"
+				parse("x"):match [
+					n number "number"
+					e error tostring(e)
+				]
+				`,
+			expected: "not a number",
+		},
+		"piped": {
+			input: `
+				strlen function<s string -> number> = extern "str.length"
+				"abc":strlen()
+				`,
+			expected: float64(3),
+		},
+		"passed_as_value": {
+			input: `
+				strlen function<s string -> number> = extern "str.length"
+				apply function<f function<s string -> number>, s string -> number> = [f(s)]
+				apply(strlen, "hi")
+				`,
+			expected: float64(2),
+		},
+		"tail_call": {
+			input: `
+				now function<-> number> = extern "time.now"
+				f function<-> number> = [now()]
+				f()
+				`,
+			expected: float64(42),
+		},
+		"declared_in_function": {
+			input: `
+				f function<s string -> number> = [
+					strlen function<s string -> number> = extern "str.length"
+					strlen(s) + 1
+				]
+				f("ab")
+				`,
+			expected: float64(3),
+		},
+		"mutable_reassign": {
+			input: `
+				now mutable function<-> number> = extern "time.now"
+				now function<-> number> = extern "time.later"
+				now()
+				`,
+			expected: float64(43),
+		},
+		"arg_is_copied": {
+			input: `
+				clear function<l list<number> -> list<number>> = extern "list.clear"
+				l = {1, 2}
+				cleared = clear(l)
+				l.(0)
+				`,
+			expected: float64(1),
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			actual, err := Run(tc.input, testExterns())
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
+func Test_Run_ExternTypeError(t *testing.T) {
+	testCases := map[string]struct {
+		externType string
+		expected   error
+	}{
+		"empty": {
+			externType: "",
+			expected:   shared.ErrUnexpectedToken,
+		},
+		"unclosed": {
+			externType: "function<s string -> number",
+			expected:   shared.ErrUnexpectedToken,
+		},
+		"trailing_tokens": {
+			externType: "function<s string -> number> number",
+			expected:   shared.ErrUnexpectedToken,
+		},
+		"named_record": {
+			externType: "function<p point -> number>",
+			expected:   shared.ErrUnknownType,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			externs := map[string]Extern{
+				"host.fn": {Type: tc.externType, Call: func(arg any) any { return float64(0) }},
+			}
+			_, err := Run(`1`, externs)
+			require.ErrorIs(t, err, tc.expected)
 		})
 	}
 }

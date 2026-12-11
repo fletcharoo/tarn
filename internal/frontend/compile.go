@@ -23,6 +23,12 @@ func Compile(input BlockEval) (ir.Program, error) {
 	return c.program, nil
 }
 
+func ResolveType(t TypeAnnotation) (ir.KindInfo, error) {
+	b := &blockBuilder{}
+	b.pushScope()
+	return b.resolveType(t)
+}
+
 type typeInfo struct {
 	kind            ir.KindInfo
 	defaultRegister int
@@ -288,8 +294,9 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 			return c.compileDeclaration(b, e)
 		}
 
-		if body, ok := e.Value.(BlockDefer); ok {
-			return c.compileFunctionAssign(b, e, body)
+		switch e.Value.(type) {
+		case BlockDefer, ExternFunction:
+			return c.compileFunctionAssign(b, e)
 		}
 
 		varInfo, ok := b.lookupVariable(e.Label)
@@ -515,7 +522,7 @@ func (c *Compiler) compileDeclaration(b *blockBuilder, declaration VariableAssig
 	return register, nil
 }
 
-func (c *Compiler) compileFunctionAssign(b *blockBuilder, assign VariableAssign, body BlockDefer) (int, error) {
+func (c *Compiler) compileFunctionAssign(b *blockBuilder, assign VariableAssign) (int, error) {
 	if assign.Annotation == nil || len(assign.Annotation.Outputs) == 0 {
 		return 0, fmt.Errorf("%w: %s", shared.ErrFunctionLiteralNoType, assign.Label)
 	}
@@ -544,9 +551,15 @@ func (c *Compiler) compileFunctionAssign(b *blockBuilder, assign VariableAssign,
 		}
 	}
 
-	blockID, err := c.compileFunctionBlock(b, *assign.Annotation, kind, body)
-	if err != nil {
-		return 0, fmt.Errorf("%w: function %s", err, assign.Label)
+	var blockID int
+	switch value := assign.Value.(type) {
+	case BlockDefer:
+		blockID, err = c.compileFunctionBlock(b, *assign.Annotation, kind, value)
+		if err != nil {
+			return 0, fmt.Errorf("%w: function %s", err, assign.Label)
+		}
+	case ExternFunction:
+		blockID = c.compileExternBlock(*assign.Annotation, kind, value)
 	}
 
 	functionReg := b.declareRegister(ir.Value{Kind: kind})
@@ -593,6 +606,24 @@ func (c *Compiler) compileFunctionBlock(parent *blockBuilder, annotation TypeAnn
 
 	c.program.Blocks[blockID] = b.block
 	return blockID, nil
+}
+
+func (c *Compiler) compileExternBlock(annotation TypeAnnotation, kind ir.KindInfo, extern ExternFunction) int {
+	block := ir.BlockInfo{
+		BlockID:    len(c.program.Blocks),
+		ResultKind: kind.Params[len(kind.Params)-1],
+		IsExtern:   true,
+		ExternName: extern.Name,
+	}
+
+	if len(annotation.Inputs) != 0 {
+		block.HasParam = true
+		block.ParamKind = kind.Params[0]
+		block.Declarations = []ir.Value{{Kind: block.ParamKind}}
+	}
+
+	c.program.Blocks = append(c.program.Blocks, block)
+	return block.BlockID
 }
 
 func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) error {

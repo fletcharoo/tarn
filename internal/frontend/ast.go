@@ -29,6 +29,7 @@ const (
 	ExprType_Not
 	ExprType_DestructureAssign
 	ExprType_ErrorPropagate
+	ExprType_Extern
 )
 
 type Expr interface {
@@ -60,6 +61,7 @@ func (Call) Type() int              { return ExprType_Call }
 func (Not) Type() int               { return ExprType_Not }
 func (DestructureAssign) Type() int { return ExprType_DestructureAssign }
 func (ErrorPropagate) Type() int    { return ExprType_ErrorPropagate }
+func (ExternFunction) Type() int    { return ExprType_Extern }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -273,4 +275,8 @@ type Not struct {
 
 type ErrorPropagate struct {
 	Value Expr
+}
+
+type ExternFunction struct {
+	Name string
 }

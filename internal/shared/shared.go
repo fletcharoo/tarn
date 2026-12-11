@@ -117,6 +117,7 @@ var (
 	ErrPropagateOutsideFunction = errors.New("? is only allowed inside a function")
 	ErrPropagateNotErrorUnion   = errors.New("? operand is not a union with error; ? only works on values like number or error")
 	ErrPropagateResultKind      = errors.New("? is in a function whose result kind can't hold an error; the function must return error or a union with error")
+	ErrExternNotFunction        = errors.New("extern has no function type; it must be assigned to a label declared as a function type")
 )
 
 type ParseError struct {
