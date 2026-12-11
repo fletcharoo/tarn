@@ -4150,6 +4150,170 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(0),
 		},
+		"tostring_number": {
+			input:    `tostring(3.5)`,
+			expected: "3.5",
+		},
+		"tostring_whole_number": {
+			input:    `tostring(10)`,
+			expected: "10",
+		},
+		"tostring_nan": {
+			input:    `tostring(0 / 0)`,
+			expected: "nan",
+		},
+		"tostring_inf": {
+			input:    `tostring(1 / 0)`,
+			expected: "inf",
+		},
+		"tostring_bool": {
+			input:    `tostring(true)`,
+			expected: "true",
+		},
+		"tostring_string": {
+			input:    `tostring("hi")`,
+			expected: "hi",
+		},
+		"tostring_list": {
+			input:    `tostring({1, 2})`,
+			expected: "{1, 2}",
+		},
+		"tostring_list_of_string": {
+			input:    `tostring({"a", "b"})`,
+			expected: `{"a", "b"}`,
+		},
+		"tostring_tuple": {
+			input:    `tostring((1, "a"))`,
+			expected: `(1, "a")`,
+		},
+		"tostring_record": {
+			input: `
+				point record = [x number y number]
+				p point = {x=1, y=2}
+				tostring(p)
+				`,
+			expected: "point{x=1, y=2}",
+		},
+		"tostring_union": {
+			input: `
+				x string or number = 5
+				tostring(x)
+				`,
+			expected: "5",
+		},
+		"tostring_function": {
+			input: `
+				f function<n number -> number> = [n]
+				tostring(f)
+				`,
+			expected: "function",
+		},
+		"tostring_pipe": {
+			input:    `5:tostring()`,
+			expected: "5",
+		},
+		"tostring_concat": {
+			input:    `"n=" .. tostring(1)`,
+			expected: "n=1",
+		},
+		"tostring_tail_position": {
+			input: `
+				f function<n number -> string> = [tostring(n)]
+				f(2)
+				`,
+			expected: "2",
+		},
+		"length_string": {
+			input:    `length("hello")`,
+			expected: float64(5),
+		},
+		"length_multibyte_string": {
+			input:    `length("héllo")`,
+			expected: float64(5),
+		},
+		"length_list": {
+			input:    `length({1, 2, 3})`,
+			expected: float64(3),
+		},
+		"length_tuple": {
+			input:    `length((1, "a"))`,
+			expected: float64(2),
+		},
+		"length_record": {
+			input: `
+				point record = [x number y number]
+				p point
+				length(p)
+				`,
+			expected: float64(2),
+		},
+		"length_pipe": {
+			input:    `{1, 2}:length()`,
+			expected: float64(2),
+		},
+		"length_tail_position": {
+			input: `
+				f function<l list<number> -> number> = [length(l)]
+				f({1, 2, 3})
+				`,
+			expected: float64(3),
+		},
+		"panic_first_arm_not_hit": {
+			input: `
+				match 1 [
+					0 panic("zero")
+					_ "other"
+				]
+				`,
+			expected: "other",
+		},
+		"panic_last_arm_not_hit": {
+			input: `
+				match 1 [
+					1 "one"
+					_ panic("other")
+				]
+				`,
+			expected: "one",
+		},
+		"panic_tail_arm_not_hit": {
+			input: `
+				safe function<a number, b number -> number> = [
+					match b [
+						0 panic("div by zero")
+						_ a / b
+					]
+				]
+				safe(6, 2)
+				`,
+			expected: float64(3),
+		},
+		"panic_tail_union_arm_not_hit": {
+			input: `
+				f function<n number -> string or number> = [
+					match n [
+						0 panic("zero")
+						1 "one"
+						_ "many"
+					]
+				]
+				f(1)
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "one"},
+		},
+		"panic_operation_not_reached": {
+			input: `
+				match false [
+					true 1 + panic("x")
+					_ 2
+				]
+				`,
+			expected: float64(2),
+		},
+		"panic_logical_short_circuit": {
+			input:    `false and panic("x")`,
+			expected: false,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -6385,12 +6549,246 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrNotFunction,
 		},
+		"length_number": {
+			input:    `length(5)`,
+			expected: shared.ErrLenUnsupportedKind,
+		},
+		"length_bool": {
+			input:    `length(true)`,
+			expected: shared.ErrLenUnsupportedKind,
+		},
+		"length_union": {
+			input: `
+				x string or number = "a"
+				length(x)
+				`,
+			expected: shared.ErrLenUnsupportedKind,
+		},
+		"length_function": {
+			input: `
+				f function<n number -> number> = [n]
+				length(f)
+				`,
+			expected: shared.ErrLenUnsupportedKind,
+		},
+		"builtin_no_args": {
+			input:    `tostring()`,
+			expected: shared.ErrCallArgCount,
+		},
+		"builtin_two_args": {
+			input:    `length("a", "b")`,
+			expected: shared.ErrCallArgCount,
+		},
+		"panic_no_args": {
+			input:    `panic()`,
+			expected: shared.ErrCallArgCount,
+		},
+		"builtin_reserved_variable": {
+			input:    `length = 3`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_reserved_declaration": {
+			input:    `tostring number`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_reserved_function": {
+			input:    `panic function<n number -> number> = [n]`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_reserved_param": {
+			input: `
+				f function<length number -> number> = [length]
+				f(1)
+				`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_reserved_params": {
+			input: `
+				f function<a number, panic number -> number> = [a]
+				f(1, 2)
+				`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_reserved_match_binding": {
+			input: `
+				x string or number = 5
+				match x [
+					length number 1
+					_ 2
+				]
+				`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_reserved_each_index": {
+			input:    `each tostring, v in {1} [v]`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_reserved_each_value": {
+			input:    `each _, length in {1} [1]`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_reserved_each_range": {
+			input:    `each length in 0 to 1 [1]`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_reserved_destructure": {
+			input:    `length, b = (1, 2)`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_reserved_record": {
+			input:    `length record = [x number]`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_not_value": {
+			input:    `f = length`,
+			expected: shared.ErrBuiltinNotValue,
+		},
+		"builtin_not_value_alone": {
+			input:    `tostring`,
+			expected: shared.ErrBuiltinNotValue,
+		},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			_, err := Run(tc.input)
 			require.ErrorIs(t, err, tc.expected)
+		})
+	}
+}
+
+func Test_Run_Panic(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected string
+	}{
+		"top_level": {
+			input:    `panic("boom")`,
+			expected: "boom",
+		},
+		"number": {
+			input:    `panic(42)`,
+			expected: "42",
+		},
+		"list": {
+			input:    `panic({1, 2})`,
+			expected: "{1, 2}",
+		},
+		"record": {
+			input: `
+				point record = [x number y number]
+				p point = {x=1, y=2}
+				panic(p)
+				`,
+			expected: "point{x=1, y=2}",
+		},
+		"pipe": {
+			input:    `"boom":panic()`,
+			expected: "boom",
+		},
+		"statement": {
+			input: `
+				x = 1
+				panic(x)
+				2
+				`,
+			expected: "1",
+		},
+		"match_arm_hit": {
+			input: `
+				match 0 [
+					0 panic("zero")
+					_ "other"
+				]
+				`,
+			expected: "zero",
+		},
+		"match_all_arms": {
+			input: `
+				match 1 [
+					1 panic("one")
+					_ panic("other")
+				]
+				`,
+			expected: "one",
+		},
+		"tail_position": {
+			input: `
+				f function<n number -> number> = [panic(n)]
+				f(7)
+				`,
+			expected: "7",
+		},
+		"tail_match_arm_hit": {
+			input: `
+				safe function<a number, b number -> number> = [
+					match b [
+						0 panic("div by zero")
+						_ a / b
+					]
+				]
+				safe(1, 0)
+				`,
+			expected: "div by zero",
+		},
+		"tail_match_all_arms": {
+			input: `
+				f function<n number -> number> = [
+					match n [
+						1 panic("one")
+						_ panic("other")
+					]
+				]
+				f(2)
+				`,
+			expected: "other",
+		},
+		"operation_right": {
+			input:    `1 + panic("x")`,
+			expected: "x",
+		},
+		"operation_left": {
+			input:    `panic("x") + 1`,
+			expected: "x",
+		},
+		"logical": {
+			input:    `true and panic("x")`,
+			expected: "x",
+		},
+		"not": {
+			input:    `not panic("x")`,
+			expected: "x",
+		},
+		"annotated_assign": {
+			input: `
+				x number = panic("x")
+				x
+				`,
+			expected: "x",
+		},
+		"call_arg": {
+			input: `
+				f function<n number -> number> = [n]
+				f(panic("x"))
+				`,
+			expected: "x",
+		},
+		"list_element": {
+			input:    `{1, panic("x")}`,
+			expected: "x",
+		},
+		"list_first_element": {
+			input:    `{panic("x"), 1}`,
+			expected: "x",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Run(tc.input)
+			var programPanic shared.ProgramPanic
+			require.ErrorAs(t, err, &programPanic)
+			assert.Equal(t, tc.expected, programPanic.Message)
 		})
 	}
 }

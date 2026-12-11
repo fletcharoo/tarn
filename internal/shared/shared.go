@@ -99,6 +99,8 @@ var (
 	ErrDestructureDuplicate   = errors.New("destructure has duplicate labels; every label in a destructure must be unique")
 	ErrConcatKindMismatch     = errors.New("concat operands are not the same kind; both must be strings or lists of the same kind")
 	ErrLenUnsupportedKind     = errors.New("len source must be a string, list, tuple, or record")
+	ErrBuiltinReserved        = errors.New("name is reserved for a builtin function")
+	ErrBuiltinNotValue        = errors.New("builtin function can only be called, not used as a value")
 )
 
 type ParseError struct {

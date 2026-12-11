@@ -33,6 +33,7 @@ type blockBuilder struct {
 	scopes     []map[string]variableInfo
 	typeScopes []map[string]typeInfo
 	labels     int
+	never      map[int]bool
 }
 
 func (b *blockBuilder) newLabel() int {
@@ -125,16 +126,21 @@ func (b *blockBuilder) writeVariable(v variableInfo, valueReg int) {
 	b.addInstruction(ir.MakeInstructionOuterSet(v.depth, v.register, valueReg))
 }
 
-func (b *blockBuilder) declareVariable(label string, v variableInfo) {
-	b.scopes[len(b.scopes)-1][label] = v
-}
-
-func (b *blockBuilder) declareBinding(label string, register int) {
-	if label == "_" {
-		return
+func (b *blockBuilder) declareVariable(label string, v variableInfo) error {
+	if slices.Contains(builtinFunctionNames, label) {
+		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, label)
 	}
 
-	b.declareVariable(label, variableInfo{register: register})
+	b.scopes[len(b.scopes)-1][label] = v
+	return nil
+}
+
+func (b *blockBuilder) declareBinding(label string, register int) error {
+	if label == "_" {
+		return nil
+	}
+
+	return b.declareVariable(label, variableInfo{register: register})
 }
 
 func (b *blockBuilder) declareRegister(value ir.Value) int {
@@ -150,10 +156,31 @@ func (b *blockBuilder) addInstruction(instr ir.Instruction) {
 	b.block.Instructions = append(b.block.Instructions, instr)
 }
 
+func (b *blockBuilder) isNever(regNum int) bool {
+	return b.never[regNum]
+}
+
+func (b *blockBuilder) markNever(regNum int) {
+	if b.never == nil {
+		b.never = map[int]bool{}
+	}
+	b.never[regNum] = true
+}
+
+func (b *blockBuilder) declareNever(kind ir.KindInfo) int {
+	regNum := b.declareRegister(ir.Value{Kind: kind})
+	b.markNever(regNum)
+	return regNum
+}
+
 func (b *blockBuilder) convertToKind(kind ir.KindInfo, valueReg int) (int, error) {
 	valueKind := b.getRegisterKind(valueReg)
 	if ir.IsSameKind(kind, valueKind) {
 		return valueReg, nil
+	}
+
+	if b.isNever(valueReg) {
+		return b.declareNever(kind), nil
 	}
 
 	if !isUnionMember(kind, valueKind) {
@@ -246,6 +273,10 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	case Not:
 		return c.compileNot(b, e)
 	case VariableReturn:
+		if slices.Contains(builtinFunctionNames, e.Label) {
+			return 0, fmt.Errorf("%w: %s", shared.ErrBuiltinNotValue, e.Label)
+		}
+
 		varInfo, ok := b.lookupVariable(e.Label)
 		if !ok {
 			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotDefined, e.Label)
@@ -269,10 +300,12 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 			}
 
 			register := b.declareRegister(ir.Value{Kind: kind})
-			b.declareVariable(e.Label, variableInfo{
+			if err := b.declareVariable(e.Label, variableInfo{
 				register: register,
 				mutable:  e.Mutable,
-			})
+			}); err != nil {
+				return 0, err
+			}
 			b.addInstruction(ir.MakeInstructionCopy(register, converted))
 			return register, nil
 		}
@@ -311,6 +344,18 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 
 		subKind := b.getRegisterKind(regNums[0])
 		for _, reg := range regNums {
+			if !b.isNever(reg) {
+				subKind = b.getRegisterKind(reg)
+				break
+			}
+		}
+
+		for i, reg := range regNums {
+			if b.isNever(reg) {
+				regNums[i] = b.declareNever(subKind)
+				continue
+			}
+
 			if !ir.IsSameKind(subKind, b.getRegisterKind(reg)) {
 				return 0, shared.ErrListMixedKinds
 			}
@@ -405,10 +450,12 @@ func (c *Compiler) compileDestructureTarget(b *blockBuilder, target DestructureT
 		}
 
 		register := b.declareRegister(ir.Value{Kind: kind})
-		b.declareVariable(target.Label, variableInfo{
+		if err := b.declareVariable(target.Label, variableInfo{
 			register: register,
 			mutable:  target.Mutable,
-		})
+		}); err != nil {
+			return err
+		}
 		b.addInstruction(ir.MakeInstructionCopy(register, converted))
 		return nil
 	}
@@ -451,10 +498,12 @@ func (c *Compiler) compileDeclaration(b *blockBuilder, declaration VariableAssig
 	}
 
 	register := b.declareRegister(ir.Value{Kind: kind})
-	b.declareVariable(declaration.Label, variableInfo{
+	if err := b.declareVariable(declaration.Label, variableInfo{
 		register: register,
 		mutable:  declaration.Mutable,
-	})
+	}); err != nil {
+		return 0, err
+	}
 	b.addInstruction(ir.MakeInstructionCopy(register, initialReg))
 	return register, nil
 }
@@ -483,7 +532,9 @@ func (c *Compiler) compileFunctionAssign(b *blockBuilder, assign VariableAssign,
 			register: b.declareRegister(ir.Value{Kind: kind}),
 			mutable:  assign.Mutable,
 		}
-		b.declareVariable(assign.Label, varInfo)
+		if err := b.declareVariable(assign.Label, varInfo); err != nil {
+			return 0, err
+		}
 	}
 
 	blockID, err := c.compileFunctionBlock(b, *assign.Annotation, kind, body)
@@ -518,7 +569,9 @@ func (c *Compiler) compileFunctionBlock(parent *blockBuilder, annotation TypeAnn
 		b.block.HasParam = true
 		b.block.ParamKind = kind.Params[0]
 		paramReg := b.declareRegister(ir.Value{Kind: b.block.ParamKind})
-		b.declareParams(annotation.Inputs, paramReg)
+		if err := b.declareParams(annotation.Inputs, paramReg); err != nil {
+			return 0, err
+		}
 	}
 
 	b.block.ResultKind = kind.Params[len(kind.Params)-1]
@@ -535,10 +588,9 @@ func (c *Compiler) compileFunctionBlock(parent *blockBuilder, annotation TypeAnn
 	return blockID, nil
 }
 
-func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) {
+func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) error {
 	if len(inputs) == 1 {
-		b.declareVariable(inputs[0].Name, variableInfo{register: paramReg})
-		return
+		return b.declareVariable(inputs[0].Name, variableInfo{register: paramReg})
 	}
 
 	paramKind := b.getRegisterKind(paramReg)
@@ -546,8 +598,12 @@ func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) {
 		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
 		inputReg := b.declareRegister(ir.Value{Kind: paramKind.Params[i]})
 		b.addInstruction(ir.MakeInstructionTupleGet(paramReg, inputReg, indexReg))
-		b.declareVariable(input.Name, variableInfo{register: inputReg})
+		if err := b.declareVariable(input.Name, variableInfo{register: inputReg}); err != nil {
+			return err
+		}
 	}
+
+	return nil
 }
 
 func (c *Compiler) compileTailExprs(b *blockBuilder, exprs []Expr) (ir.KindInfo, int, error) {
@@ -572,7 +628,9 @@ func (c *Compiler) compileTailExprs(b *blockBuilder, exprs []Expr) (ir.KindInfo,
 func (c *Compiler) compileTailExpr(b *blockBuilder, expr Expr) (ir.KindInfo, int, error) {
 	switch e := expr.(type) {
 	case Call:
-		return c.compileTailCall(b, e)
+		if !isBuiltinCall(e) {
+			return c.compileTailCall(b, e)
+		}
 	case BlockEval:
 		b.pushScope()
 		kind, resultReg, err := c.compileTailExprs(b, e.Expressions)
@@ -637,7 +695,52 @@ func (c *Compiler) compileCallParts(b *blockBuilder, call Call) (int, int, ir.Ki
 	return functionReg, argReg, functionKind, nil
 }
 
+func isBuiltinCall(call Call) bool {
+	target, ok := call.Target.(VariableReturn)
+	return ok && slices.Contains(builtinFunctionNames, target.Label)
+}
+
+func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
+	if len(call.Args) != 1 {
+		return 0, fmt.Errorf("%w: expected 1, got %d", shared.ErrCallArgCount, len(call.Args))
+	}
+
+	argReg, err := c.compileExpr(b, call.Args[0])
+	if err != nil {
+		return 0, err
+	}
+
+	switch call.Target.(VariableReturn).Label {
+	case "tostring":
+		resultReg := b.declareRegister(ir.MakeValueString(""))
+		b.addInstruction(ir.MakeInstructionToString(resultReg, argReg))
+		return resultReg, nil
+	case "length":
+		switch b.getRegisterKind(argReg).KindType {
+		case ir.Kind_String, ir.Kind_List, ir.Kind_Tuple, ir.Kind_Record:
+		default:
+			return 0, shared.ErrLenUnsupportedKind
+		}
+
+		resultReg := b.declareRegister(ir.MakeValueNumber(0))
+		b.addInstruction(ir.MakeInstructionLen(resultReg, argReg))
+		return resultReg, nil
+	case "panic":
+		messageReg := b.declareRegister(ir.MakeValueString(""))
+		b.addInstruction(ir.MakeInstructionToString(messageReg, argReg))
+		b.addInstruction(ir.MakeInstructionPanic(messageReg))
+		b.markNever(messageReg)
+		return messageReg, nil
+	}
+
+	return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, call)
+}
+
 func (c *Compiler) compileCall(b *blockBuilder, call Call) (int, error) {
+	if isBuiltinCall(call) {
+		return c.compileBuiltinCall(b, call)
+	}
+
 	functionReg, argReg, functionKind, err := c.compileCallParts(b, call)
 	if err != nil {
 		return 0, err
@@ -936,6 +1039,8 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 
 var builtinTypeNames = []string{"number", "string", "bool", "list", "tuple", "record", "function"}
 
+var builtinFunctionNames = []string{"tostring", "length", "panic"}
+
 func (b *blockBuilder) resolveFunctionType(t TypeAnnotation) (ir.KindInfo, error) {
 	inputKinds := make([]ir.KindInfo, len(t.Inputs))
 	for i, input := range t.Inputs {
@@ -972,6 +1077,10 @@ func packKinds(kinds []ir.KindInfo) ir.KindInfo {
 }
 
 func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) error {
+	if slices.Contains(builtinFunctionNames, definition.Label) {
+		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, definition.Label)
+	}
+
 	if _, ok := b.lookupType(definition.Label); ok || slices.Contains(builtinTypeNames, definition.Label) {
 		return fmt.Errorf("%w: %s", shared.ErrTypeAlreadyDefined, definition.Label)
 	}
@@ -1348,6 +1457,7 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 	}
 
 	resultReg := -1
+	neverReg := -1
 	endLabel := b.newLabel()
 	for _, arm := range match.Arms {
 		nextLabel := b.newLabel()
@@ -1358,6 +1468,12 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 		bodyReg, err := c.compileMatchArmBody(b, arm, subjectReg)
 		if err != nil {
 			return 0, err
+		}
+
+		if b.isNever(bodyReg) {
+			neverReg = bodyReg
+			b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
+			continue
 		}
 
 		if resultReg == -1 {
@@ -1378,6 +1494,10 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 		return 0, shared.ErrMatchNotExhaustive
 	}
 
+	if resultReg == -1 {
+		return neverReg, nil
+	}
+
 	return resultReg, nil
 }
 
@@ -1388,7 +1508,9 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 	}
 
 	var matchKind ir.KindInfo
-	for i, arm := range match.Arms {
+	hasMatchKind := false
+	neverReg := -1
+	for _, arm := range match.Arms {
 		nextLabel := b.newLabel()
 		if err := c.compileMatchArmEntry(b, arm, subjectReg, nextLabel); err != nil {
 			return ir.KindInfo{}, 0, err
@@ -1399,8 +1521,15 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 			return ir.KindInfo{}, 0, err
 		}
 
-		if i == 0 {
+		if armReg != -1 && b.isNever(armReg) {
+			neverReg = armReg
+			b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
+			continue
+		}
+
+		if !hasMatchKind {
 			matchKind = armKind
+			hasMatchKind = true
 		}
 
 		if !ir.IsSameKind(matchKind, armKind) {
@@ -1416,6 +1545,10 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 
 	if !isMatchExhaustive(b, match, subjectKind) {
 		return ir.KindInfo{}, 0, shared.ErrMatchNotExhaustive
+	}
+
+	if !hasMatchKind {
+		return b.block.ResultKind, neverReg, nil
 	}
 
 	return matchKind, -1, nil
@@ -1494,7 +1627,9 @@ func (c *Compiler) compileMatchArmBody(b *blockBuilder, arm MatchArm, subjectReg
 	}
 
 	b.pushScope()
-	b.declareBinding(arm.Binding, bindingReg)
+	if err := b.declareBinding(arm.Binding, bindingReg); err != nil {
+		return 0, err
+	}
 	bodyReg, err := c.compileExpr(b, arm.Body)
 	b.popScope()
 	return bodyReg, err
@@ -1511,7 +1646,9 @@ func (c *Compiler) compileTailMatchArmBody(b *blockBuilder, arm MatchArm, subjec
 	}
 
 	b.pushScope()
-	b.declareBinding(arm.Binding, bindingReg)
+	if err := b.declareBinding(arm.Binding, bindingReg); err != nil {
+		return ir.KindInfo{}, 0, err
+	}
 	armKind, armReg, err := c.compileTailExpr(b, arm.Body)
 	b.popScope()
 	return armKind, armReg, err
@@ -1598,8 +1735,12 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	b.addInstruction(ir.MakeInstructionListGet(listReg, valueReg, counterReg))
 
 	b.pushScope()
-	b.declareBinding(each.Index, indexReg)
-	b.declareBinding(each.Value, valueReg)
+	if err := b.declareBinding(each.Index, indexReg); err != nil {
+		return 0, err
+	}
+	if err := b.declareBinding(each.Value, valueReg); err != nil {
+		return 0, err
+	}
 	bodyReg, err := c.compileExprs(b, each.Body)
 	b.popScope()
 	if err != nil {
@@ -1643,7 +1784,9 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 	b.addInstruction(ir.MakeInstructionCopy(valueReg, counterReg))
 
 	b.pushScope()
-	b.declareBinding(each.Value, valueReg)
+	if err := b.declareBinding(each.Value, valueReg); err != nil {
+		return 0, err
+	}
 	bodyReg, err := c.compileExprs(b, each.Body)
 	b.popScope()
 	if err != nil {
@@ -1669,6 +1812,14 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	right, err := c.compileExpr(b, operation.Right)
 	if err != nil {
 		return 0, err
+	}
+
+	if b.isNever(left) {
+		left = b.declareNever(b.getRegisterKind(right))
+	}
+
+	if b.isNever(right) {
+		right = b.declareNever(b.getRegisterKind(left))
 	}
 
 	isListOperand := b.getRegisterKind(left).KindType == ir.Kind_List || b.getRegisterKind(right).KindType == ir.Kind_List
@@ -1762,6 +1913,10 @@ func (c *Compiler) compileLogicalOperation(b *blockBuilder, operation Operation)
 		return 0, err
 	}
 
+	if b.isNever(left) {
+		left = b.declareNever(ir.MakeValueBool(false).Kind)
+	}
+
 	if b.getRegisterKind(left).KindType != ir.Kind_Bool {
 		return 0, shared.ErrRegisterNotBool
 	}
@@ -1782,6 +1937,10 @@ func (c *Compiler) compileLogicalOperation(b *blockBuilder, operation Operation)
 		return 0, err
 	}
 
+	if b.isNever(right) {
+		right = b.declareNever(ir.MakeValueBool(false).Kind)
+	}
+
 	if b.getRegisterKind(right).KindType != ir.Kind_Bool {
 		return 0, shared.ErrRegisterNotBool
 	}
@@ -1795,6 +1954,10 @@ func (c *Compiler) compileNot(b *blockBuilder, not Not) (int, error) {
 	valueReg, err := c.compileExpr(b, not.Value)
 	if err != nil {
 		return 0, err
+	}
+
+	if b.isNever(valueReg) {
+		valueReg = b.declareNever(ir.MakeValueBool(false).Kind)
 	}
 
 	resultReg := b.declareRegister(ir.MakeValueBool(false))
