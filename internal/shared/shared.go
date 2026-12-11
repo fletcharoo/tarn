@@ -1,6 +1,15 @@
 package shared
 
-import "errors"
+import (
+	"errors"
+	"math"
+)
+
+const (
+	InvalidNumberErrorID      = math.MaxInt64
+	InvalidNumberErrorMessage = "invalid number"
+	FirstExternErrorID        = math.MaxInt64 - 1
+)
 
 var (
 	ErrUnexpectedEOF          = errors.New("unexpected EOF")
@@ -99,7 +108,7 @@ var (
 	ErrDestructureDuplicate   = errors.New("destructure has duplicate labels; every label in a destructure must be unique")
 	ErrConcatKindMismatch     = errors.New("concat operands are not the same kind; both must be strings or lists of the same kind")
 	ErrLenUnsupportedKind     = errors.New("len source must be a string, list, tuple, record, or error")
-	ErrBuiltinReserved        = errors.New("name is reserved for a builtin function")
+	ErrBuiltinReserved        = errors.New("name is reserved for a builtin")
 	ErrBuiltinNotValue        = errors.New("builtin function can only be called, not used as a value")
 	ErrRegisterNotError       = errors.New("register is not of kind error")
 	ErrErrorIDInvalid         = errors.New("error id is invalid; error ids must be at least 0")
@@ -119,7 +128,9 @@ var (
 	ErrPropagateOutsideFunction = errors.New("? is only allowed inside a function")
 	ErrPropagateNotErrorUnion   = errors.New("? operand is not a union with error; ? only works on values like number or error")
 	ErrPropagateResultKind      = errors.New("? is in a function whose result kind can't hold an error; the function must return error or a union with error")
-	ErrExternNotFunction        = errors.New("extern has no function type; it must be assigned to a label declared as a function type")
+	ErrExternInvalidType        = errors.New("extern has an invalid type; it must be assigned to a label declared as a function type or error")
+	ErrExternErrorNotFound      = errors.New("extern error was not provided")
+	ErrExternErrorDuplicate     = errors.New("extern error name is used by two different errors")
 )
 
 type ParseError struct {
@@ -132,6 +143,11 @@ type ProgramPanic struct {
 
 func (p ProgramPanic) Error() string {
 	return "panic: " + p.Message
+}
+
+type ExternError struct {
+	ID      int
+	Message string
 }
 
 type UnionValue struct {

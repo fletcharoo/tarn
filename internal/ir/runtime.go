@@ -347,7 +347,7 @@ func parseNumber(resultKind KindInfo, source string, errorID int) shared.UnionVa
 		}
 	}
 
-	invalidNumber := []any{[]any{errorID, "invalid number", []any{source}}}
+	invalidNumber := []any{[]any{errorID, shared.InvalidNumberErrorMessage, []any{source}}}
 	return shared.UnionValue{Tag: unionMemberIndex(resultKind, MakeKindError()), Value: invalidNumber}
 }
 

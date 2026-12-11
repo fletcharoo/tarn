@@ -72,7 +72,7 @@ import (
 // "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
 // A type without "=" declares a new LABEL holding the type's zero value.
 // A function type names each input; names must be unique and don't affect the type. A function type must have at least 1 output.
-// "extern" STRING is only valid as the value of a LABEL declared with a function type. STRING names the host function that implements it.
+// "extern" STRING is only valid as the value of a LABEL declared with a function type or error. STRING names the host function or error it refers to.
 // A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
 // A recordDef field's default is evaluated once where the record is defined.
 // A recordDef "use" copies the named record's fields and defaults into the record where it appears. The copy is flat: there is no nested field, and the records are unrelated types.
@@ -413,16 +413,27 @@ func (p *Parser) parseAssignment(target Expr, mutable bool, annotation *TypeAnno
 
 func (p *Parser) parseExternAssignment(target Expr, mutable bool, annotation *TypeAnnotation) Expr {
 	variable, ok := target.(VariableReturn)
-	if !ok || annotation == nil || len(annotation.Outputs) == 0 {
-		p.fail(shared.ErrExternNotFunction, target)
+	if !ok || annotation == nil || (len(annotation.Outputs) == 0 && !isErrorAnnotation(*annotation)) {
+		p.fail(shared.ErrExternInvalidType, target)
+	}
+
+	name := p.expect(TokenType_StringLiteral, shared.ErrUnexpectedToken).Value
+	var value Expr = ExternFunction{Name: name}
+	if isErrorAnnotation(*annotation) {
+		value = ExternError{Name: name}
 	}
 
 	return VariableAssign{
 		Label:      variable.Label,
-		Value:      ExternFunction{Name: p.expect(TokenType_StringLiteral, shared.ErrUnexpectedToken).Value},
+		Value:      value,
 		Mutable:    mutable,
 		Annotation: annotation,
 	}
+}
+
+func isErrorAnnotation(annotation TypeAnnotation) bool {
+	return annotation.Name == "error" && len(annotation.Params) == 0 && len(annotation.Members) == 0 &&
+		len(annotation.Inputs) == 0 && len(annotation.Outputs) == 0
 }
 
 func (p *Parser) parseDestructure(first DestructureTarget) Expr {

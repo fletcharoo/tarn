@@ -11,12 +11,13 @@ import (
 )
 
 type Compiler struct {
-	program     ir.Program
-	nextErrorID int
+	program      ir.Program
+	nextErrorID  int
+	externErrors map[string]shared.ExternError
 }
 
-func Compile(input BlockEval) (ir.Program, error) {
-	c := new(Compiler)
+func Compile(input BlockEval, externErrors map[string]shared.ExternError) (ir.Program, error) {
+	c := &Compiler{externErrors: externErrors}
 	if _, err := c.compileBlock(input.Expressions); err != nil {
 		return ir.Program{}, err
 	}
@@ -134,7 +135,7 @@ func (b *blockBuilder) writeVariable(v variableInfo, valueReg int) {
 }
 
 func (b *blockBuilder) declareVariable(label string, v variableInfo) error {
-	if slices.Contains(builtinFunctionNames, label) {
+	if isBuiltinName(label) {
 		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, label)
 	}
 
@@ -282,6 +283,10 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	case VariableReturn:
 		if slices.Contains(builtinFunctionNames, e.Label) {
 			return 0, fmt.Errorf("%w: %s", shared.ErrBuiltinNotValue, e.Label)
+		}
+
+		if e.Label == "errInvalidNumber" {
+			return c.compileErrorNew(b, shared.InvalidNumberErrorMessage, shared.InvalidNumberErrorID), nil
 		}
 
 		varInfo, ok := b.lookupVariable(e.Label)
@@ -765,8 +770,7 @@ func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
 		}
 
 		resultReg := b.declareRegister(ir.Value{Kind: resultKind})
-		b.addInstruction(ir.MakeInstructionToNumber(resultReg, argReg, c.nextErrorID))
-		c.nextErrorID++
+		b.addInstruction(ir.MakeInstructionToNumber(resultReg, argReg, shared.InvalidNumberErrorID))
 		return resultReg, nil
 	case "length":
 		switch b.getRegisterKind(argReg).KindType {
@@ -860,7 +864,17 @@ func (c *Compiler) compileNewVariableValue(b *blockBuilder, assign VariableAssig
 	}
 
 	if message, ok := assign.Value.(StringLiteral); ok && kind.KindType == ir.Kind_Error {
-		return kind, c.compileErrorNew(b, message), nil
+		errorReg := c.compileErrorNew(b, message.Value, c.nextErrorID)
+		c.nextErrorID++
+		return kind, errorReg, nil
+	}
+
+	if externError, ok := assign.Value.(ExternError); ok && kind.KindType == ir.Kind_Error {
+		resolved, ok := c.externErrors[externError.Name]
+		if !ok {
+			return ir.KindInfo{}, 0, fmt.Errorf("%w: %s", shared.ErrExternErrorNotFound, externError.Name)
+		}
+		return kind, c.compileErrorNew(b, resolved.Message, resolved.ID), nil
 	}
 
 	value, err := c.compileValueAs(b, assign.Value, kind)
@@ -871,11 +885,10 @@ func (c *Compiler) compileNewVariableValue(b *blockBuilder, assign VariableAssig
 	return kind, value, nil
 }
 
-func (c *Compiler) compileErrorNew(b *blockBuilder, message StringLiteral) int {
-	messageReg := b.declareRegister(ir.MakeValueString(message.Value))
+func (c *Compiler) compileErrorNew(b *blockBuilder, message string, errorID int) int {
+	messageReg := b.declareRegister(ir.MakeValueString(message))
 	errorReg := b.declareRegister(ir.Value{Kind: ir.MakeKindError()})
-	b.addInstruction(ir.MakeInstructionErrorNew(errorReg, messageReg, c.nextErrorID))
-	c.nextErrorID++
+	b.addInstruction(ir.MakeInstructionErrorNew(errorReg, messageReg, errorID))
 	return errorReg
 }
 
@@ -1181,6 +1194,12 @@ var builtinTypeNames = []string{"number", "string", "bool", "error", "list", "tu
 
 var builtinFunctionNames = []string{"tostring", "tonumber", "length", "panic"}
 
+var builtinErrorNames = []string{"errInvalidNumber"}
+
+func isBuiltinName(label string) bool {
+	return slices.Contains(builtinFunctionNames, label) || slices.Contains(builtinErrorNames, label)
+}
+
 func (b *blockBuilder) resolveFunctionType(t TypeAnnotation) (ir.KindInfo, error) {
 	inputKinds := make([]ir.KindInfo, len(t.Inputs))
 	for i, input := range t.Inputs {
@@ -1217,7 +1236,7 @@ func packKinds(kinds []ir.KindInfo) ir.KindInfo {
 }
 
 func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) error {
-	if slices.Contains(builtinFunctionNames, definition.Label) {
+	if isBuiltinName(definition.Label) {
 		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, definition.Label)
 	}
 

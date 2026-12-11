@@ -3409,6 +3409,18 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: []any{[]any{0, "failed to open file", []any{}}},
 		},
+		"err_new_max_id": {
+			input: `
+					start @0
+					  result err
+					  local "failed to open file"
+					  local err
+					  err_new %1 %0 9223372036854775807
+					  exit %1
+					end
+				`,
+			expected: []any{[]any{9223372036854775807, "failed to open file", []any{}}},
+		},
 		"err_concat_str": {
 			input: `
 					start @0

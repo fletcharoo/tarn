@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"fmt"
+	"sync/atomic"
 
 	"github.com/fletcharoo/tarn/internal/frontend"
 	"github.com/fletcharoo/tarn/internal/ir"
@@ -9,8 +10,30 @@ import (
 )
 
 type Extern struct {
-	Type string
-	Call func(arg any) any
+	Type   string
+	Errors []Error
+	Call   func(arg any) any
+}
+
+type Error struct {
+	name    string
+	message string
+	id      int
+}
+
+var externErrorsCreated atomic.Int64
+
+func NewError(name, message string) Error {
+	index := externErrorsCreated.Add(1) - 1
+	return Error{name: name, message: message, id: shared.FirstExternErrorID - int(index)}
+}
+
+func (e Error) New(parts ...string) any {
+	partValues := make([]any, len(parts))
+	for i, part := range parts {
+		partValues[i] = part
+	}
+	return []any{[]any{e.id, e.message, partValues}}
 }
 
 type UnionValue = shared.UnionValue
@@ -23,7 +46,11 @@ func Run(input string, externs map[string]Extern) (result any, err error) {
 	if err != nil {
 		return nil, err
 	}
-	program, err := frontend.Compile(block)
+	externErrors, err := resolveExternErrors(externs)
+	if err != nil {
+		return nil, err
+	}
+	program, err := frontend.Compile(block, externErrors)
 	if err != nil {
 		return nil, err
 	}
@@ -48,6 +75,20 @@ func Run(input string, externs map[string]Extern) (result any, err error) {
 		}
 	}()
 	return program.Run(), nil
+}
+
+func resolveExternErrors(externs map[string]Extern) (map[string]shared.ExternError, error) {
+	externErrors := make(map[string]shared.ExternError)
+	for _, extern := range externs {
+		for _, externError := range extern.Errors {
+			existing, ok := externErrors[externError.name]
+			if ok && existing.ID != externError.id {
+				return nil, fmt.Errorf("%w: %s", shared.ErrExternErrorDuplicate, externError.name)
+			}
+			externErrors[externError.name] = shared.ExternError{ID: externError.id, Message: externError.message}
+		}
+	}
+	return externErrors, nil
 }
 
 func resolveExterns(externs map[string]Extern) (map[string]ir.ExternFunction, error) {

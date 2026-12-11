@@ -4677,6 +4677,31 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: "invalid number: abc",
 		},
+		"builtin_error_matches_tonumber_call_sites": {
+			input: `
+				first = tonumber("x"):match [
+					n number false
+					e error e == errInvalidNumber
+				]
+				second = tonumber("y"):match [
+					n number false
+					e error e == errInvalidNumber
+				]
+				tostring(first)..tostring(second)
+				`,
+			expected: "truetrue",
+		},
+		"builtin_error_renders": {
+			input:    `tostring(errInvalidNumber)`,
+			expected: "invalid number",
+		},
+		"builtin_error_not_equal_declared": {
+			input: `
+				errFoo error = "foo"
+				errFoo == errInvalidNumber
+				`,
+			expected: false,
+		},
 		"tonumber_empty": {
 			input: `
 				tonumber(""):match [
@@ -7419,6 +7444,34 @@ func Test_Run_Error(t *testing.T) {
 			input:    `length record = [x number]`,
 			expected: shared.ErrBuiltinReserved,
 		},
+		"builtin_error_reserved_variable": {
+			input:    `errInvalidNumber error = "x"`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_error_reserved_declaration": {
+			input:    `errInvalidNumber number`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_error_reserved_param": {
+			input:    `f function<errInvalidNumber number -> number> = [1]`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"builtin_error_reserved_record": {
+			input:    `errInvalidNumber record = [x number]`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"extern_error_not_found": {
+			input:    `errMissing error = extern "db.missing"`,
+			expected: shared.ErrExternErrorNotFound,
+		},
+		"extern_error_union_type": {
+			input:    `x number or error = extern "num.not_number"`,
+			expected: shared.ErrExternInvalidType,
+		},
+		"extern_error_list_type": {
+			input:    `x list<error> = extern "num.not_number"`,
+			expected: shared.ErrExternInvalidType,
+		},
 		"builtin_not_value": {
 			input:    `f = length`,
 			expected: shared.ErrBuiltinNotValue,
@@ -7564,23 +7617,23 @@ func Test_Run_Error(t *testing.T) {
 		},
 		"extern_not_function_type": {
 			input:    `x number = extern "time.now"`,
-			expected: shared.ErrExternNotFunction,
+			expected: shared.ErrExternInvalidType,
 		},
 		"extern_union_type": {
 			input:    `x function<-> number> or number = extern "time.now"`,
-			expected: shared.ErrExternNotFunction,
+			expected: shared.ErrExternInvalidType,
 		},
 		"extern_no_annotation": {
 			input:    `f = extern "time.now"`,
-			expected: shared.ErrExternNotFunction,
+			expected: shared.ErrExternInvalidType,
 		},
 		"extern_field_set": {
 			input:    `r.f = extern "time.now"`,
-			expected: shared.ErrExternNotFunction,
+			expected: shared.ErrExternInvalidType,
 		},
 		"extern_index_set": {
 			input:    `l.(0) = extern "time.now"`,
-			expected: shared.ErrExternNotFunction,
+			expected: shared.ErrExternInvalidType,
 		},
 		"extern_call_arg": {
 			input:    `f(extern "time.now")`,
@@ -7755,6 +7808,8 @@ func Test_Run_Panic(t *testing.T) {
 	}
 }
 
+var testErrNotNumber = NewError("num.not_number", "not a number")
+
 func testExterns() map[string]Extern {
 	return map[string]Extern{
 		"str.length": {
@@ -7770,12 +7825,13 @@ func testExterns() map[string]Extern {
 			Call: func(arg any) any { return float64(43) },
 		},
 		"num.parse": {
-			Type: "function<s string -> number or error>",
+			Type:   "function<s string -> number or error>",
+			Errors: []Error{testErrNotNumber},
 			Call: func(arg any) any {
 				if arg.(string) == "7" {
 					return UnionValue{Tag: 0, Value: float64(7)}
 				}
-				return UnionValue{Tag: 1, Value: []any{[]any{0, "not a number", []any{}}}}
+				return UnionValue{Tag: 1, Value: testErrNotNumber.New(arg.(string))}
 			},
 		},
 		"pair.swap": {
@@ -7845,7 +7901,70 @@ func Test_Run_Extern(t *testing.T) {
 					e error tostring(e)
 				]
 				`,
-			expected: "not a number",
+			expected: "not a number: x",
+		},
+		"error_declared_matches_host_error": {
+			input: `
+				parse function<s string -> number or error> = extern "num.parse"
+				errNotNumber error = extern "num.not_number"
+				parse("x"):match [
+					n number false
+					e error e == errNotNumber
+				]
+				`,
+			expected: true,
+		},
+		"error_host_not_equal_program_error": {
+			input: `
+				errFirst error = "first"
+				parse function<s string -> number or error> = extern "num.parse"
+				parse("x"):match [
+					n number true
+					e error e == errFirst
+				]
+				`,
+			expected: false,
+		},
+		"error_declared_renders": {
+			input: `
+				errNotNumber error = extern "num.not_number"
+				tostring(errNotNumber.."x")
+				`,
+			expected: "not a number: x",
+		},
+		"error_declared_twice_equal": {
+			input: `
+				errA error = extern "num.not_number"
+				errB error = extern "num.not_number"
+				errA == errB
+				`,
+			expected: true,
+		},
+		"error_declared_in_function": {
+			input: `
+				parse function<s string -> number or error> = extern "num.parse"
+				isNotNumber function<s string -> bool> = [
+					errNotNumber error = extern "num.not_number"
+					parse(s):match [
+						n number false
+						e error e == errNotNumber
+					]
+				]
+				isNotNumber("x")
+				`,
+			expected: true,
+		},
+		"error_propagated_matches": {
+			input: `
+				parse function<s string -> number or error> = extern "num.parse"
+				errNotNumber error = extern "num.not_number"
+				next function<s string -> number or error> = [parse(s)? + 1]
+				next("x"):match [
+					n number false
+					e error e == errNotNumber
+				]
+				`,
+			expected: true,
 		},
 		"piped": {
 			input: `
@@ -7906,6 +8025,67 @@ func Test_Run_Extern(t *testing.T) {
 			assert.Equal(t, tc.expected, actual)
 		})
 	}
+}
+
+func Test_NewError(t *testing.T) {
+	first := NewError("a.first", "first")
+	second := NewError("a.second", "second")
+
+	assert.LessOrEqual(t, first.id, shared.FirstExternErrorID)
+	assert.Equal(t, first.id-1, second.id)
+	assert.Equal(t, []any{[]any{first.id, "first", []any{"x", "y"}}}, first.New("x", "y"))
+	assert.Equal(t, []any{[]any{second.id, "second", []any{}}}, second.New())
+}
+
+func Test_Run_ExternErrorDuplicate(t *testing.T) {
+	externs := map[string]Extern{
+		"a.one": {
+			Type:   "function<-> number>",
+			Errors: []Error{NewError("a.failed", "failed")},
+			Call:   func(arg any) any { return float64(1) },
+		},
+		"a.two": {
+			Type:   "function<-> number>",
+			Errors: []Error{NewError("a.failed", "failed")},
+			Call:   func(arg any) any { return float64(2) },
+		},
+	}
+
+	_, err := Run(`1`, externs)
+	require.ErrorIs(t, err, shared.ErrExternErrorDuplicate)
+}
+
+func Test_Run_ExternErrorSharedByExterns(t *testing.T) {
+	errFailed := NewError("a.failed", "failed")
+	externs := map[string]Extern{
+		"a.one": {
+			Type:   "function<-> number or error>",
+			Errors: []Error{errFailed},
+			Call:   func(arg any) any { return UnionValue{Tag: 1, Value: errFailed.New()} },
+		},
+		"a.two": {
+			Type:   "function<-> number or error>",
+			Errors: []Error{errFailed},
+			Call:   func(arg any) any { return UnionValue{Tag: 1, Value: errFailed.New()} },
+		},
+	}
+
+	actual, err := Run(`
+		one function<-> number or error> = extern "a.one"
+		two function<-> number or error> = extern "a.two"
+		errFailed error = extern "a.failed"
+		a = one():match [
+			n number false
+			e error e == errFailed
+		]
+		b = two():match [
+			n number false
+			e error e == errFailed
+		]
+		tostring(a)..tostring(b)
+		`, externs)
+	require.NoError(t, err)
+	assert.Equal(t, "truetrue", actual)
 }
 
 func Test_Run_ExternTypeError(t *testing.T) {
@@ -8121,7 +8301,7 @@ func Test_Compile_TailCall(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			block, err := frontend.Parse(frontend.NewLexer(tc.input))
 			require.NoError(t, err)
-			program, err := frontend.Compile(block)
+			program, err := frontend.Compile(block, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expectTailCall, hasTailCall(program))
 		})
@@ -8202,7 +8382,7 @@ func Test_Compile_MatchExits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			block, err := frontend.Parse(frontend.NewLexer(tc.input))
 			require.NoError(t, err)
-			program, err := frontend.Compile(block)
+			program, err := frontend.Compile(block, nil)
 			require.NoError(t, err)
 			functionBlock := program.Blocks[1]
 			assert.Equal(t, tc.expectedExits, countExits(functionBlock))
@@ -8247,7 +8427,7 @@ func Test_Compile_ErrorPropagateExits(t *testing.T) {
 		`
 	block, err := frontend.Parse(frontend.NewLexer(input))
 	require.NoError(t, err)
-	program, err := frontend.Compile(block)
+	program, err := frontend.Compile(block, nil)
 	require.NoError(t, err)
 	assert.Equal(t, 2, countExits(program.Blocks[2]))
 }
