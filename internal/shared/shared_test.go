@@ -187,6 +187,8 @@ func Test_MapKey_Distinct(t *testing.T) {
 		"nested_lists":          {a: []any{[]any{"a"}, "b"}, b: []any{[]any{"a", "b"}}},
 		"true_and_false":        {a: true, b: false},
 		"empty_and_nested":      {a: []any{}, b: []any{[]any{}}},
+		"enum_and_number":       {a: 1, b: float64(1)},
+		"enum_cases":            {a: 0, b: 1},
 	}
 
 	for name, tc := range testCases {

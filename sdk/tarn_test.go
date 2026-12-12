@@ -15,6 +15,176 @@ func Test_Run(t *testing.T) {
 		input    string
 		expected any
 	}{
+		"enum_case_value": {
+			input: `
+				colors enum = [ red green blue ]
+				colors.blue
+				`,
+			expected: 2,
+		},
+		"enum_multiline_definition": {
+			input: `
+				colors enum = [
+					red
+					green
+				]
+				tostring(colors.green)
+				`,
+			expected: "colors.green",
+		},
+		"enum_typed_binding": {
+			input: `
+				colors enum = [ red green blue ]
+				c colors = colors.green
+				tostring(c)
+				`,
+			expected: "colors.green",
+		},
+		"enum_declaration_first_case": {
+			input: `
+				colors enum = [ red green blue ]
+				c colors
+				tostring(c)
+				`,
+			expected: "colors.red",
+		},
+		"enum_mutable_reassign": {
+			input: `
+				colors enum = [ red green blue ]
+				c mutable colors = colors.red
+				c = colors.blue
+				tostring(c)
+				`,
+			expected: "colors.blue",
+		},
+		"enum_equal": {
+			input: `
+				colors enum = [ red green ]
+				colors.red == colors.red
+				`,
+			expected: true,
+		},
+		"enum_not_equal": {
+			input: `
+				colors enum = [ red green ]
+				colors.red != colors.green
+				`,
+			expected: true,
+		},
+		"enum_tostring_list": {
+			input: `
+				colors enum = [ red green blue ]
+				tostring({colors.red, colors.blue})
+				`,
+			expected: "{colors.red, colors.blue}",
+		},
+		"enum_tostring_record": {
+			input: `
+				colors enum = [ red green ]
+				paint record = [color colors]
+				p paint = {color=colors.green}
+				tostring(p)
+				`,
+			expected: "paint{color=colors.green}",
+		},
+		"enum_record_field": {
+			input: `
+				colors enum = [ red green ]
+				paint record = [color colors]
+				p paint = {color=colors.green}
+				p.color == colors.green
+				`,
+			expected: true,
+		},
+		"enum_function_param_and_result": {
+			input: `
+				colors enum = [ red green ]
+				flip function<c colors -> colors> = [
+					match c [
+						colors.red colors.green
+						colors.green colors.red
+					]
+				]
+				tostring(flip(colors.red))
+				`,
+			expected: "colors.green",
+		},
+		"enum_union_member": {
+			input: `
+				colors enum = [ red green ]
+				v colors or number = colors.green
+				match v [
+					c colors tostring(c)
+					n number tostring(n)
+				]
+				`,
+			expected: "colors.green",
+		},
+		"enum_map_key": {
+			input: `
+				colors enum = [ red green ]
+				m = {(colors.red) = "stop", (colors.green) = "go"}
+				match m.(colors.green) [
+					s string s
+					e error "missing"
+				]
+				`,
+			expected: "go",
+		},
+		"enum_match_all_cases": {
+			input: `
+				colors enum = [ red green blue ]
+				c colors = colors.blue
+				match c [
+					colors.red "stop"
+					colors.green "go"
+					colors.blue "wait"
+				]
+				`,
+			expected: "wait",
+		},
+		"enum_match_default": {
+			input: `
+				colors enum = [ red green blue ]
+				match colors.green [
+					colors.red "stop"
+					_ "other"
+				]
+				`,
+			expected: "other",
+		},
+		"enum_match_type_arm": {
+			input: `
+				colors enum = [ red green ]
+				match colors.green [
+					c colors tostring(c)
+				]
+				`,
+			expected: "colors.green",
+		},
+		"enum_match_tail_position": {
+			input: `
+				colors enum = [ red green ]
+				name function<c colors -> string> = [
+					match c [
+						colors.red "red"
+						colors.green "green"
+					]
+				]
+				name(colors.green)
+				`,
+			expected: "green",
+		},
+		"enum_match_piped": {
+			input: `
+				colors enum = [ red green ]
+				colors.red:match [
+					colors.red "stop"
+					colors.green "go"
+				]
+				`,
+			expected: "stop",
+		},
 		"match_number": {
 			input: `
 				match 2 [
@@ -1719,15 +1889,6 @@ func Test_Run(t *testing.T) {
 					)
 				`,
 			expected: []any{float64(0)},
-		},
-		"record_type_and_variable_same_label": {
-			input: `
-					point record = [x number]
-					point = 1
-					p point
-					point
-				`,
-			expected: float64(1),
 		},
 		"record_default_literal_missing_field": {
 			input: `
@@ -5559,6 +5720,195 @@ func Test_Run_Error(t *testing.T) {
 		input    string
 		expected error
 	}{
+		"enum_no_cases": {
+			input: `
+				colors enum = [ ]
+				1
+				`,
+			expected: shared.ErrEnumNoCases,
+		},
+		"enum_duplicate_case": {
+			input: `
+				colors enum = [ red red ]
+				1
+				`,
+			expected: shared.ErrEnumDuplicateCase,
+		},
+		"enum_mutable": {
+			input: `
+				colors mutable enum = [ red ]
+				1
+				`,
+			expected: shared.ErrEnumMutable,
+		},
+		"enum_unknown_case": {
+			input: `
+				colors enum = [ red ]
+				colors.purple
+				`,
+			expected: shared.ErrEnumNoCase,
+		},
+		"enum_already_defined": {
+			input: `
+				colors enum = [ red ]
+				colors enum = [ blue ]
+				1
+				`,
+			expected: shared.ErrTypeAlreadyDefined,
+		},
+		"enum_record_same_label": {
+			input: `
+				colors record = [x number]
+				colors enum = [ red ]
+				1
+				`,
+			expected: shared.ErrTypeAlreadyDefined,
+		},
+		"enum_builtin_type_label": {
+			input: `
+				number enum = [ red ]
+				1
+				`,
+			expected: shared.ErrTypeAlreadyDefined,
+		},
+		"enum_builtin_function_label": {
+			input: `
+				tostring enum = [ red ]
+				1
+				`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"enum_block_ends_with_definition": {
+			input: `
+				colors enum = [ red ]
+				`,
+			expected: shared.ErrBlockEndsWithType,
+		},
+		"enum_public_outside_module": {
+			input: `
+				colors public enum = [ red ]
+				1
+				`,
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"enum_then_variable_same_label": {
+			input: `
+				colors enum = [ red ]
+				colors = 1
+				`,
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"variable_then_enum_same_label": {
+			input: `
+				colors = 1
+				colors enum = [ red ]
+				1
+				`,
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"param_named_like_type": {
+			input: `
+				colors enum = [ red ]
+				f function<colors number -> number> = [colors]
+				f(1)
+				`,
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"enum_compare_different_enums": {
+			input: `
+				colors enum = [ red ]
+				shades enum = [ red ]
+				match colors.red [
+					shades.red 1
+					_ 2
+				]
+				`,
+			expected: shared.ErrMatchPatternKind,
+		},
+		"enum_assign_number": {
+			input: `
+				colors enum = [ red ]
+				c colors = 1
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"enum_less_than": {
+			input: `
+				colors enum = [ red green ]
+				colors.red < colors.green
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"enum_add": {
+			input: `
+				colors enum = [ red green ]
+				colors.red + colors.green
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"enum_length": {
+			input: `
+				colors enum = [ red ]
+				length(colors.red)
+				`,
+			expected: shared.ErrLenUnsupportedKind,
+		},
+		"match_field_access_pattern": {
+			input: `
+				point record = [x number]
+				p point = {x=1}
+				match 1 [
+					p.x 1
+					_ 2
+				]
+				`,
+			expected: shared.ErrMatchInvalidPattern,
+		},
+		"enum_match_not_exhaustive": {
+			input: `
+				colors enum = [ red green ]
+				match colors.red [
+					colors.red "stop"
+				]
+				`,
+			expected: shared.ErrMatchNotExhaustive,
+		},
+		"enum_match_duplicate_case": {
+			input: `
+				colors enum = [ red green ]
+				match colors.red [
+					colors.red "stop"
+					colors.red "again"
+					colors.green "go"
+				]
+				`,
+			expected: shared.ErrMatchRedundantArm,
+		},
+		"enum_match_redundant_default": {
+			input: `
+				colors enum = [ red green ]
+				match colors.red [
+					colors.red "stop"
+					colors.green "go"
+					_ "other"
+				]
+				`,
+			expected: shared.ErrMatchRedundantArm,
+		},
+		"record_type_and_variable_same_label": {
+			input: `
+				point record = [x number]
+				point = 1
+				`,
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"variable_and_record_type_same_label": {
+			input: `
+				point = 1
+				point record = [x number]
+				`,
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
 		"empty": {
 			input:    ``,
 			expected: shared.ErrEmptyBlock,

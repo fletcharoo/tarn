@@ -15,12 +15,14 @@ import (
 // statements = NEWLINE? ( statement ( separator statement )* NEWLINE? )?
 // separator  = NEWLINE | ";"
 // statement  = recordDef
+//            | enumDef
 //            | destructure
 //            | LABEL "=" "use" STRING
 //            | expression ( "public"? "mutable"? type? "=" ( "extern" STRING | expression ) | "public"? "mutable"? type )?
 // destructure = target ( "," target )+ "=" expression
 // target     = "_" | LABEL "mutable"? type?
 // recordDef  = LABEL "public"? "record" "=" "[" NEWLINE? ( ( "embed" typeName | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
+// enumDef    = LABEL "public"? "enum" "=" "[" NEWLINE? ( LABEL NEWLINE? )+ "]"
 // expression = unary ( operator unary )*
 // unary      = "not" unary | postfix
 // postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget )*
@@ -41,7 +43,7 @@ import (
 //            | each
 // match      = "match" expression "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
 //            | "match" "[" NEWLINE? guardArm ( NEWLINE guardArm )* NEWLINE? "]"
-// valueArm   = ( "_" | NUMBER | STRING | "true" | "false" | LABEL type ) expression
+// valueArm   = ( "_" | NUMBER | STRING | "true" | "false" | LABEL type | LABEL "." LABEL ( "." LABEL )? ) expression
 // guardArm   = ( "_" | expression ) expression
 // each       = "each" binding "," binding "in" expression "[" statements "]"
 //            | "each" binding "in" expression "to" expression "[" statements "]"
@@ -79,8 +81,12 @@ import (
 // "public" marks a declaration as reachable from files that import its module. It's only valid at the top level of a module file, and can't be used with "mutable".
 // "use" STRING imports the module in the folder at STRING, relative to the folder of the file containing it. A module is every ".tarn" file directly in that folder.
 // "use" statements must come before every other statement at the top level of a file. Each file lists its own "use" statements.
-// A module file's top level can only declare: variables, functions, errors, externs, records, destructures, and "use".
+// A module file's top level can only declare: variables, functions, errors, externs, records, enums, destructures, and "use".
 // A typeName "mod.name" is the public type "name" of the module imported as "mod". "mod.name" in an expression is the module's public value "name".
+// An enumDef defines an enum type named LABEL whose cases are the LABELs in its brackets. Cases are unique and the enum can't be "mutable".
+// "enum.case" in an expression is that enum case; "mod.enum.case" is a case of the public enum "enum" of module "mod".
+// A "LABEL.LABEL" valueArm matches when the subject equals that enum case. A match on an enum must cover every case or end in "_", and can't repeat a case or end in "_" once every case is covered.
+// A label names either a type or a variable, never both.
 // "extern" STRING is only valid as the value of a LABEL declared with a function type or error. STRING names the host function or error it refers to.
 // A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
 // A recordDef field's default is evaluated once where the record is defined.
@@ -208,6 +214,10 @@ func (p *Parser) finishStatement(target Expr) Expr {
 
 	if annotation != nil && isRecordAnnotation(*annotation) {
 		return p.parseRecordDefinition(target, mutable, public)
+	}
+
+	if annotation != nil && isEnumAnnotation(*annotation) {
+		return p.parseEnumDefinition(target, mutable, public)
 	}
 
 	if annotation != nil && !p.check(TokenType_Equal) {
@@ -384,6 +394,44 @@ func (p *Parser) parseRecordFields() []RecordField {
 	}
 
 	return fields
+}
+
+func isEnumAnnotation(t TypeAnnotation) bool {
+	return t.Name == "enum" && len(t.Params) == 0 && len(t.Members) == 0
+}
+
+func (p *Parser) parseEnumDefinition(target Expr, mutable bool, public bool) Expr {
+	if mutable {
+		p.fail(shared.ErrEnumMutable)
+	}
+
+	variable, ok := target.(VariableReturn)
+	if !ok {
+		p.fail(shared.ErrInvalidAssignment, target)
+	}
+
+	p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
+	p.expect(TokenType_OpenBracket, shared.ErrUnexpectedToken)
+	var cases []string
+	p.skipNewlines()
+	for !p.match(TokenType_CloseBracket) {
+		caseName := p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value
+		if slices.Contains(cases, caseName) {
+			p.fail(shared.ErrEnumDuplicateCase, caseName)
+		}
+		cases = append(cases, caseName)
+		p.skipNewlines()
+	}
+
+	if len(cases) == 0 {
+		p.fail(shared.ErrEnumNoCases)
+	}
+
+	return EnumDefinition{
+		Label:  variable.Label,
+		Public: public,
+		Cases:  cases,
+	}
 }
 
 func (p *Parser) parseDeclaration(target Expr, mutable bool, public bool, annotation *TypeAnnotation) Expr {
@@ -924,6 +972,13 @@ func (p *Parser) parseMatchArm(hasSubject bool) MatchArm {
 			Body:    p.parseExpression(),
 		}
 	case VariableReturn:
+		if p.check(TokenType_Period) {
+			return MatchArm{
+				Pattern: p.parseEnumCasePattern(pattern),
+				Body:    p.parseExpression(),
+			}
+		}
+
 		t := p.parseType()
 		return MatchArm{
 			Binding: pattern.Label,
@@ -935,6 +990,25 @@ func (p *Parser) parseMatchArm(hasSubject bool) MatchArm {
 	}
 
 	return MatchArm{}
+}
+
+func (p *Parser) parseEnumCasePattern(first VariableReturn) Expr {
+	var pattern Expr = first
+	for range 2 {
+		if !p.match(TokenType_Period) {
+			break
+		}
+		pattern = FieldAccess{
+			Target: pattern,
+			Field:  p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
+		}
+	}
+
+	if _, ok := pattern.(FieldAccess); !ok {
+		p.fail(shared.ErrMatchInvalidPattern, first)
+	}
+
+	return pattern
 }
 
 func (p *Parser) parseEach() Expr {

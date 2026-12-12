@@ -2,6 +2,7 @@ package ir
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/fletcharoo/tarn/internal/shared"
@@ -183,6 +184,16 @@ func (p *Parser) parseBlock() BlockInfo {
 					b.Declarations = append(b.Declarations, MakeValueError(nil))
 				case Kind_Map:
 					b.Declarations = append(b.Declarations, MakeValueMap(localKind.Params[0], localKind.Params[1], shared.NewMapValue()))
+				case Kind_Enum:
+					caseIndex := 0
+					if p.check(TokenType_FieldLabel) {
+						caseName := p.next().Value
+						caseIndex = EnumCaseIndex(localKind, caseName)
+						if caseIndex == -1 {
+							p.fail(shared.ErrEnumNoCase, caseName)
+						}
+					}
+					b.Declarations = append(b.Declarations, MakeValueEnum(localKind, caseIndex))
 				default:
 					p.fail(shared.ErrUnsupportedKind, localKind.KindType)
 				}
@@ -535,6 +546,23 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 			p.fail(shared.ErrRecordNoFields)
 		}
 		return recordKind
+	case TokenType_EnumType:
+		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
+		kindName := p.expect(TokenType_Identifier, shared.ErrUnexpectedToken).Value
+		p.expect(TokenType_EqualSign, shared.ErrUnexpectedToken)
+		caseNames := make([]string, 0)
+		for !p.match(TokenType_RightPointy) {
+			caseName := p.expect(TokenType_FieldLabel, shared.ErrUnexpectedToken).Value
+			if slices.Contains(caseNames, caseName) {
+				p.fail(shared.ErrEnumDuplicateCase, caseName)
+			}
+			caseNames = append(caseNames, caseName)
+			p.match(TokenType_Comma)
+		}
+		if len(caseNames) < 1 {
+			p.fail(shared.ErrEnumNoCases)
+		}
+		return MakeKindEnum(kindName, caseNames)
 	case TokenType_FunctionType:
 		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
 		paramAndResultKinds := make([]KindInfo, 0)

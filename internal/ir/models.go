@@ -310,6 +310,7 @@ const (
 	Kind_Function
 	Kind_Error
 	Kind_Map
+	Kind_Enum
 )
 
 type KindInfo struct {
@@ -412,6 +413,19 @@ func MakeKindMap(keyKind, valueKind KindInfo) KindInfo {
 	}
 }
 
+func MakeKindEnum(kindName string, caseNames []string) KindInfo {
+	cases := make([]KindInfo, len(caseNames))
+	for i, caseName := range caseNames {
+		cases[i] = KindInfo{FieldName: caseName}
+	}
+
+	return KindInfo{
+		KindType: Kind_Enum,
+		KindName: kindName,
+		Params:   cases,
+	}
+}
+
 func IsValidMapKeyKind(kind KindInfo) bool {
 	switch kind.KindType {
 	case Kind_Function, Kind_Error, Kind_Map:
@@ -430,6 +444,16 @@ func IsValidMapKeyKind(kind KindInfo) bool {
 func RecordFieldIndex(recordKind KindInfo, fieldName string) int {
 	for i, field := range recordKind.Params {
 		if field.FieldName == fieldName {
+			return i
+		}
+	}
+
+	return -1
+}
+
+func EnumCaseIndex(enumKind KindInfo, caseName string) int {
+	for i, enumCase := range enumKind.Params {
+		if enumCase.FieldName == caseName {
 			return i
 		}
 	}
@@ -567,6 +591,13 @@ func MakeValueMap(keyKind, valueKind KindInfo, value shared.MapValue) Value {
 	return Value{
 		Kind:  MakeKindMap(keyKind, valueKind),
 		Value: value,
+	}
+}
+
+func MakeValueEnum(enumKind KindInfo, caseIndex int) Value {
+	return Value{
+		Kind:  enumKind,
+		Value: caseIndex,
 	}
 }
 

@@ -101,6 +101,7 @@ const (
 	TokenType_MapGet
 	TokenType_MapKeyAt
 	TokenType_MapValueAt
+	TokenType_EnumType
 	TokenType_EqualSign
 	TokenType_FieldLabel
 	TokenType_Identifier
@@ -188,6 +189,7 @@ var (
 		TokenType_MapGet:           "MapGet",
 		TokenType_MapKeyAt:         "MapKeyAt",
 		TokenType_MapValueAt:       "MapValueAt",
+		TokenType_EnumType:         "EnumType",
 		TokenType_EqualSign:        "EqualSign",
 		TokenType_FieldLabel:       "FieldLabel",
 		TokenType_Identifier:       "Identifier",
@@ -266,6 +268,7 @@ var (
 		"map_get":     {Type: TokenType_MapGet},
 		"map_key_at":  {Type: TokenType_MapKeyAt},
 		"map_val_at":  {Type: TokenType_MapValueAt},
+		"enum":        {Type: TokenType_EnumType},
 	}
 
 	TokenTypeSymbolMap map[rune]Token = map[rune]Token{

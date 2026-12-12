@@ -1,6 +1,7 @@
 package frontend
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -151,6 +152,11 @@ func (c *Compiler) compileModuleStatement(b *blockBuilder, statement Expr, modul
 		s.Public = false
 		_, err := c.compileExpr(b, s)
 		return err
+	case EnumDefinition:
+		module.public[s.Label] = s.Public
+		s.Public = false
+		_, err := c.compileExpr(b, s)
+		return err
 	case DestructureAssign:
 		for _, target := range s.Targets {
 			if _, ok := b.lookupVariable(target.Label); ok {
@@ -218,6 +224,10 @@ func (b *blockBuilder) lookupType(label string) (ir.KindInfo, bool) {
 }
 
 func (b *blockBuilder) lookupRecordDefault(kind ir.KindInfo) (int, bool) {
+	if kind.KindType != ir.Kind_Record {
+		return 0, false
+	}
+
 	for depth, builder := 0, b; builder != nil; depth, builder = depth+1, builder.parent {
 		for i := len(builder.typeScopes) - 1; i >= 0; i-- {
 			if info, ok := builder.typeScopes[i][kind.KindName]; ok && ir.IsSameKind(info.kind, kind) {
@@ -361,6 +371,10 @@ func (b *blockBuilder) declareVariable(label string, v variableInfo) error {
 		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, label)
 	}
 
+	if _, ok := b.lookupType(label); ok {
+		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, label)
+	}
+
 	b.scopes[len(b.scopes)-1][label] = v
 	return nil
 }
@@ -457,7 +471,7 @@ func (c *Compiler) compileExprs(b *blockBuilder, exprs []Expr) (int, error) {
 		result = reg
 	}
 
-	if _, ok := exprs[len(exprs)-1].(RecordDefinition); ok {
+	if isTypeDefinition(exprs[len(exprs)-1]) {
 		return 0, shared.ErrBlockEndsWithType
 	}
 
@@ -602,6 +616,11 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 			return 0, fmt.Errorf("%w: %s", shared.ErrPublicNotModuleTopLevel, e.Label)
 		}
 		return 0, c.defineRecord(b, e)
+	case EnumDefinition:
+		if e.Public {
+			return 0, fmt.Errorf("%w: %s", shared.ErrPublicNotModuleTopLevel, e.Label)
+		}
+		return 0, b.defineEnum(e)
 	case UseModule:
 		return 0, fmt.Errorf("%w: %s", shared.ErrUseNotTopOfFile, e.Label)
 	case RecordLiteral:
@@ -856,13 +875,21 @@ func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) error
 	return nil
 }
 
+func isTypeDefinition(expr Expr) bool {
+	switch expr.(type) {
+	case RecordDefinition, EnumDefinition:
+		return true
+	}
+	return false
+}
+
 func (c *Compiler) compileTailExprs(b *blockBuilder, exprs []Expr) (ir.KindInfo, int, error) {
 	if len(exprs) == 0 {
 		return ir.KindInfo{}, 0, shared.ErrEmptyBlock
 	}
 
 	last := exprs[len(exprs)-1]
-	if _, ok := last.(RecordDefinition); ok {
+	if isTypeDefinition(last) {
 		return ir.KindInfo{}, 0, shared.ErrBlockEndsWithType
 	}
 
@@ -1243,11 +1270,60 @@ func recordField(recordKind ir.KindInfo, fieldName string) (int, ir.KindInfo, er
 	return fieldIndex, fieldKind, nil
 }
 
+func (b *blockBuilder) resolveEnumCase(access FieldAccess) (ir.KindInfo, int, bool, error) {
+	var enumKind ir.KindInfo
+	switch target := access.Target.(type) {
+	case VariableReturn:
+		kind, ok := b.lookupType(target.Label)
+		if !ok || kind.KindType != ir.Kind_Enum {
+			return ir.KindInfo{}, 0, false, nil
+		}
+		enumKind = kind
+	case FieldAccess:
+		moduleLabel, ok := target.Target.(VariableReturn)
+		if !ok {
+			return ir.KindInfo{}, 0, false, nil
+		}
+
+		module, ok := b.importedModule(moduleLabel.Label)
+		if !ok {
+			return ir.KindInfo{}, 0, false, nil
+		}
+
+		info, ok := module.types[target.Field]
+		if !ok || info.kind.KindType != ir.Kind_Enum {
+			return ir.KindInfo{}, 0, false, nil
+		}
+
+		if !module.public[target.Field] {
+			return ir.KindInfo{}, 0, false, fmt.Errorf("%w: %s", shared.ErrModuleMemberNotPublic, target.Field)
+		}
+		enumKind = info.kind
+	default:
+		return ir.KindInfo{}, 0, false, nil
+	}
+
+	caseIndex := ir.EnumCaseIndex(enumKind, access.Field)
+	if caseIndex == -1 {
+		return ir.KindInfo{}, 0, false, fmt.Errorf("%w: %s.%s", shared.ErrEnumNoCase, enumKind.KindName, access.Field)
+	}
+
+	return enumKind, caseIndex, true, nil
+}
+
 func (c *Compiler) compileFieldAccess(b *blockBuilder, access FieldAccess) (int, error) {
 	if variable, ok := access.Target.(VariableReturn); ok {
 		if module, ok := b.importedModule(variable.Label); ok {
 			return b.readModuleMember(module, access.Field)
 		}
+	}
+
+	enumKind, caseIndex, isEnumCase, err := b.resolveEnumCase(access)
+	if err != nil {
+		return 0, err
+	}
+	if isEnumCase {
+		return b.declareRegister(ir.MakeValueEnum(enumKind, caseIndex)), nil
 	}
 
 	targetReg, err := c.compileExpr(b, access.Target)
@@ -1420,7 +1496,7 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 	return kind, nil
 }
 
-var builtinTypeNames = []string{"number", "string", "bool", "error", "list", "tuple", "map", "record", "function"}
+var builtinTypeNames = []string{"number", "string", "bool", "error", "list", "tuple", "map", "record", "enum", "function"}
 
 var builtinFunctionNames = []string{"tostring", "tonumber", "length", "panic"}
 
@@ -1471,6 +1547,10 @@ func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) er
 	}
 
 	if _, ok := b.importedModule(definition.Label); ok {
+		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, definition.Label)
+	}
+
+	if _, ok := b.lookupVariable(definition.Label); ok {
 		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, definition.Label)
 	}
 
@@ -1528,6 +1608,27 @@ func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) er
 		kind:            recordKind,
 		defaultRegister: defaultReg,
 	})
+	return nil
+}
+
+func (b *blockBuilder) defineEnum(definition EnumDefinition) error {
+	if isBuiltinName(definition.Label) {
+		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, definition.Label)
+	}
+
+	if _, ok := b.importedModule(definition.Label); ok {
+		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, definition.Label)
+	}
+
+	if _, ok := b.lookupVariable(definition.Label); ok {
+		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, definition.Label)
+	}
+
+	if _, ok := b.lookupType(definition.Label); ok || slices.Contains(builtinTypeNames, definition.Label) {
+		return fmt.Errorf("%w: %s", shared.ErrTypeAlreadyDefined, definition.Label)
+	}
+
+	b.declareType(definition.Label, typeInfo{kind: ir.MakeKindEnum(definition.Label, definition.Cases)})
 	return nil
 }
 
@@ -2151,6 +2252,10 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 	}
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
 
+	if err := checkRedundantArms(b, match, subjectKind); err != nil {
+		return 0, err
+	}
+
 	if !isMatchExhaustive(b, match, subjectKind) {
 		return 0, shared.ErrMatchNotExhaustive
 	}
@@ -2204,6 +2309,10 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 	}
 	b.addInstruction(ir.MakeInstructionUnreachable())
 
+	if err := checkRedundantArms(b, match, subjectKind); err != nil {
+		return ir.KindInfo{}, 0, err
+	}
+
 	if !isMatchExhaustive(b, match, subjectKind) {
 		return ir.KindInfo{}, 0, shared.ErrMatchNotExhaustive
 	}
@@ -2218,6 +2327,12 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 func (c *Compiler) compileMatchCondition(b *blockBuilder, arm MatchArm, subjectReg int) (int, error) {
 	if arm.Type != nil {
 		return c.compileMatchTypeCondition(b, arm, subjectReg)
+	}
+
+	if access, ok := arm.Pattern.(FieldAccess); ok && subjectReg != -1 {
+		if _, _, isEnumCase, err := b.resolveEnumCase(access); err != nil || !isEnumCase {
+			return 0, errors.Join(shared.ErrMatchInvalidPattern, err)
+		}
 	}
 
 	patternReg, err := c.compileExpr(b, arm.Pattern)
@@ -2315,7 +2430,47 @@ func (c *Compiler) compileTailMatchArmBody(b *blockBuilder, arm MatchArm, subjec
 	return armKind, armReg, err
 }
 
+func enumArmCases(b *blockBuilder, match Match) []int {
+	var cases []int
+	for _, arm := range match.Arms {
+		access, ok := arm.Pattern.(FieldAccess)
+		if !ok {
+			continue
+		}
+
+		if _, caseIndex, isEnumCase, _ := b.resolveEnumCase(access); isEnumCase {
+			cases = append(cases, caseIndex)
+		}
+	}
+	return cases
+}
+
+func checkRedundantArms(b *blockBuilder, match Match, subjectKind ir.KindInfo) error {
+	if match.Subject == nil || subjectKind.KindType != ir.Kind_Enum {
+		return nil
+	}
+
+	var covered []int
+	for _, caseIndex := range enumArmCases(b, match) {
+		if slices.Contains(covered, caseIndex) {
+			return fmt.Errorf("%w: %s.%s", shared.ErrMatchRedundantArm, subjectKind.KindName, subjectKind.Params[caseIndex].FieldName)
+		}
+		covered = append(covered, caseIndex)
+	}
+
+	hasDefault := match.Arms[len(match.Arms)-1].Default
+	if hasDefault && len(covered) == len(subjectKind.Params) {
+		return fmt.Errorf("%w: _", shared.ErrMatchRedundantArm)
+	}
+
+	return nil
+}
+
 func isMatchExhaustive(b *blockBuilder, match Match, subjectKind ir.KindInfo) bool {
+	if match.Subject != nil && subjectKind.KindType == ir.Kind_Enum && len(enumArmCases(b, match)) == len(subjectKind.Params) {
+		return true
+	}
+
 	hasTrue := false
 	hasFalse := false
 	var coveredKinds []ir.KindInfo

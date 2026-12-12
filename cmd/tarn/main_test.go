@@ -27,6 +27,41 @@ func Test_Execute(t *testing.T) {
 		files    map[string]string
 		expected int
 	}{
+		"public_enum": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					c g.colors = g.colors.green
+					match c [
+						g.colors.red 1
+						g.colors.green 2
+					]
+					`,
+				"g/g.tarn": `colors public enum = [ red green ]`,
+			},
+			expected: 2,
+		},
+		"public_enum_used_inside_module": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					match g.next(g.colors.red) [
+						g.colors.red 1
+						g.colors.green 2
+					]
+					`,
+				"g/g.tarn": `
+					colors public enum = [ red green ]
+					next public function<c colors -> colors> = [
+						match c [
+							colors.red colors.green
+							colors.green colors.red
+						]
+					]
+					`,
+			},
+			expected: 2,
+		},
 		"no_modules": {
 			files:    map[string]string{"main.tarn": "7"},
 			expected: 7,
@@ -413,6 +448,28 @@ func Test_Execute_Error(t *testing.T) {
 		expected error
 		contains string
 	}{
+		"private_enum_case": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.colors.red
+					0
+					`,
+				"g/g.tarn": `colors enum = [ red green ]`,
+			},
+			expected: shared.ErrModuleMemberNotPublic,
+		},
+		"private_enum_type": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					c g.colors
+					0
+					`,
+				"g/g.tarn": `colors enum = [ red green ]`,
+			},
+			expected: shared.ErrModuleMemberNotPublic,
+		},
 		"private_member": {
 			files: map[string]string{
 				"main.tarn": `

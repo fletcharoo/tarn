@@ -33,6 +33,7 @@ const (
 	ExprType_ExternError
 	ExprType_UseModule
 	ExprType_MapLiteral
+	ExprType_EnumDefinition
 )
 
 type Expr interface {
@@ -68,6 +69,7 @@ func (ExternFunction) Type() int    { return ExprType_Extern }
 func (ExternError) Type() int       { return ExprType_ExternError }
 func (UseModule) Type() int         { return ExprType_UseModule }
 func (MapLiteral) Type() int        { return ExprType_MapLiteral }
+func (EnumDefinition) Type() int    { return ExprType_EnumDefinition }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -231,6 +233,12 @@ type RecordDefinition struct {
 	Label  string
 	Public bool
 	Fields []RecordField
+}
+
+type EnumDefinition struct {
+	Label  string
+	Public bool
+	Cases  []string
 }
 
 type RecordField struct {

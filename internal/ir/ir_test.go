@@ -4278,6 +4278,278 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: float64(2),
 		},
+		"enum_local_case": {
+			input: `
+					start @0
+					  result enum<colors = .red, .green, .blue>
+					  local enum<colors = .red, .green, .blue> .green
+					  exit %0
+					end
+				`,
+			expected: 1,
+		},
+		"enum_local_default": {
+			input: `
+					start @0
+					  result enum<colors = .red, .green, .blue>
+					  local enum<colors = .red, .green, .blue>
+					  exit %0
+					end
+				`,
+			expected: 0,
+		},
+		"enum_copy": {
+			input: `
+					start @0
+					  result enum<colors = .red, .green, .blue>
+					  local enum<colors = .red, .green, .blue> .blue
+					  local enum<colors = .red, .green, .blue>
+					  copy %1 %0
+					  exit %1
+					end
+				`,
+			expected: 2,
+		},
+		"enum_eq_same": {
+			input: `
+					start @0
+					  result bool
+					  local enum<colors = .red, .green, .blue> .red
+					  local enum<colors = .red, .green, .blue> .red
+					  local bool
+					  eq %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: true,
+		},
+		"enum_eq_different": {
+			input: `
+					start @0
+					  result bool
+					  local enum<colors = .red, .green, .blue> .red
+					  local enum<colors = .red, .green, .blue> .blue
+					  local bool
+					  eq %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: false,
+		},
+		"enum_neq_different": {
+			input: `
+					start @0
+					  result bool
+					  local enum<colors = .red, .green, .blue> .red
+					  local enum<colors = .red, .green, .blue> .blue
+					  local bool
+					  neq %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: true,
+		},
+		"enum_tostring": {
+			input: `
+					start @0
+					  result str
+					  local enum<colors = .red, .green, .blue> .blue
+					  local str
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "colors.blue",
+		},
+		"enum_tostring_list": {
+			input: `
+					start @0
+					  result str
+					  local list<enum<colors = .red, .green, .blue>>
+					  local enum<colors = .red, .green, .blue> .red
+					  local enum<colors = .red, .green, .blue> .blue
+					  local str
+					  list_new %0
+					  list_add %0 %1
+					  list_add %0 %2
+					  to_str %3 %0
+					  exit %3
+					end
+				`,
+			expected: "{colors.red, colors.blue}",
+		},
+		"enum_tostring_tuple": {
+			input: `
+					start @0
+					  result str
+					  local tuple<enum<colors = .red, .green, .blue>, num>
+					  local enum<colors = .red, .green, .blue> .green
+					  local 1
+					  local 0
+					  local str
+					  tuple_new %0
+					  tuple_set %0 %3 %1
+					  tuple_set %0 %2 %2
+					  to_str %4 %0
+					  exit %4
+					end
+				`,
+			expected: "(colors.green, 1)",
+		},
+		"enum_tostring_record": {
+			input: `
+					start @0
+					  result str
+					  local record<paint = .color enum<colors = .red, .green, .blue>>
+					  local enum<colors = .red, .green, .blue> .red
+					  local str
+					  record_set %0 .color %1
+					  to_str %2 %0
+					  exit %2
+					end
+				`,
+			expected: "paint{color=colors.red}",
+		},
+		"enum_record_get": {
+			input: `
+					start @0
+					  result enum<colors = .red, .green, .blue>
+					  local record<paint = .color enum<colors = .red, .green, .blue>>
+					  local enum<colors = .red, .green, .blue> .green
+					  local enum<colors = .red, .green, .blue>
+					  record_set %0 .color %1
+					  record_get %0 %2 .color
+					  exit %2
+					end
+				`,
+			expected: 1,
+		},
+		"enum_union_is": {
+			input: `
+					start @0
+					  result bool
+					  local union<enum<colors = .red, .green, .blue>, num>
+					  local enum<colors = .red, .green, .blue> .blue
+					  local bool
+					  union_set %0 %1
+					  union_is %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: true,
+		},
+		"enum_union_get": {
+			input: `
+					start @0
+					  result enum<colors = .red, .green, .blue>
+					  local union<enum<colors = .red, .green, .blue>, num>
+					  local enum<colors = .red, .green, .blue> .blue
+					  local enum<colors = .red, .green, .blue>
+					  union_set %0 %1
+					  union_get %0 %2
+					  exit %2
+					end
+				`,
+			expected: 2,
+		},
+		"enum_map_get": {
+			input: `
+					start @0
+					  result str
+					  local map<enum<colors = .red, .green, .blue>, str>
+					  local enum<colors = .red, .green, .blue> .red
+					  local enum<colors = .red, .green, .blue> .green
+					  local "stop"
+					  local "go"
+					  local str
+					  map_new %0
+					  map_set %0 %1 %3
+					  map_set %0 %2 %4
+					  map_get %0 %5 %2
+					  exit %5
+					end
+				`,
+			expected: "go",
+		},
+		"enum_map_has_missing_case": {
+			input: `
+					start @0
+					  result bool
+					  local map<enum<colors = .red, .green, .blue>, str>
+					  local enum<colors = .red, .green, .blue> .red
+					  local enum<colors = .red, .green, .blue> .blue
+					  local "stop"
+					  local bool
+					  map_new %0
+					  map_set %0 %1 %3
+					  map_has %4 %0 %2
+					  exit %4
+					end
+				`,
+			expected: false,
+		},
+		"enum_call": {
+			input: `
+					start @0
+					  result bool
+					  local func<enum<colors = .red, .green, .blue>, bool>
+					  local enum<colors = .red, .green, .blue> .red
+					  local bool
+					  func_new %0 @1
+					  call %2 %0 %1
+					  exit %2
+					end
+
+					start @1
+					  result bool
+					  param enum<colors = .red, .green, .blue>
+					  parent @0
+					  local enum<colors = .red, .green, .blue> .red
+					  local bool
+					  eq %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: true,
+		},
+		"enum_match": {
+			input: `
+					start @0
+					  result str
+					  local enum<colors = .red, .green, .blue> .green
+					  local enum<colors = .red, .green, .blue> .red
+					  local enum<colors = .red, .green, .blue> .green
+					  local enum<colors = .red, .green, .blue> .blue
+					  local bool
+					  local str
+					  local "red"
+					  local "green"
+					  local "blue"
+					  eq %4 %0 %1
+					  jif %4 :red :notred
+					  :red
+					  copy %5 %6
+					  jmp :end
+					  :notred
+					  eq %4 %0 %2
+					  jif %4 :green :notgreen
+					  :green
+					  copy %5 %7
+					  jmp :end
+					  :notgreen
+					  eq %4 %0 %3
+					  jif %4 :blue :none
+					  :blue
+					  copy %5 %8
+					  jmp :end
+					  :none
+					  unreachable
+					  :end
+					  exit %5
+					end
+				`,
+			expected: "green",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -4840,6 +5112,83 @@ func Test_ir_ParseError(t *testing.T) {
 					end
 				`,
 			expected: shared.ErrMapKeyKind,
+		},
+		"enum_no_cases": {
+			input: `
+					start @0
+					  result num
+					  local enum<colors = >
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrEnumNoCases,
+		},
+		"enum_duplicate_case": {
+			input: `
+					start @0
+					  result num
+					  local enum<colors = .red, .red>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrEnumDuplicateCase,
+		},
+		"enum_local_unknown_case": {
+			input: `
+					start @0
+					  result num
+					  local enum<colors = .red, .green, .blue> .purple
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrEnumNoCase,
+		},
+		"enum_missing_name": {
+			input: `
+					start @0
+					  result num
+					  local enum<= .red>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"enum_missing_equal_sign": {
+			input: `
+					start @0
+					  result num
+					  local enum<colors .red>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"enum_case_not_field_label": {
+			input: `
+					start @0
+					  result num
+					  local enum<colors = red>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"enum_union_duplicate": {
+			input: `
+					start @0
+					  result num
+					  local union<enum<colors = .red>, enum<colors = .red>>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrUnionDuplicateKind,
 		},
 	}
 
@@ -6235,6 +6584,96 @@ func Test_ir_ValidateError(t *testing.T) {
 					end
 				`,
 			expected: shared.ErrRegisterNotMapValueKind,
+		},
+		"enum_eq_different_enums": {
+			input: `
+					start @0
+					  result bool
+					  local enum<colors = .red>
+					  local enum<shades = .red>
+					  local bool
+					  eq %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"enum_eq_same_name_different_cases": {
+			input: `
+					start @0
+					  result bool
+					  local enum<colors = .red>
+					  local enum<colors = .red, .blue>
+					  local bool
+					  eq %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"enum_eq_number": {
+			input: `
+					start @0
+					  result bool
+					  local enum<colors = .red, .green, .blue>
+					  local 0
+					  local bool
+					  eq %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+		"enum_lt": {
+			input: `
+					start @0
+					  result bool
+					  local enum<colors = .red, .green, .blue>
+					  local enum<colors = .red, .green, .blue>
+					  local bool
+					  lt %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"enum_add": {
+			input: `
+					start @0
+					  result num
+					  local enum<colors = .red, .green, .blue>
+					  local enum<colors = .red, .green, .blue>
+					  local num
+					  add %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"enum_len": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  local enum<colors = .red, .green, .blue>
+					  len %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrLenUnsupportedKind,
+		},
+		"enum_copy_different_enums": {
+			input: `
+					start @0
+					  result num
+					  local enum<colors = .red>
+					  local enum<shades = .red>
+					  copy %0 %1
+					  local 0
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
 		},
 	}
 

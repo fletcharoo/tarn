@@ -162,6 +162,11 @@ var (
 	ErrMapDuplicateKey          = errors.New("map literal has duplicate keys; every key in a map literal must be unique")
 	ErrMapKeyNotLiteral         = errors.New("map key must be a literal or a parenthesised expression")
 	ErrMapNestedAssignment      = errors.New("can't assign through a map lookup; read the value, change it, then set it back")
+	ErrEnumNoCases              = errors.New("enum has no cases; enums must have at least 1 case")
+	ErrEnumDuplicateCase        = errors.New("enum has duplicate cases; every case in an enum must be unique")
+	ErrEnumNoCase               = errors.New("enum does not have this case")
+	ErrEnumMutable              = errors.New("enum type can't be mutable; mutability is set when declaring a variable")
+	ErrMatchRedundantArm        = errors.New("match arm can never match; its case is already covered")
 )
 
 type ParseError struct {
@@ -208,6 +213,8 @@ func MapKey(key any) (string, bool) {
 			k = 0
 		}
 		return "n" + strconv.FormatFloat(k, 'g', -1, 64) + ";", true
+	case int:
+		return "e" + strconv.Itoa(k) + ";", true
 	case bool:
 		if k {
 			return "t", true
