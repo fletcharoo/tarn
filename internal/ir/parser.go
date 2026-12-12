@@ -194,6 +194,8 @@ func (p *Parser) parseBlock() BlockInfo {
 						}
 					}
 					b.Declarations = append(b.Declarations, MakeValueEnum(localKind, caseIndex))
+				case Kind_None:
+					b.Declarations = append(b.Declarations, MakeValueNone())
 				default:
 					p.fail(shared.ErrUnsupportedKind, localKind.KindType)
 				}
@@ -484,6 +486,8 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 		return MakeKindBool()
 	case TokenType_ErrorType:
 		return MakeKindError()
+	case TokenType_NoneType:
+		return MakeKindNone()
 	case TokenType_ListType:
 		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
 		subKind := p.parseKind(p.next().Type)

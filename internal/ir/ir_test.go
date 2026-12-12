@@ -1220,6 +1220,125 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: []any{"world"},
 		},
+		"none_exit": {
+			input: `
+					start @0
+					  result none
+					  local none
+					  exit %0
+					end
+				`,
+			expected: shared.NoneValue{},
+		},
+		"none_to_str": {
+			input: `
+					start @0
+					  result str
+					  local none
+					  local str
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "none",
+		},
+		"none_union_set_exit": {
+			input: `
+					start @0
+					  result union<none, num>
+					  local union<none, num>
+					  local none
+					  union_set %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: shared.NoneValue{}},
+		},
+		"none_union_to_str": {
+			input: `
+					start @0
+					  result str
+					  local union<none, num>
+					  local none
+					  local str
+					  union_set %0 %1
+					  to_str %2 %0
+					  exit %2
+					end
+				`,
+			expected: "none",
+		},
+		"none_eq": {
+			input: `
+					start @0
+					  result bool
+					  local none
+					  local none
+					  local bool
+					  eq %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: true,
+		},
+		"none_neq": {
+			input: `
+					start @0
+					  result bool
+					  local none
+					  local none
+					  local bool
+					  neq %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: false,
+		},
+		"none_list": {
+			input: `
+					start @0
+					  result list<none>
+					  local list<none>
+					  local none
+					  list_new %0
+					  list_add %0 %1
+					  exit %0
+					end
+				`,
+			expected: []any{shared.NoneValue{}},
+		},
+		"none_map_value": {
+			input: `
+					start @0
+					  result bool
+					  local map<str, none>
+					  local "a"
+					  local none
+					  local bool
+					  map_new %0
+					  map_set %0 %1 %2
+					  map_has %3 %0 %1
+					  exit %3
+					end
+				`,
+			expected: true,
+		},
+		"none_map_key": {
+			input: `
+					start @0
+					  result num
+					  local map<none, num>
+					  local none
+					  local 7
+					  local num
+					  map_new %0
+					  map_set %0 %1 %2
+					  map_get %0 %3 %1
+					  exit %3
+					end
+				`,
+			expected: float64(7),
+		},
 		"len_list": {
 			input: `
 					start @0
@@ -6215,6 +6334,67 @@ func Test_ir_ValidateError(t *testing.T) {
 					end
 				`,
 			expected: shared.ErrRegisterNotNumber,
+		},
+		"none_add": {
+			input: `
+					start @0
+					  result num
+					  local none
+					  local 0
+					  add %1 %0 %0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"none_concat": {
+			input: `
+					start @0
+					  result str
+					  local none
+					  local ""
+					  concat %1 %0 %0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotString,
+		},
+		"none_less_than": {
+			input: `
+					start @0
+					  result bool
+					  local none
+					  local bool
+					  lt %1 %0 %0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"none_len": {
+			input: `
+					start @0
+					  result num
+					  local num
+					  local none
+					  len %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrLenUnsupportedKind,
+		},
+		"none_eq_other_kind": {
+			input: `
+					start @0
+					  result bool
+					  local none
+					  local 1
+					  local bool
+					  eq %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegistersNotSameKind,
 		},
 		"len_bool": {
 			input: `

@@ -343,6 +343,8 @@ func formatValue(kind KindInfo, value any, nested bool) string {
 		return formatValue(kind.Params[union.Tag], union.Value, nested)
 	case Kind_Enum:
 		return kind.KindName + "." + kind.Params[value.(int)].FieldName
+	case Kind_None:
+		return "none"
 	case Kind_Function:
 		return "function"
 	case Kind_Map:
@@ -446,6 +448,8 @@ func ZeroValue(k KindInfo) any {
 		return shared.NewMapValue()
 	case Kind_Enum:
 		return 0
+	case Kind_None:
+		return shared.NoneValue{}
 	default:
 		return nil
 	}

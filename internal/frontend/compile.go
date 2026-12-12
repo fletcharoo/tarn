@@ -502,12 +502,12 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 			return 0, fmt.Errorf("%w: %s", shared.ErrBuiltinNotValue, e.Label)
 		}
 
-		if e.Label == "errInvalidNumber" {
-			return c.compileErrorNew(b, shared.InvalidNumberErrorMessage, shared.InvalidNumberErrorID), nil
+		if e.Label == "none" {
+			return b.declareRegister(ir.MakeValueNone()), nil
 		}
 
-		if e.Label == "errKeyNotFound" {
-			return c.compileErrorNew(b, shared.KeyNotFoundErrorMessage, shared.KeyNotFoundErrorID), nil
+		if e.Label == "errInvalidNumber" {
+			return c.compileErrorNew(b, shared.InvalidNumberErrorMessage, shared.InvalidNumberErrorID), nil
 		}
 
 		varInfo, ok := b.lookupVariable(e.Label)
@@ -1476,6 +1476,8 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 		return ir.MakeKindBool(), nil
 	case "error":
 		return ir.MakeKindError(), nil
+	case "none":
+		return ir.MakeKindNone(), nil
 	case "list":
 		return ir.MakeKindList(params[0]), nil
 	case "tuple":
@@ -1496,14 +1498,14 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 	return kind, nil
 }
 
-var builtinTypeNames = []string{"number", "string", "bool", "error", "list", "tuple", "map", "record", "enum", "function"}
+var builtinTypeNames = []string{"number", "string", "bool", "error", "list", "tuple", "map", "record", "enum", "function", "none"}
 
 var builtinFunctionNames = []string{"tostring", "tonumber", "length", "panic"}
 
-var builtinErrorNames = []string{"errInvalidNumber", "errKeyNotFound"}
+var builtinErrorNames = []string{"errInvalidNumber"}
 
 func isBuiltinName(label string) bool {
-	return slices.Contains(builtinFunctionNames, label) || slices.Contains(builtinErrorNames, label)
+	return label == "none" || slices.Contains(builtinFunctionNames, label) || slices.Contains(builtinErrorNames, label)
 }
 
 func (b *blockBuilder) resolveFunctionType(t TypeAnnotation) (ir.KindInfo, error) {
@@ -1812,15 +1814,14 @@ func sortUnionMembers(members []ir.KindInfo) {
 	})
 }
 
-func orErrorKind(kind ir.KindInfo) ir.KindInfo {
-	errorKind := ir.MakeKindError()
-	if ir.IsSameKind(kind, errorKind) || isUnionMember(kind, errorKind) {
+func withUnionMember(kind ir.KindInfo, memberKind ir.KindInfo) ir.KindInfo {
+	if ir.IsSameKind(kind, memberKind) || isUnionMember(kind, memberKind) {
 		return kind
 	}
 
-	members := []ir.KindInfo{kind, errorKind}
+	members := []ir.KindInfo{kind, memberKind}
 	if kind.KindType == ir.Kind_Union {
-		members = append(slices.Clone(kind.Params), errorKind)
+		members = append(slices.Clone(kind.Params), memberKind)
 	}
 
 	sortUnionMembers(members)
@@ -1835,7 +1836,7 @@ func (c *Compiler) compileMapGet(b *blockBuilder, mapReg int, keyExpr Expr) (int
 	}
 
 	valueKind := mapKind.Params[1]
-	resultKind := orErrorKind(valueKind)
+	resultKind := withUnionMember(valueKind, ir.MakeKindNone())
 	resultReg := b.declareRegister(ir.Value{Kind: resultKind})
 	hasReg := b.declareRegister(ir.MakeValueBool(false))
 	valueReg := b.declareRegister(ir.Value{Kind: valueKind})
@@ -1855,12 +1856,8 @@ func (c *Compiler) compileMapGet(b *blockBuilder, mapReg int, keyExpr Expr) (int
 	b.addInstruction(ir.MakeInstructionJump(endLabel))
 
 	b.addInstruction(ir.MakeInstructionLineLabel(missingLabel))
-	notFoundReg := c.compileErrorNew(b, shared.KeyNotFoundErrorMessage, shared.KeyNotFoundErrorID)
-	keyStringReg := b.declareRegister(ir.MakeValueString(""))
-	b.addInstruction(ir.MakeInstructionToString(keyStringReg, keyReg))
-	errorReg := b.declareRegister(ir.Value{Kind: ir.MakeKindError()})
-	b.addInstruction(ir.MakeInstructionErrorConcat(errorReg, notFoundReg, keyStringReg))
-	missingReg, err := b.convertToKind(resultKind, errorReg)
+	noneReg := b.declareRegister(ir.MakeValueNone())
+	missingReg, err := b.convertToKind(resultKind, noneReg)
 	if err != nil {
 		return 0, err
 	}
@@ -2543,6 +2540,7 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	}
 	indexReg := b.declareRegister(indexValue)
 	valueReg := b.declareRegister(elementValue)
+	ranReg, trueReg := b.declareEachRan()
 	loopLabel := b.newLabel()
 	bodyLabel := b.newLabel()
 	endLabel := b.newLabel()
@@ -2553,6 +2551,7 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	b.addInstruction(ir.MakeInstructionLessThan(conditionReg, counterReg, lengthReg))
 	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, bodyLabel, endLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
+	b.addInstruction(ir.MakeInstructionCopy(ranReg, trueReg))
 	switch listKind.KindType {
 	case ir.Kind_Map:
 		b.addInstruction(ir.MakeInstructionMapKeyAt(listReg, indexReg, counterReg))
@@ -2581,7 +2580,47 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	b.addInstruction(ir.MakeInstructionAdd(counterReg, counterReg, oneReg))
 	b.addInstruction(ir.MakeInstructionJump(loopLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
-	return bodyReg, nil
+	return b.compileEachResult(ranReg, bodyReg)
+}
+
+func (b *blockBuilder) declareEachRan() (int, int) {
+	ranReg := b.declareRegister(ir.MakeValueBool(false))
+	falseReg := b.declareRegister(ir.MakeValueBool(false))
+	trueReg := b.declareRegister(ir.MakeValueBool(true))
+	b.addInstruction(ir.MakeInstructionCopy(ranReg, falseReg))
+	return ranReg, trueReg
+}
+
+func (b *blockBuilder) compileEachResult(ranReg int, bodyReg int) (int, error) {
+	noneKind := ir.MakeKindNone()
+	bodyKind := b.getRegisterKind(bodyReg)
+	if b.isNever(bodyReg) || ir.IsSameKind(bodyKind, noneKind) {
+		return b.declareRegister(ir.MakeValueNone()), nil
+	}
+
+	resultKind := withUnionMember(bodyKind, noneKind)
+	resultReg := b.declareRegister(ir.Value{Kind: resultKind})
+	ranLabel := b.newLabel()
+	emptyLabel := b.newLabel()
+	endLabel := b.newLabel()
+
+	b.addInstruction(ir.MakeInstructionJumpIf(ranReg, ranLabel, emptyLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(ranLabel))
+	lastReg, err := b.widenToKind(resultKind, bodyReg)
+	if err != nil {
+		return 0, err
+	}
+	b.addInstruction(ir.MakeInstructionCopy(resultReg, lastReg))
+	b.addInstruction(ir.MakeInstructionJump(endLabel))
+
+	b.addInstruction(ir.MakeInstructionLineLabel(emptyLabel))
+	noneReg, err := b.convertToKind(resultKind, b.declareRegister(ir.MakeValueNone()))
+	if err != nil {
+		return 0, err
+	}
+	b.addInstruction(ir.MakeInstructionCopy(resultReg, noneReg))
+	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	return resultReg, nil
 }
 
 func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error) {
@@ -2603,6 +2642,7 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 	oneReg := b.declareRegister(ir.MakeValueNumber(1))
 	conditionReg := b.declareRegister(ir.MakeValueBool(false))
 	valueReg := b.declareRegister(ir.MakeValueNumber(0))
+	ranReg, trueReg := b.declareEachRan()
 	loopLabel := b.newLabel()
 	bodyLabel := b.newLabel()
 	endLabel := b.newLabel()
@@ -2612,6 +2652,7 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 	b.addInstruction(ir.MakeInstructionLessThanEqual(conditionReg, counterReg, toReg))
 	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, bodyLabel, endLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
+	b.addInstruction(ir.MakeInstructionCopy(ranReg, trueReg))
 	b.addInstruction(ir.MakeInstructionCopy(valueReg, counterReg))
 
 	b.pushScope()
@@ -2627,7 +2668,7 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 	b.addInstruction(ir.MakeInstructionAdd(counterReg, counterReg, oneReg))
 	b.addInstruction(ir.MakeInstructionJump(loopLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
-	return bodyReg, nil
+	return b.compileEachResult(ranReg, bodyReg)
 }
 
 func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, error) {

@@ -69,6 +69,16 @@ func Test_DeepEqual(t *testing.T) {
 		b        any
 		expected bool
 	}{
+		"same_none": {
+			a:        NoneValue{},
+			b:        NoneValue{},
+			expected: true,
+		},
+		"none_and_empty_list": {
+			a:        NoneValue{},
+			b:        []any{},
+			expected: false,
+		},
 		"same_number": {
 			a:        float64(1),
 			b:        float64(1),
@@ -189,6 +199,9 @@ func Test_MapKey_Distinct(t *testing.T) {
 		"empty_and_nested":      {a: []any{}, b: []any{[]any{}}},
 		"enum_and_number":       {a: 1, b: float64(1)},
 		"enum_cases":            {a: 0, b: 1},
+		"none_and_false":        {a: NoneValue{}, b: false},
+		"none_and_empty_list":   {a: NoneValue{}, b: []any{}},
+		"none_and_empty_string": {a: NoneValue{}, b: ""},
 	}
 
 	for name, tc := range testCases {
@@ -200,6 +213,14 @@ func Test_MapKey_Distinct(t *testing.T) {
 			assert.NotEqual(t, a, b)
 		})
 	}
+}
+
+func Test_MapKey_None(t *testing.T) {
+	a, ok := MapKey(NoneValue{})
+	require.True(t, ok)
+	b, ok := MapKey(NoneValue{})
+	require.True(t, ok)
+	assert.Equal(t, a, b)
 }
 
 func Test_MapKey_NegativeZero(t *testing.T) {
@@ -276,6 +297,5 @@ func Test_DeepEqual_Map(t *testing.T) {
 }
 
 func Test_BuiltinErrorIDs(t *testing.T) {
-	assert.Less(t, KeyNotFoundErrorID, InvalidNumberErrorID)
-	assert.Less(t, FirstExternErrorID, KeyNotFoundErrorID)
+	assert.Less(t, FirstExternErrorID, InvalidNumberErrorID)
 }

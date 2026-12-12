@@ -38,6 +38,8 @@ func (e Error) New(parts ...string) any {
 
 type UnionValue = shared.UnionValue
 
+type None = shared.NoneValue
+
 type ProgramPanic = shared.ProgramPanic
 
 func Run(input string, externs map[string]Extern) (result any, err error) {

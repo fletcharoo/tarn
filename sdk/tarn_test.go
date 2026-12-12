@@ -126,7 +126,7 @@ func Test_Run(t *testing.T) {
 				m = {(colors.red) = "stop", (colors.green) = "go"}
 				match m.(colors.green) [
 					s string s
-					e error "missing"
+					missing none "missing"
 				]
 				`,
 			expected: "go",
@@ -532,11 +532,158 @@ func Test_Run(t *testing.T) {
 					i * 2
 				]
 				`,
-			expected: float64(6),
+			expected: shared.UnionValue{Tag: 1, Value: float64(6)},
+		},
+		"none_value": {
+			input: `
+				none
+				`,
+			expected: shared.NoneValue{},
+		},
+		"none_tostring": {
+			input: `
+				tostring(none)
+				`,
+			expected: "none",
+		},
+		"none_annotation": {
+			input: `
+				n none = none
+				n
+				`,
+			expected: shared.NoneValue{},
+		},
+		"none_equal": {
+			input: `
+				none == none
+				`,
+			expected: true,
+		},
+		"none_union_holds_none": {
+			input: `
+				x string or none = none
+				match x [
+					s string s
+					n none "unknown"
+				]
+				`,
+			expected: "unknown",
+		},
+		"none_union_holds_string": {
+			input: `
+				x string or none = "hi"
+				match x [
+					s string s
+					n none "unknown"
+				]
+				`,
+			expected: "hi",
+		},
+		"none_union_tostring": {
+			input: `
+				x string or none = none
+				tostring(x)
+				`,
+			expected: "none",
+		},
+		"none_function_result": {
+			input: `
+				f function<n number -> none> = [none]
+				f(1)
+				`,
+			expected: shared.NoneValue{},
+		},
+		"none_or_error_result": {
+			input: `
+				errTooBig error = "too big"
+				passed none or error = none
+				failed none or error = errTooBig
+				check function<n number -> none or error> = [
+					match [
+						n < 10 passed
+						_ failed
+					]
+				]
+				(tostring(check(1)), tostring(check(20)))
+				`,
+			expected: []any{"none", "too big"},
+		},
+		"none_question_mark_keeps_none": {
+			input: `
+				f function<-> none or error> = [none]
+				g function<-> none or error> = [f()?]
+				tostring(g())
+				`,
+			expected: "none",
+		},
+		"none_list": {
+			input: `
+				l list<none> = {none, none}
+				tostring(l)
+				`,
+			expected: "{none, none}",
+		},
+		"none_map_values": {
+			input: `
+				s map<string, none> = {"a" = none, "b" = none}
+				length(s)
+				`,
+			expected: float64(2),
+		},
+		"each_empty_string": {
+			input: `
+				each _, c in "" [c]
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: shared.NoneValue{}},
+		},
+		"each_range_empty_result_none": {
+			input: `
+				each i in 3 to 1 [i]
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: shared.NoneValue{}},
+		},
+		"each_body_none": {
+			input: `
+				each i in 1 to 3 [none]
+				`,
+			expected: shared.NoneValue{},
+		},
+		"each_body_never_zero_iterations": {
+			input: `
+				each i in 3 to 1 [panic("x")]
+				`,
+			expected: shared.NoneValue{},
+		},
+		"each_body_contains_none": {
+			input: `
+				each i in 1 to 2 [
+					v number or none = i
+					v
+				]
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(2)},
+		},
+		"each_nested_resets_ran": {
+			input: `
+				results mutable list<string> = {"start"}
+				each i in 1 to 2 [
+					r = each j in i to 1 [j]
+					results = results..{tostring(r)}
+				]
+				results
+				`,
+			expected: []any{"start", "1", "none"},
+		},
+		"each_typed_tail": {
+			input: `
+				f function<n number -> number or none> = [each i in 1 to n [i]]
+				(tostring(f(0)), tostring(f(3)))
+				`,
+			expected: []any{"none", "3"},
 		},
 		"each_result_binding": {
 			input:    `each i in 1 to 3 [i]`,
-			expected: float64(3),
+			expected: shared.UnionValue{Tag: 1, Value: float64(3)},
 		},
 		"each_match_body": {
 			input: `
@@ -1703,7 +1850,7 @@ func Test_Run(t *testing.T) {
 						n
 					]
 				`,
-			expected: float64(3),
+			expected: shared.UnionValue{Tag: 1, Value: float64(3)},
 		},
 		"record_declare": {
 			input: `
@@ -1878,7 +2025,7 @@ func Test_Run(t *testing.T) {
 						p
 					]
 				`,
-			expected: []any{float64(0)},
+			expected: shared.UnionValue{Tag: 1, Value: []any{float64(0)}},
 		},
 		"record_outer_type_in_inner_scope": {
 			input: `
@@ -2300,7 +2447,7 @@ func Test_Run(t *testing.T) {
 						p
 					]
 				`,
-			expected: []any{float64(3), float64(0)},
+			expected: shared.UnionValue{Tag: 1, Value: []any{float64(3), float64(0)}},
 		},
 		"record_literal_copied_into_union": {
 			input: `
@@ -5431,7 +5578,7 @@ func Test_Run(t *testing.T) {
 				captains map<string, string> = {"Picard" = "Patrick Stewart", "Kirk" = "William Shatner"}
 				match captains.("Picard") [
 					s string s
-					e error "unknown"
+					missing none "unknown"
 				]
 				`,
 			expected: "Patrick Stewart",
@@ -5441,57 +5588,37 @@ func Test_Run(t *testing.T) {
 				m = {"a" = 1, "b" = 2}
 				match m.("b") [
 					n number n
-					e error 0
+					missing none 0
 				]
 				`,
 			expected: float64(2),
 		},
-		"map_lookup_missing_message": {
+		"map_lookup_missing_tostring": {
 			input: `
 				m = {"Picard" = "Patrick Stewart"}
 				match m.("Janeway") [
 					s string s
-					e error tostring(e)
+					missing none tostring(missing)
 				]
 				`,
-			expected: "key not found: Janeway",
+			expected: "none",
 		},
-		"map_lookup_missing_is_key_not_found": {
+		"map_lookup_missing_is_none": {
 			input: `
 				m = {"a" = 1}
 				match m.("z") [
 					n number false
-					e error e == errKeyNotFound
+					missing none missing == none
 				]
 				`,
 			expected: true,
-		},
-		"map_lookup_question_mark": {
-			input: `
-				get function<m map<string, number>, k string -> number or error> = [m.(k)? + 1]
-				match get({"a" = 1}, "a") [
-					n number n
-					e error 0
-				]
-				`,
-			expected: float64(2),
-		},
-		"map_lookup_question_mark_missing": {
-			input: `
-				get function<m map<string, number>, k string -> number or error> = [m.(k)? + 1]
-				match get({"a" = 1}, "b") [
-					n number tostring(n)
-					e error tostring(e)
-				]
-				`,
-			expected: "key not found: b",
 		},
 		"map_lookup_number_key": {
 			input: `
 				m = {1 = "one", -2 = "minus two"}
 				match m.(-2) [
 					s string s
-					e error "missing"
+					missing none "missing"
 				]
 				`,
 			expected: "minus two",
@@ -5501,7 +5628,7 @@ func Test_Run(t *testing.T) {
 				m = {-0 = "zero"}
 				match m.(0) [
 					s string s
-					e error "missing"
+					missing none "missing"
 				]
 				`,
 			expected: "zero",
@@ -5636,18 +5763,17 @@ func Test_Run(t *testing.T) {
 				match m.("b") [
 					s string s
 					n number tostring(n)
-					e error "missing"
+					missing none "missing"
 				]
 				`,
 			expected: "x",
 		},
-		"map_value_contains_error": {
+		"map_value_contains_none": {
 			input: `
-				errBad error = "bad"
-				m map<string, error> = {"a" = errBad}
-				(m.("a") == errBad, m.("z") == errKeyNotFound, m.("a") == errKeyNotFound)
+				m map<string, number or none> = {"a" = none}
+				(tostring(m.("a")), tostring(m.("z")))
 				`,
-			expected: []any{true, true, false},
+			expected: []any{"none", "none"},
 		},
 		"map_record_values": {
 			input: `
@@ -5663,7 +5789,7 @@ func Test_Run(t *testing.T) {
 				fs map<string, function<n number -> number>> = {"double" = double}
 				match fs.("double") [
 					f function<n number -> number> f(4)
-					e error 0
+					missing none 0
 				]
 				`,
 			expected: float64(8),
@@ -5688,7 +5814,7 @@ func Test_Run(t *testing.T) {
 				m = {(1, "a") = true}
 				match m.((1, "a")) [
 					b bool b
-					e error false
+					missing none false
 				]
 				`,
 			expected: true,
@@ -8747,9 +8873,52 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrTypeAlreadyDefined,
 		},
-		"map_redeclare_key_not_found": {
-			input:    `errKeyNotFound = 1`,
+		"none_redeclare": {
+			input: `
+				none = 1
+				`,
 			expected: shared.ErrBuiltinReserved,
+		},
+		"none_record_redeclare": {
+			input: `
+				none record = [x number]
+				`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"none_not_string": {
+			input: `
+				s string = none
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"none_match_not_exhaustive": {
+			input: `
+				x string or none = "a"
+				match x [
+					s string s
+				]
+				`,
+			expected: shared.ErrMatchNotExhaustive,
+		},
+		"none_arithmetic": {
+			input: `
+				none + 1
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"each_tail_needs_none": {
+			input: `
+				f function<n number -> number> = [each i in 1 to n [i]]
+				f(1)
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"map_lookup_question_mark": {
+			input: `
+				get function<m map<string, number>, k string -> number or error> = [m.(k)? + 1]
+				get({"a" = 1}, "a")
+				`,
+			expected: shared.ErrPropagateNotErrorUnion,
 		},
 		"map_lookup_not_union_value": {
 			input: `
@@ -8984,6 +9153,10 @@ func testExterns() map[string]Extern {
 				return []any{}
 			},
 		},
+		"log.write": {
+			Type: "function<s string -> none>",
+			Call: func(arg any) any { return None{} },
+		},
 		"host.fail": {
 			Type: "function<-> number>",
 			Call: func(arg any) any { panic(ProgramPanic{Message: "host failed"}) },
@@ -9002,6 +9175,13 @@ func Test_Run_Extern(t *testing.T) {
 				now()
 				`,
 			expected: float64(42),
+		},
+		"none_result": {
+			input: `
+				log function<s string -> none> = extern "log.write"
+				log("hi") == none
+				`,
+			expected: true,
 		},
 		"single_input": {
 			input: `
@@ -9370,7 +9550,7 @@ func Test_Compile_TailCall(t *testing.T) {
 		"each_body_last": {
 			input: `
 				g function<n number -> number> = [n]
-				f function<l list<number> -> number> = [
+				f function<l list<number> -> number or none> = [
 					each _, v in l [g(v)]
 				]
 				f({1, 2})
@@ -9416,7 +9596,7 @@ func Test_Compile_TailCall(t *testing.T) {
 		"pipe_each": {
 			input: `
 				g function<n number -> number> = [n]
-				f function<l list<number> -> number> = [
+				f function<l list<number> -> number or none> = [
 					l:each _, v [g(v)]
 				]
 				f({1, 2})

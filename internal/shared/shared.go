@@ -9,9 +9,7 @@ import (
 const (
 	InvalidNumberErrorID      = math.MaxInt64
 	InvalidNumberErrorMessage = "invalid number"
-	KeyNotFoundErrorID        = math.MaxInt64 - 1
-	KeyNotFoundErrorMessage   = "key not found"
-	FirstExternErrorID        = math.MaxInt64 - 2
+	FirstExternErrorID        = math.MaxInt64 - 1
 	StrSetNotOneCodePoint     = "string index value must be exactly one code point"
 	MapKeyNaN                 = "map key can't be nan"
 	MapKeyNotFound            = "map key not found"
@@ -236,6 +234,8 @@ func MapKey(key any) (string, bool) {
 			return "", false
 		}
 		return "u" + strconv.Itoa(k.Tag) + ":" + valueKey, true
+	case NoneValue:
+		return "z", true
 	}
 
 	return "", false
@@ -295,6 +295,8 @@ func DeepCopy(from any) any {
 		return from
 	}
 }
+
+type NoneValue struct{}
 
 func DeepEqual(a, b any) bool {
 	switch aTyped := a.(type) {

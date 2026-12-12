@@ -18,3 +18,11 @@ For a function to be considered a builtin it must match ALL of the following con
 1. Tarn code can't express it (it needs runtime internals)
 2. It has to work on any type (Tarn has no generics)
 3. It has to give byte-identical results on every backend (interpreted, compiled, embedded)
+
+`none` Rules:
+`none` is a type with one value, also written `none`. It exists because some things truly have nothing to give back, but it should be used sparingly, only when there's no alternative ([ADR 0048](https://github.com/fletcharoo/tarn-documentation/blob/main/adr/0048_none-is-a-unit-kind-used-only-when-nothing-else-fits.md)):
+1. Prefer a real value. A function with a useful result returns it.
+2. Failure is an `error`, never `none`. `none` means "nothing", not "something went wrong".
+3. Absence with a reason is a descriptive `enum` or record; `none` is only for plain "no value".
+4. A function returns `none` only when it exists for its effect and has nothing to report.
+5. No shortcuts: `none` is never implied. No `T?` sugar, no default `none`, no implicit conversion, `?` doesn't propagate it, and a function with nothing to return still writes `-> none`.

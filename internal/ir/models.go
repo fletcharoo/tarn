@@ -311,6 +311,7 @@ const (
 	Kind_Error
 	Kind_Map
 	Kind_Enum
+	Kind_None
 )
 
 type KindInfo struct {
@@ -410,6 +411,12 @@ func MakeKindMap(keyKind, valueKind KindInfo) KindInfo {
 	return KindInfo{
 		KindType: Kind_Map,
 		Params:   []KindInfo{keyKind, valueKind},
+	}
+}
+
+func MakeKindNone() KindInfo {
+	return KindInfo{
+		KindType: Kind_None,
 	}
 }
 
@@ -598,6 +605,13 @@ func MakeValueEnum(enumKind KindInfo, caseIndex int) Value {
 	return Value{
 		Kind:  enumKind,
 		Value: caseIndex,
+	}
+}
+
+func MakeValueNone() Value {
+	return Value{
+		Kind:  MakeKindNone(),
+		Value: shared.NoneValue{},
 	}
 }
 
