@@ -33,8 +33,7 @@ func Test_Externs_WriteKind(t *testing.T) {
 	require.NoError(t, err)
 
 	expected := ir.MakeKindFunction([]ir.KindInfo{
-		ir.MakeKindNumber(),
-		ir.MakeKindString(),
+		ir.MakeKindTuple([]ir.KindInfo{ir.MakeKindNumber(), ir.MakeKindString()}),
 		ir.MakeKindUnion([]ir.KindInfo{ir.MakeKindNumber(), ir.MakeKindError()}),
 	})
 	assert.True(t, ir.IsSameKind(expected, externs["io.write"].Kind))

@@ -94,6 +94,13 @@ const (
 	TokenType_ErrorConcat
 	TokenType_ErrorIs
 	TokenType_Extern
+	TokenType_MapType
+	TokenType_MapNew
+	TokenType_MapSet
+	TokenType_MapHas
+	TokenType_MapGet
+	TokenType_MapKeyAt
+	TokenType_MapValueAt
 	TokenType_EqualSign
 	TokenType_FieldLabel
 	TokenType_Identifier
@@ -174,6 +181,13 @@ var (
 		TokenType_ErrorConcat:      "ErrorConcat",
 		TokenType_ErrorIs:          "ErrorIs",
 		TokenType_Extern:           "Extern",
+		TokenType_MapType:          "MapType",
+		TokenType_MapNew:           "MapNew",
+		TokenType_MapSet:           "MapSet",
+		TokenType_MapHas:           "MapHas",
+		TokenType_MapGet:           "MapGet",
+		TokenType_MapKeyAt:         "MapKeyAt",
+		TokenType_MapValueAt:       "MapValueAt",
 		TokenType_EqualSign:        "EqualSign",
 		TokenType_FieldLabel:       "FieldLabel",
 		TokenType_Identifier:       "Identifier",
@@ -245,6 +259,13 @@ var (
 		"err_concat":  {Type: TokenType_ErrorConcat},
 		"err_is":      {Type: TokenType_ErrorIs},
 		"extern":      {Type: TokenType_Extern},
+		"map":         {Type: TokenType_MapType},
+		"map_new":     {Type: TokenType_MapNew},
+		"map_set":     {Type: TokenType_MapSet},
+		"map_has":     {Type: TokenType_MapHas},
+		"map_get":     {Type: TokenType_MapGet},
+		"map_key_at":  {Type: TokenType_MapKeyAt},
+		"map_val_at":  {Type: TokenType_MapValueAt},
 	}
 
 	TokenTypeSymbolMap map[rune]Token = map[rune]Token{

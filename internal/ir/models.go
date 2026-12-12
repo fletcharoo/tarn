@@ -55,6 +55,12 @@ const (
 	Opcode_ErrorNew
 	Opcode_ErrorConcat
 	Opcode_ErrorIs
+	Opcode_MapNew
+	Opcode_MapSet
+	Opcode_MapHas
+	Opcode_MapGet
+	Opcode_MapKeyAt
+	Opcode_MapValueAt
 )
 
 type Instruction struct {
@@ -265,6 +271,30 @@ func MakeInstructionErrorIs(param1, param2, param3 int) Instruction {
 	return makeInstruction(Opcode_ErrorIs, param1, param2, param3)
 }
 
+func MakeInstructionMapNew(param1 int) Instruction {
+	return makeInstruction(Opcode_MapNew, param1, 0, 0)
+}
+
+func MakeInstructionMapSet(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_MapSet, param1, param2, param3)
+}
+
+func MakeInstructionMapHas(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_MapHas, param1, param2, param3)
+}
+
+func MakeInstructionMapGet(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_MapGet, param1, param2, param3)
+}
+
+func MakeInstructionMapKeyAt(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_MapKeyAt, param1, param2, param3)
+}
+
+func MakeInstructionMapValueAt(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_MapValueAt, param1, param2, param3)
+}
+
 // Values
 type kindType int
 
@@ -279,6 +309,7 @@ const (
 	Kind_Record
 	Kind_Function
 	Kind_Error
+	Kind_Map
 )
 
 type KindInfo struct {
@@ -372,6 +403,28 @@ func MakeKindError() KindInfo {
 	return KindInfo{
 		KindType: Kind_Error,
 	}
+}
+
+func MakeKindMap(keyKind, valueKind KindInfo) KindInfo {
+	return KindInfo{
+		KindType: Kind_Map,
+		Params:   []KindInfo{keyKind, valueKind},
+	}
+}
+
+func IsValidMapKeyKind(kind KindInfo) bool {
+	switch kind.KindType {
+	case Kind_Function, Kind_Error, Kind_Map:
+		return false
+	}
+
+	for _, param := range kind.Params {
+		if !IsValidMapKeyKind(param) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func RecordFieldIndex(recordKind KindInfo, fieldName string) int {
@@ -506,6 +559,13 @@ func MakeValueRecord(recordKind KindInfo, value []any) Value {
 func MakeValueError(value []any) Value {
 	return Value{
 		Kind:  MakeKindError(),
+		Value: value,
+	}
+}
+
+func MakeValueMap(keyKind, valueKind KindInfo, value shared.MapValue) Value {
+	return Value{
+		Kind:  MakeKindMap(keyKind, valueKind),
 		Value: value,
 	}
 }

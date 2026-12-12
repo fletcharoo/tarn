@@ -3,13 +3,18 @@ package shared
 import (
 	"errors"
 	"math"
+	"strconv"
 )
 
 const (
 	InvalidNumberErrorID      = math.MaxInt64
 	InvalidNumberErrorMessage = "invalid number"
-	FirstExternErrorID        = math.MaxInt64 - 1
+	KeyNotFoundErrorID        = math.MaxInt64 - 1
+	KeyNotFoundErrorMessage   = "key not found"
+	FirstExternErrorID        = math.MaxInt64 - 2
 	StrSetNotOneCodePoint     = "string index value must be exactly one code point"
+	MapKeyNaN                 = "map key can't be nan"
+	MapKeyNotFound            = "map key not found"
 )
 
 var (
@@ -44,7 +49,7 @@ var (
 	ErrEmptyTupleLiteral      = errors.New("tuple literal is empty; tuples must have at least 1 value")
 	ErrTupleIndexNotLiteral   = errors.New("tuple index must be a whole number literal")
 	ErrTupleIndexOutOfBounds  = errors.New("tuple index is out of bounds")
-	ErrNotIndexable           = errors.New("expression is not indexable; only lists, tuples, and strings can be indexed")
+	ErrNotIndexable           = errors.New("expression is not indexable; only lists, tuples, strings, and maps can be indexed")
 	ErrUnsupportedKind        = errors.New("unsupported kind")
 	ErrInvalidRune            = errors.New("invalid rune")
 	ErrNumberHasDecimal       = errors.New("number already has a decimal")
@@ -61,7 +66,7 @@ var (
 	ErrMatchGuardNotBool      = errors.New("match guard is not of kind bool")
 	ErrMatchPatternKind       = errors.New("match pattern is not the same kind as the match subject")
 	ErrMatchArmKindMismatch   = errors.New("match arms have different kinds; every arm must result in the same kind")
-	ErrEachNotIterable        = errors.New("each subject is not of kind list or string")
+	ErrEachNotIterable        = errors.New("each subject is not of kind list, string, or map")
 	ErrEachRangeNotNumber     = errors.New("each range bounds are not of kind number")
 	ErrUnionTooFewKinds       = errors.New("union has too few kinds; unions must have at least 2 kinds")
 	ErrUnionDuplicateKind     = errors.New("union has duplicate kinds; every kind in a union must be unique")
@@ -108,7 +113,7 @@ var (
 	ErrDestructureCount       = errors.New("destructure has the wrong number of targets for the tuple")
 	ErrDestructureDuplicate   = errors.New("destructure has duplicate labels; every label in a destructure must be unique")
 	ErrConcatKindMismatch     = errors.New("concat operands are not the same kind; both must be strings or lists of the same kind")
-	ErrLenUnsupportedKind     = errors.New("len source must be a string, list, tuple, record, or error")
+	ErrLenUnsupportedKind     = errors.New("len source must be a string, list, tuple, record, error, or map")
 	ErrBuiltinReserved        = errors.New("name is reserved for a builtin")
 	ErrBuiltinNotValue        = errors.New("builtin function can only be called, not used as a value")
 	ErrRegisterNotError       = errors.New("register is not of kind error")
@@ -149,6 +154,14 @@ var (
 	ErrLabelAlreadyDeclared     = errors.New("label is already declared")
 	ErrEntryResultNotNumber     = errors.New("entry file result is not a number; the result is the exit code")
 	ErrInvalidExitCode          = errors.New("exit code must be a whole number from 0 to 255")
+	ErrRegisterNotMap           = errors.New("register is not of kind map")
+	ErrRegisterNotMapKeyKind    = errors.New("register is not the key kind of map")
+	ErrRegisterNotMapValueKind  = errors.New("register is not the value kind of map")
+	ErrMapKeyKind               = errors.New("map key type can't contain functions, errors, or maps")
+	ErrMapMixedKinds            = errors.New("map has multiple different key or value kinds; every key and every value in a map must be of the same kind")
+	ErrMapDuplicateKey          = errors.New("map literal has duplicate keys; every key in a map literal must be unique")
+	ErrMapKeyNotLiteral         = errors.New("map key must be a literal or a parenthesised expression")
+	ErrMapNestedAssignment      = errors.New("can't assign through a map lookup; read the value, change it, then set it back")
 )
 
 type ParseError struct {
@@ -173,6 +186,81 @@ type UnionValue struct {
 	Value any
 }
 
+type MapValue struct {
+	Keys    []any
+	Values  []any
+	Indexes map[string]int
+}
+
+func NewMapValue() MapValue {
+	return MapValue{Keys: []any{}, Values: []any{}, Indexes: map[string]int{}}
+}
+
+func MapKey(key any) (string, bool) {
+	switch k := key.(type) {
+	case string:
+		return "s" + strconv.Itoa(len(k)) + ":" + k, true
+	case float64:
+		if math.IsNaN(k) {
+			return "", false
+		}
+		if k == 0 {
+			k = 0
+		}
+		return "n" + strconv.FormatFloat(k, 'g', -1, 64) + ";", true
+	case bool:
+		if k {
+			return "t", true
+		}
+		return "f", true
+	case []any:
+		encoded := "l" + strconv.Itoa(len(k)) + ":"
+		for _, item := range k {
+			itemKey, ok := MapKey(item)
+			if !ok {
+				return "", false
+			}
+			encoded += itemKey
+		}
+		return encoded, true
+	case UnionValue:
+		valueKey, ok := MapKey(k.Value)
+		if !ok {
+			return "", false
+		}
+		return "u" + strconv.Itoa(k.Tag) + ":" + valueKey, true
+	}
+
+	return "", false
+}
+
+func MapFind(m MapValue, key any) (int, bool) {
+	encodedKey, ok := MapKey(key)
+	if !ok {
+		return 0, false
+	}
+
+	index, ok := m.Indexes[encodedKey]
+	return index, ok
+}
+
+func MapSet(m MapValue, key any, value any) MapValue {
+	encodedKey, ok := MapKey(key)
+	if !ok {
+		panic(ProgramPanic{Message: MapKeyNaN})
+	}
+
+	if index, ok := m.Indexes[encodedKey]; ok {
+		m.Values[index] = value
+		return m
+	}
+
+	m.Indexes[encodedKey] = len(m.Keys)
+	m.Keys = append(m.Keys, key)
+	m.Values = append(m.Values, value)
+	return m
+}
+
 func DeepCopy(from any) any {
 	switch f := from.(type) {
 	case []any:
@@ -186,6 +274,16 @@ func DeepCopy(from any) any {
 		return to
 	case UnionValue:
 		return UnionValue{Tag: f.Tag, Value: DeepCopy(f.Value)}
+	case MapValue:
+		to := MapValue{
+			Keys:    DeepCopy(f.Keys).([]any),
+			Values:  DeepCopy(f.Values).([]any),
+			Indexes: make(map[string]int, len(f.Indexes)),
+		}
+		for encodedKey, index := range f.Indexes {
+			to.Indexes[encodedKey] = index
+		}
+		return to
 	default:
 		return from
 	}
@@ -210,6 +308,18 @@ func DeepEqual(a, b any) bool {
 			return false
 		}
 		return DeepEqual(aTyped.Value, bTyped.Value)
+	case MapValue:
+		bTyped, ok := b.(MapValue)
+		if !ok || len(aTyped.Keys) != len(bTyped.Keys) {
+			return false
+		}
+		for i, key := range aTyped.Keys {
+			index, ok := MapFind(bTyped, key)
+			if !ok || !DeepEqual(aTyped.Values[i], bTyped.Values[index]) {
+				return false
+			}
+		}
+		return true
 	default:
 		return a == b
 	}

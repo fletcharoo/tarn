@@ -235,6 +235,8 @@ blockLoop:
 					b.Registers[instr.Param1].Value = float64(utf8.RuneCountInString(source))
 				case []any:
 					b.Registers[instr.Param1].Value = float64(len(source))
+				case shared.MapValue:
+					b.Registers[instr.Param1].Value = float64(len(source.Keys))
 				}
 			case Opcode_Panic:
 				message := b.Registers[instr.Param1].Value.(string)
@@ -256,6 +258,30 @@ blockLoop:
 				leftEntries := b.Registers[instr.Param2].Value.([]any)
 				rightEntries := b.Registers[instr.Param3].Value.([]any)
 				b.Registers[instr.Param1].Value = errorsShareID(leftEntries, rightEntries)
+			case Opcode_MapNew:
+				b.Registers[instr.Param1].Value = shared.NewMapValue()
+			case Opcode_MapSet:
+				key := b.Registers[instr.Param2].Value
+				value := b.Registers[instr.Param3].Value
+				target := b.Registers[instr.Param1].Value.(shared.MapValue)
+				b.Registers[instr.Param1].Value = shared.MapSet(target, key, value)
+			case Opcode_MapHas:
+				key := b.Registers[instr.Param3].Value
+				_, found := shared.MapFind(b.Registers[instr.Param2].Value.(shared.MapValue), key)
+				b.Registers[instr.Param1].Value = found
+			case Opcode_MapGet:
+				source := b.Registers[instr.Param1].Value.(shared.MapValue)
+				index, found := shared.MapFind(source, b.Registers[instr.Param3].Value)
+				if !found {
+					panic(shared.ProgramPanic{Message: shared.MapKeyNotFound})
+				}
+				b.Registers[instr.Param2].Value = source.Values[index]
+			case Opcode_MapKeyAt:
+				index := int(b.Registers[instr.Param3].Value.(float64))
+				b.Registers[instr.Param2].Value = b.Registers[instr.Param1].Value.(shared.MapValue).Keys[index]
+			case Opcode_MapValueAt:
+				index := int(b.Registers[instr.Param3].Value.(float64))
+				b.Registers[instr.Param2].Value = b.Registers[instr.Param1].Value.(shared.MapValue).Values[index]
 			case Opcode_OuterGet:
 				value := current.ancestor(instr.Param2).registers[instr.Param3].Value
 				b.Registers[instr.Param1].Value = shared.DeepCopy(value)
@@ -317,6 +343,13 @@ func formatValue(kind KindInfo, value any, nested bool) string {
 		return formatValue(kind.Params[union.Tag], union.Value, nested)
 	case Kind_Function:
 		return "function"
+	case Kind_Map:
+		m := value.(shared.MapValue)
+		parts := make([]string, len(m.Keys))
+		for i, key := range m.Keys {
+			parts[i] = formatValue(kind.Params[0], key, true) + " = " + formatValue(kind.Params[1], m.Values[i], true)
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
 	case Kind_Error:
 		entries := value.([]any)
 		renderedEntries := make([]string, len(entries))
@@ -407,6 +440,8 @@ func ZeroValue(k KindInfo) any {
 		return tuple
 	case Kind_Union:
 		return shared.UnionValue{Tag: 0, Value: ZeroValue(k.Params[0])}
+	case Kind_Map:
+		return shared.NewMapValue()
 	default:
 		return nil
 	}

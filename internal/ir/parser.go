@@ -181,6 +181,8 @@ func (p *Parser) parseBlock() BlockInfo {
 					b.Declarations = append(b.Declarations, MakeValueFunction(localKind))
 				case Kind_Error:
 					b.Declarations = append(b.Declarations, MakeValueError(nil))
+				case Kind_Map:
+					b.Declarations = append(b.Declarations, MakeValueMap(localKind.Params[0], localKind.Params[1], shared.NewMapValue()))
 				default:
 					p.fail(shared.ErrUnsupportedKind, localKind.KindType)
 				}
@@ -423,6 +425,34 @@ func (p *Parser) parseBlock() BlockInfo {
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionErrorIs(p1, p2, p3))
+		case TokenType_MapNew:
+			p1 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionMapNew(p1))
+		case TokenType_MapSet:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionMapSet(p1, p2, p3))
+		case TokenType_MapHas:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionMapHas(p1, p2, p3))
+		case TokenType_MapGet:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionMapGet(p1, p2, p3))
+		case TokenType_MapKeyAt:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionMapKeyAt(p1, p2, p3))
+		case TokenType_MapValueAt:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionMapValueAt(p1, p2, p3))
 		case TokenType_Identifier:
 			p.fail(shared.ErrUnknownOpcode, tok.Value)
 		default:
@@ -448,6 +478,20 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 		subKind := p.parseKind(p.next().Type)
 		p.expect(TokenType_RightPointy, shared.ErrUnexpectedToken)
 		return MakeKindList(subKind)
+	case TokenType_MapType:
+		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
+		subKinds := make([]KindInfo, 0)
+		for !p.match(TokenType_RightPointy) {
+			subKinds = append(subKinds, p.parseKind(p.next().Type))
+			p.match(TokenType_Comma)
+		}
+		if len(subKinds) != 2 {
+			p.fail(shared.ErrInvalidTypeParams, len(subKinds))
+		}
+		if !IsValidMapKeyKind(subKinds[0]) {
+			p.fail(shared.ErrMapKeyKind)
+		}
+		return MakeKindMap(subKinds[0], subKinds[1])
 	case TokenType_TupleType:
 		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
 		subKinds := make([]KindInfo, 0)

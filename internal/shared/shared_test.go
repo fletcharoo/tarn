@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -165,4 +166,114 @@ func Test_DeepEqual(t *testing.T) {
 			assert.Equal(t, tc.expected, DeepEqual(tc.a, tc.b))
 		})
 	}
+}
+
+func testMap(pairs ...any) MapValue {
+	m := NewMapValue()
+	for i := 0; i < len(pairs); i += 2 {
+		m = MapSet(m, pairs[i], pairs[i+1])
+	}
+	return m
+}
+
+func Test_MapKey_Distinct(t *testing.T) {
+	testCases := map[string]struct {
+		a any
+		b any
+	}{
+		"number_and_string":     {a: float64(1), b: "1"},
+		"union_tags":            {a: UnionValue{Tag: 0, Value: float64(1)}, b: UnionValue{Tag: 1, Value: "1"}},
+		"string_with_separator": {a: []any{"a:", "b"}, b: []any{"a", ":b"}},
+		"nested_lists":          {a: []any{[]any{"a"}, "b"}, b: []any{[]any{"a", "b"}}},
+		"true_and_false":        {a: true, b: false},
+		"empty_and_nested":      {a: []any{}, b: []any{[]any{}}},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			a, ok := MapKey(tc.a)
+			require.True(t, ok)
+			b, ok := MapKey(tc.b)
+			require.True(t, ok)
+			assert.NotEqual(t, a, b)
+		})
+	}
+}
+
+func Test_MapKey_NegativeZero(t *testing.T) {
+	zero, ok := MapKey(float64(0))
+	require.True(t, ok)
+	negativeZero, ok := MapKey(math.Copysign(0, -1))
+	require.True(t, ok)
+	assert.Equal(t, zero, negativeZero)
+}
+
+func Test_MapKey_NaN(t *testing.T) {
+	_, ok := MapKey(math.NaN())
+	assert.False(t, ok)
+	_, ok = MapKey([]any{float64(1), math.NaN()})
+	assert.False(t, ok)
+}
+
+func Test_MapSet(t *testing.T) {
+	m := testMap("a", float64(1), "b", float64(2))
+	m = MapSet(m, "a", float64(3))
+	m = MapSet(m, "c", float64(4))
+
+	assert.Equal(t, []any{"a", "b", "c"}, m.Keys)
+	assert.Equal(t, []any{float64(3), float64(2), float64(4)}, m.Values)
+
+	index, found := MapFind(m, "c")
+	assert.True(t, found)
+	assert.Equal(t, 2, index)
+
+	_, found = MapFind(m, "z")
+	assert.False(t, found)
+}
+
+func Test_MapSet_NaN(t *testing.T) {
+	assert.PanicsWithValue(t, ProgramPanic{Message: MapKeyNaN}, func() {
+		MapSet(NewMapValue(), math.NaN(), float64(1))
+	})
+}
+
+func Test_DeepCopy_MapIndependent(t *testing.T) {
+	original := testMap("a", []any{float64(1)})
+
+	result, ok := DeepCopy(original).(MapValue)
+	require.True(t, ok)
+
+	result = MapSet(result, "b", []any{float64(2)})
+	result.Values[0].([]any)[0] = float64(100)
+
+	assert.Equal(t, testMap("a", []any{float64(1)}), original)
+	assert.Equal(t, testMap("a", []any{float64(100)}, "b", []any{float64(2)}), result)
+}
+
+func Test_DeepEqual_Map(t *testing.T) {
+	testCases := map[string]struct {
+		a        any
+		b        any
+		expected bool
+	}{
+		"same_order":      {a: testMap("a", float64(1), "b", float64(2)), b: testMap("a", float64(1), "b", float64(2)), expected: true},
+		"different_order": {a: testMap("a", float64(1), "b", float64(2)), b: testMap("b", float64(2), "a", float64(1)), expected: true},
+		"different_value": {a: testMap("a", float64(1)), b: testMap("a", float64(2)), expected: false},
+		"different_key":   {a: testMap("a", float64(1)), b: testMap("b", float64(1)), expected: false},
+		"different_size":  {a: testMap("a", float64(1)), b: testMap("a", float64(1), "b", float64(2)), expected: false},
+		"empty":           {a: NewMapValue(), b: NewMapValue(), expected: true},
+		"map_and_list":    {a: NewMapValue(), b: []any{}, expected: false},
+		"nested_values":   {a: testMap("a", []any{"x"}), b: testMap("a", []any{"x"}), expected: true},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, DeepEqual(tc.a, tc.b))
+		})
+	}
+}
+
+func Test_BuiltinErrorIDs(t *testing.T) {
+	assert.Less(t, KeyNotFoundErrorID, InvalidNumberErrorID)
+	assert.Less(t, FirstExternErrorID, KeyNotFoundErrorID)
 }

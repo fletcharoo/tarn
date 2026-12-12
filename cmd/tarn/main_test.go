@@ -769,7 +769,7 @@ func Test_Execute_Error(t *testing.T) {
 					m = use "./m"
 					1
 					`,
-				"m/m.tarn": `write function<s string -> number> = extern "io.write"`,
+				"m/m.tarn": `missing function<s string -> number> = extern "io.missing"`,
 			},
 			expected: shared.ErrExternNotFound,
 		},

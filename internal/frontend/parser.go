@@ -767,6 +767,10 @@ func (p *Parser) parseList() Expr {
 		return p.parseRecordLiteral(variable.Label)
 	}
 
+	if p.match(TokenType_Equal) {
+		return p.parseMapLiteral(first)
+	}
+
 	values := []Expr{first}
 	p.skipNewlines()
 	for p.match(TokenType_Comma) {
@@ -778,6 +782,36 @@ func (p *Parser) parseList() Expr {
 	p.expect(TokenType_CloseBrace, shared.ErrUnexpectedToken)
 	return ListLiteral{
 		Values: values,
+	}
+}
+
+func (p *Parser) parseMapLiteral(firstKey Expr) Expr {
+	entries := []MapEntry{p.parseMapEntryValue(firstKey)}
+	p.skipNewlines()
+	for p.match(TokenType_Comma) {
+		p.skipNewlines()
+		key := p.parseExpression()
+		p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
+		entries = append(entries, p.parseMapEntryValue(key))
+		p.skipNewlines()
+	}
+
+	p.expect(TokenType_CloseBrace, shared.ErrUnexpectedToken)
+	return MapLiteral{
+		Entries: entries,
+	}
+}
+
+func (p *Parser) parseMapEntryValue(key Expr) MapEntry {
+	switch key.(type) {
+	case StringLiteral, NumberLiteral, BoolLiteralTrue, BoolLiteralFalse, BlockEval, TupleLiteral:
+	default:
+		p.fail(shared.ErrMapKeyNotLiteral, fmt.Sprintf("%T", key))
+	}
+
+	return MapEntry{
+		Key:   key,
+		Value: p.parseExpression(),
 	}
 }
 

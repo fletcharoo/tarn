@@ -4005,6 +4005,279 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: "failed to open file: ctx",
 		},
+		"map_set_get": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local "a"
+					  local 1
+					  local "b"
+					  local 2
+					  local num
+					  map_new %0
+					  map_set %0 %1 %2
+					  map_set %0 %3 %4
+					  map_get %0 %5 %3
+					  exit %5
+					end
+				`,
+			expected: float64(2),
+		},
+		"map_has_true": {
+			input: `
+					start @0
+					  result bool
+					  local map<str, num>
+					  local "a"
+					  local 1
+					  local bool
+					  map_new %0
+					  map_set %0 %1 %2
+					  map_has %3 %0 %1
+					  exit %3
+					end
+				`,
+			expected: true,
+		},
+		"map_has_false": {
+			input: `
+					start @0
+					  result bool
+					  local map<str, num>
+					  local "a"
+					  local 1
+					  local bool
+					  local "z"
+					  map_new %0
+					  map_set %0 %1 %2
+					  map_has %3 %0 %4
+					  exit %3
+					end
+				`,
+			expected: false,
+		},
+		"map_update_keeps_position": {
+			input: `
+					start @0
+					  result str
+					  local map<str, num>
+					  local "a"
+					  local 1
+					  local "b"
+					  local 2
+					  local 3
+					  local str
+					  map_new %0
+					  map_set %0 %1 %2
+					  map_set %0 %3 %4
+					  map_set %0 %1 %5
+					  to_str %6 %0
+					  exit %6
+					end
+				`,
+			expected: `{"a" = 3, "b" = 2}`,
+		},
+		"map_len": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local "a"
+					  local 1
+					  local "b"
+					  local num
+					  map_new %0
+					  map_set %0 %1 %2
+					  map_set %0 %3 %2
+					  len %4 %0
+					  exit %4
+					end
+				`,
+			expected: float64(2),
+		},
+		"map_local_empty": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local num
+					  len %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(0),
+		},
+		"map_key_at": {
+			input: `
+					start @0
+					  result str
+					  local map<str, num>
+					  local "z"
+					  local "a"
+					  local 1
+					  local str
+					  map_new %0
+					  map_set %0 %1 %3
+					  map_set %0 %2 %3
+					  map_key_at %0 %4 %3
+					  exit %4
+					end
+				`,
+			expected: "a",
+		},
+		"map_val_at": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local "z"
+					  local "a"
+					  local 0
+					  local 7
+					  local num
+					  map_new %0
+					  map_set %0 %1 %4
+					  map_set %0 %2 %3
+					  map_val_at %0 %5 %3
+					  exit %5
+					end
+				`,
+			expected: float64(7),
+		},
+		"map_to_str_nested": {
+			input: `
+					start @0
+					  result str
+					  local map<str, list<num>>
+					  local list<num>
+					  local "a"
+					  local 1
+					  local 2
+					  local str
+					  map_new %0
+					  list_new %1
+					  list_add %1 %3
+					  list_add %1 %4
+					  map_set %0 %2 %1
+					  to_str %5 %0
+					  exit %5
+					end
+				`,
+			expected: `{"a" = {1, 2}}`,
+		},
+		"map_eq_unordered": {
+			input: `
+					start @0
+					  result bool
+					  local map<str, num>
+					  local map<str, num>
+					  local "a"
+					  local "b"
+					  local 1
+					  local 2
+					  local bool
+					  map_new %0
+					  map_set %0 %2 %4
+					  map_set %0 %3 %5
+					  map_new %1
+					  map_set %1 %3 %5
+					  map_set %1 %2 %4
+					  eq %6 %0 %1
+					  exit %6
+					end
+				`,
+			expected: true,
+		},
+		"map_neq_values": {
+			input: `
+					start @0
+					  result bool
+					  local map<str, num>
+					  local map<str, num>
+					  local "a"
+					  local 1
+					  local 2
+					  local bool
+					  map_new %0
+					  map_set %0 %2 %3
+					  map_new %1
+					  map_set %1 %2 %4
+					  neq %5 %0 %1
+					  exit %5
+					end
+				`,
+			expected: true,
+		},
+		"map_union_keys_distinct": {
+			input: `
+					start @0
+					  result num
+					  local map<union<num, str>, bool>
+					  local union<num, str>
+					  local 1
+					  local "1"
+					  local true
+					  local num
+					  map_new %0
+					  union_set %1 %2
+					  map_set %0 %1 %4
+					  union_set %1 %3
+					  map_set %0 %1 %4
+					  len %5 %0
+					  exit %5
+					end
+				`,
+			expected: float64(2),
+		},
+		"map_copy_independent": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local map<str, num>
+					  local "a"
+					  local "b"
+					  local 1
+					  local num
+					  map_new %0
+					  map_set %0 %2 %4
+					  copy %1 %0
+					  map_set %1 %3 %4
+					  len %5 %0
+					  exit %5
+					end
+				`,
+			expected: float64(1),
+		},
+		"map_block_rerun_fresh": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  local num
+					  local num
+					  func_new %0 @1
+					  call %1 %0
+					  call %2 %0
+					  add %1 %1 %2
+					  exit %1
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local map<str, num>
+					  local "a"
+					  local 1
+					  local num
+					  map_set %0 %1 %2
+					  len %3 %0
+					  exit %3
+					end
+				`,
+			expected: float64(2),
+		},
 	}
 
 	for name, tc := range testCases {
@@ -4512,6 +4785,61 @@ func Test_ir_ParseError(t *testing.T) {
 					end
 				`,
 			expected: shared.ErrUnexpectedToken,
+		},
+		"map_one_type_param": {
+			input: `
+					start @0
+					  result num
+					  local map<str>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"map_function_key": {
+			input: `
+					start @0
+					  result num
+					  local map<func<num>, num>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrMapKeyKind,
+		},
+		"map_error_key": {
+			input: `
+					start @0
+					  result num
+					  local map<err, num>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrMapKeyKind,
+		},
+		"map_map_key": {
+			input: `
+					start @0
+					  result num
+					  local map<map<str, num>, num>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrMapKeyKind,
+		},
+		"map_nested_function_key": {
+			input: `
+					start @0
+					  result num
+					  local map<tuple<num, func<num>>, num>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrMapKeyKind,
 		},
 	}
 
@@ -5784,6 +6112,130 @@ func Test_ir_ValidateError(t *testing.T) {
 				`,
 			expected: shared.ErrListNoSubKind,
 		},
+		"map_new_not_map": {
+			input: `
+					start @0
+					  result num
+					  local list<num>
+					  local 0
+					  map_new %0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotMap,
+		},
+		"map_set_key_kind": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local 0
+					  map_set %0 %1 %1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotMapKeyKind,
+		},
+		"map_set_value_kind": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local "a"
+					  local 0
+					  map_set %0 %1 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotMapValueKind,
+		},
+		"map_has_destination_not_bool": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local "a"
+					  local 0
+					  map_has %2 %0 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotBool,
+		},
+		"map_has_source_not_map": {
+			input: `
+					start @0
+					  result bool
+					  local bool
+					  local "a"
+					  map_has %0 %1 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotMap,
+		},
+		"map_get_destination_kind": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local "a"
+					  local str
+					  map_get %0 %2 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotMapValueKind,
+		},
+		"map_get_key_kind": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local 0
+					  map_get %0 %1 %1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotMapKeyKind,
+		},
+		"map_key_at_index_not_number": {
+			input: `
+					start @0
+					  result str
+					  local map<str, num>
+					  local "a"
+					  map_key_at %0 %1 %1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"map_key_at_destination_kind": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local 0
+					  map_key_at %0 %1 %1
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotMapKeyKind,
+		},
+		"map_val_at_destination_kind": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local "a"
+					  local 0
+					  map_val_at %0 %1 %2
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotMapValueKind,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -5918,6 +6370,35 @@ func Test_ir_Panic(t *testing.T) {
 					end
 				`,
 			expected: shared.ProgramPanic{Message: shared.StrSetNotOneCodePoint},
+		},
+		"map_get_missing_key": {
+			input: `
+					start @0
+					  result num
+					  local map<str, num>
+					  local "a"
+					  local num
+					  map_new %0
+					  map_get %0 %2 %1
+					  exit %2
+					end
+				`,
+			expected: shared.ProgramPanic{Message: shared.MapKeyNotFound},
+		},
+		"map_set_nan_key": {
+			input: `
+					start @0
+					  result num
+					  local map<num, num>
+					  local 0
+					  local num
+					  map_new %0
+					  div %2 %1 %1
+					  map_set %0 %2 %1
+					  exit %1
+					end
+				`,
+			expected: shared.ProgramPanic{Message: shared.MapKeyNaN},
 		},
 	}
 

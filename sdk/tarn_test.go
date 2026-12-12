@@ -5265,6 +5265,283 @@ func Test_Run(t *testing.T) {
 			input:    `tostring(-20)`,
 			expected: "-20",
 		},
+		"map_literal_lookup": {
+			input: `
+				captains map<string, string> = {"Picard" = "Patrick Stewart", "Kirk" = "William Shatner"}
+				match captains.("Picard") [
+					s string s
+					e error "unknown"
+				]
+				`,
+			expected: "Patrick Stewart",
+		},
+		"map_inferred_literal_lookup": {
+			input: `
+				m = {"a" = 1, "b" = 2}
+				match m.("b") [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(2),
+		},
+		"map_lookup_missing_message": {
+			input: `
+				m = {"Picard" = "Patrick Stewart"}
+				match m.("Janeway") [
+					s string s
+					e error tostring(e)
+				]
+				`,
+			expected: "key not found: Janeway",
+		},
+		"map_lookup_missing_is_key_not_found": {
+			input: `
+				m = {"a" = 1}
+				match m.("z") [
+					n number false
+					e error e == errKeyNotFound
+				]
+				`,
+			expected: true,
+		},
+		"map_lookup_question_mark": {
+			input: `
+				get function<m map<string, number>, k string -> number or error> = [m.(k)? + 1]
+				match get({"a" = 1}, "a") [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(2),
+		},
+		"map_lookup_question_mark_missing": {
+			input: `
+				get function<m map<string, number>, k string -> number or error> = [m.(k)? + 1]
+				match get({"a" = 1}, "b") [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "key not found: b",
+		},
+		"map_lookup_number_key": {
+			input: `
+				m = {1 = "one", -2 = "minus two"}
+				match m.(-2) [
+					s string s
+					e error "missing"
+				]
+				`,
+			expected: "minus two",
+		},
+		"map_lookup_negative_zero_key": {
+			input: `
+				m = {-0 = "zero"}
+				match m.(0) [
+					s string s
+					e error "missing"
+				]
+				`,
+			expected: "zero",
+		},
+		"map_set_insert_and_update": {
+			input: `
+				scores mutable = {"a" = 1, "b" = 2}
+				scores.("c") = 3
+				scores.("a") = 10
+				tostring(scores)
+				`,
+			expected: `{"a" = 10, "b" = 2, "c" = 3}`,
+		},
+		"map_set_from_closure": {
+			input: `
+				scores mutable = {"a" = 1}
+				add function<k string, v number -> number> = [
+					scores.(k) = v
+					v
+				]
+				add("b", 2)
+				tostring(scores)
+				`,
+			expected: `{"a" = 1, "b" = 2}`,
+		},
+		"map_set_expression_key": {
+			input: `
+				m mutable map<string, number> = {"a" = 1}
+				k = "b"
+				m.(k .. "c") = 2
+				tostring(m)
+				`,
+			expected: `{"a" = 1, "bc" = 2}`,
+		},
+		"map_value_semantics": {
+			input: `
+				a = {"a" = 1}
+				b mutable = a
+				b.("b") = 2
+				(length(a), length(b))
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"map_length": {
+			input:    `length({"a" = 1, "b" = 2, "c" = 3})`,
+			expected: float64(3),
+		},
+		"map_tostring_nested": {
+			input:    `tostring({"a" = {1, 2}, "b" = {3}})`,
+			expected: `{"a" = {1, 2}, "b" = {3}}`,
+		},
+		"map_equal_unordered": {
+			input:    `{"a" = 1, "b" = 2} == {"b" = 2, "a" = 1}`,
+			expected: true,
+		},
+		"map_not_equal_values": {
+			input:    `{"a" = 1} != {"a" = 2}`,
+			expected: true,
+		},
+		"map_not_equal_sizes": {
+			input:    `{"a" = 1} == {"a" = 1, "b" = 2}`,
+			expected: false,
+		},
+		"map_each_insertion_order": {
+			input: `
+				m = {"z" = 1, "a" = 2, "m" = 3}
+				keys mutable = ""
+				total mutable = 0
+				each k, v in m [
+					keys = keys .. k
+					total = total + v
+				]
+				(keys, total)
+				`,
+			expected: []any{"zam", float64(6)},
+		},
+		"map_each_piped_discard_key": {
+			input: `
+				total mutable = 0
+				{"a" = 1, "b" = 2}:each _, v [
+					total = total + v
+				]
+				total
+				`,
+			expected: float64(3),
+		},
+		"map_each_after_update": {
+			input: `
+				m mutable = {"a" = 1, "b" = 2}
+				m.("a") = 3
+				keys mutable = ""
+				each k, _ in m [
+					keys = keys .. k
+				]
+				keys
+				`,
+			expected: "ab",
+		},
+		"map_bare_declaration_empty": {
+			input: `
+				m mutable map<string, number>
+				before = length(m)
+				m.("x") = 1
+				(before, tostring(m))
+				`,
+			expected: []any{float64(0), `{"x" = 1}`},
+		},
+		"map_function_input_and_output": {
+			input: `
+				withOne function<m map<string, number> -> map<string, number>> = [
+					copy mutable = m
+					copy.("one") = 1
+					copy
+				]
+				tostring(withOne({"zero" = 0}))
+				`,
+			expected: `{"zero" = 0, "one" = 1}`,
+		},
+		"map_match_type": {
+			input: `
+				pick function<n number -> map<string, number> or number> = [{"a" = n}]
+				match pick(5) [
+					m map<string, number> length(m)
+					n number n
+				]
+				`,
+			expected: float64(1),
+		},
+		"map_union_value": {
+			input: `
+				m map<string, number or string> = {"a" = 1, "b" = "x"}
+				match m.("b") [
+					s string s
+					n number tostring(n)
+					e error "missing"
+				]
+				`,
+			expected: "x",
+		},
+		"map_value_contains_error": {
+			input: `
+				errBad error = "bad"
+				m map<string, error> = {"a" = errBad}
+				(m.("a") == errBad, m.("z") == errKeyNotFound, m.("a") == errKeyNotFound)
+				`,
+			expected: []any{true, true, false},
+		},
+		"map_record_values": {
+			input: `
+				point record = [x number y number]
+				points map<string, point> = {"origin" = {x = 0, y = 0}}
+				tostring(points)
+				`,
+			expected: `{"origin" = point{x=0, y=0}}`,
+		},
+		"map_function_values": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				fs map<string, function<n number -> number>> = {"double" = double}
+				match fs.("double") [
+					f function<n number -> number> f(4)
+					e error 0
+				]
+				`,
+			expected: float64(8),
+		},
+		"map_union_keys": {
+			input: `
+				k = "b"
+				m map<number or string, bool> = {1 = true, "1" = false, (k) = true}
+				tostring(m)
+				`,
+			expected: `{1 = true, "1" = false, "b" = true}`,
+		},
+		"map_parenthesised_duplicate_last_wins": {
+			input: `
+				k = "a"
+				tostring({(k) = 1, "a" = 2})
+				`,
+			expected: `{"a" = 2}`,
+		},
+		"map_tuple_key": {
+			input: `
+				m = {(1, "a") = true}
+				match m.((1, "a")) [
+					b bool b
+					e error false
+				]
+				`,
+			expected: true,
+		},
+		"map_multiline_literal": {
+			input: `
+				m = {
+					"a" = 1,
+					"b" = 2
+				}
+				length(m)
+				`,
+			expected: float64(2),
+		},
 	}
 
 	for name, tc := range testCases {
@@ -6521,7 +6798,7 @@ func Test_Run_Error(t *testing.T) {
 				point record = [x number]
 				p point = {1=2}
 				`,
-			expected: shared.ErrUnexpectedToken,
+			expected: shared.ErrTypeMismatch,
 		},
 		"field_access_unknown_field": {
 			input: `
@@ -8009,6 +8286,128 @@ func Test_Run_Error(t *testing.T) {
 			input:    `(1, 2).(-1)`,
 			expected: shared.ErrTupleIndexOutOfBounds,
 		},
+		"map_mixed_value_kinds": {
+			input:    `m = {"a" = 1, "b" = "x"}`,
+			expected: shared.ErrMapMixedKinds,
+		},
+		"map_mixed_key_kinds": {
+			input:    `m = {"a" = 1, 2 = 3}`,
+			expected: shared.ErrMapMixedKinds,
+		},
+		"map_duplicate_literal_keys": {
+			input:    `m = {"a" = 1, "a" = 2}`,
+			expected: shared.ErrMapDuplicateKey,
+		},
+		"map_key_operation": {
+			input:    `m = {1 + 1 = 2}`,
+			expected: shared.ErrMapKeyNotLiteral,
+		},
+		"map_second_key_label": {
+			input: `
+				k = "b"
+				m = {"a" = 1, k = 2}
+				`,
+			expected: shared.ErrMapKeyNotLiteral,
+		},
+		"map_function_key_type": {
+			input:    `m map<function<-> number>, number>`,
+			expected: shared.ErrMapKeyKind,
+		},
+		"map_error_key_type": {
+			input:    `m map<error, number>`,
+			expected: shared.ErrMapKeyKind,
+		},
+		"map_map_key_type": {
+			input:    `m map<map<string, number>, number>`,
+			expected: shared.ErrMapKeyKind,
+		},
+		"map_inferred_function_key": {
+			input: `
+				f function<-> number> = [1]
+				m = {(f) = 1}
+				`,
+			expected: shared.ErrMapKeyKind,
+		},
+		"map_one_type_param": {
+			input:    `m map<string>`,
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"map_set_not_mutable": {
+			input: `
+				m = {"a" = 1}
+				m.("b") = 2
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"map_set_wrong_value_kind": {
+			input: `
+				m mutable = {"a" = 1}
+				m.("b") = "x"
+				`,
+			expected: shared.ErrRegisterNotMapValueKind,
+		},
+		"map_set_wrong_key_kind": {
+			input: `
+				m mutable = {"a" = 1}
+				m.(1) = 2
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"map_lookup_wrong_key_kind": {
+			input: `
+				m = {"a" = 1}
+				m.(1)
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"map_typed_literal_wrong_value": {
+			input:    `m map<string, number> = {"a" = "x"}`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"map_nested_index_assignment": {
+			input: `
+				m mutable = {"a" = {1, 2}}
+				m.("a").(0) = 5
+				`,
+			expected: shared.ErrMapNestedAssignment,
+		},
+		"map_nested_field_assignment": {
+			input: `
+				point record = [x number]
+				m mutable map<string, point> = {"a" = {x = 1}}
+				m.("a").x = 5
+				`,
+			expected: shared.ErrMapNestedAssignment,
+		},
+		"map_equal_function_values": {
+			input: `
+				f function<-> number> = [1]
+				{"a" = f} == {"a" = f}
+				`,
+			expected: shared.ErrFunctionNotComparable,
+		},
+		"map_empty_literal": {
+			input:    `m map<string, number> = {}`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"map_record_named_map": {
+			input: `
+				map record = [x number]
+				1
+				`,
+			expected: shared.ErrTypeAlreadyDefined,
+		},
+		"map_redeclare_key_not_found": {
+			input:    `errKeyNotFound = 1`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"map_lookup_not_union_value": {
+			input: `
+				m = {"a" = 1}
+				m.("a") + 1
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -8171,6 +8570,17 @@ func Test_Run_Panic(t *testing.T) {
 				panic(errA.."x"..errB)
 				`,
 			expected: "a: x; b",
+		},
+		"map_set_nan_key": {
+			input: `
+				m mutable map<number, string> = {1 = "a"}
+				m.(0 / 0) = "nan"
+				`,
+			expected: shared.MapKeyNaN,
+		},
+		"map_literal_nan_key": {
+			input:    `m = {(0 / 0) = 1}`,
+			expected: shared.MapKeyNaN,
 		},
 	}
 

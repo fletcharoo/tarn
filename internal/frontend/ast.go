@@ -32,6 +32,7 @@ const (
 	ExprType_Extern
 	ExprType_ExternError
 	ExprType_UseModule
+	ExprType_MapLiteral
 )
 
 type Expr interface {
@@ -66,6 +67,7 @@ func (ErrorPropagate) Type() int    { return ExprType_ErrorPropagate }
 func (ExternFunction) Type() int    { return ExprType_Extern }
 func (ExternError) Type() int       { return ExprType_ExternError }
 func (UseModule) Type() int         { return ExprType_UseModule }
+func (MapLiteral) Type() int        { return ExprType_MapLiteral }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -172,6 +174,15 @@ type Call struct {
 
 type ListLiteral struct {
 	Values []Expr
+}
+
+type MapLiteral struct {
+	Entries []MapEntry
+}
+
+type MapEntry struct {
+	Key   Expr
+	Value Expr
 }
 
 type TupleLiteral struct {

@@ -84,6 +84,22 @@ func (b BlockInfo) checkDeclarationError(regNum int) {
 	}
 }
 
+func (b BlockInfo) getMapKind(regNum int) KindInfo {
+	value := b.getDeclaration(regNum)
+	b.expectKind(value.Kind.KindType, Kind_Map, shared.ErrRegisterNotMap, regNum)
+	return value.Kind
+}
+
+func (b BlockInfo) checkMapKey(mapKind KindInfo, mapRegNum, keyRegNum int) {
+	key := b.getDeclaration(keyRegNum)
+	b.expectSameKind(key.Kind, mapKind.Params[0], shared.ErrRegisterNotMapKeyKind, mapRegNum, keyRegNum)
+}
+
+func (b BlockInfo) checkMapValue(mapKind KindInfo, mapRegNum, valueRegNum int) {
+	value := b.getDeclaration(valueRegNum)
+	b.expectSameKind(value.Kind, mapKind.Params[1], shared.ErrRegisterNotMapValueKind, mapRegNum, valueRegNum)
+}
+
 func (b BlockInfo) checkUnionMember(unionRegNum, memberRegNum int) {
 	union := b.getDeclaration(unionRegNum)
 	b.expectKind(union.Kind.KindType, Kind_Union, shared.ErrRegisterNotUnion, unionRegNum)
@@ -399,7 +415,7 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			b.checkDeclarationNumber(instr.Param1)
 			source := b.getDeclaration(instr.Param2)
 			switch source.Kind.KindType {
-			case Kind_String, Kind_List, Kind_Tuple, Kind_Record, Kind_Error:
+			case Kind_String, Kind_List, Kind_Tuple, Kind_Record, Kind_Error, Kind_Map:
 			default:
 				b.fail(shared.ErrLenUnsupportedKind, instr.Param2)
 			}
@@ -424,6 +440,28 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			b.checkDeclarationBool(instr.Param1)
 			b.checkDeclarationError(instr.Param2)
 			b.checkDeclarationError(instr.Param3)
+		case Opcode_MapNew:
+			b.getMapKind(instr.Param1)
+		case Opcode_MapSet:
+			mapKind := b.getMapKind(instr.Param1)
+			b.checkMapKey(mapKind, instr.Param1, instr.Param2)
+			b.checkMapValue(mapKind, instr.Param1, instr.Param3)
+		case Opcode_MapHas:
+			b.checkDeclarationBool(instr.Param1)
+			mapKind := b.getMapKind(instr.Param2)
+			b.checkMapKey(mapKind, instr.Param2, instr.Param3)
+		case Opcode_MapGet:
+			mapKind := b.getMapKind(instr.Param1)
+			b.checkMapValue(mapKind, instr.Param1, instr.Param2)
+			b.checkMapKey(mapKind, instr.Param1, instr.Param3)
+		case Opcode_MapKeyAt:
+			mapKind := b.getMapKind(instr.Param1)
+			b.checkMapKey(mapKind, instr.Param1, instr.Param2)
+			b.checkDeclarationNumber(instr.Param3)
+		case Opcode_MapValueAt:
+			mapKind := b.getMapKind(instr.Param1)
+			b.checkMapValue(mapKind, instr.Param1, instr.Param2)
+			b.checkDeclarationNumber(instr.Param3)
 		case Opcode_LineLabel:
 			continue
 		case Opcode_Jump:

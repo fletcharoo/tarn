@@ -492,6 +492,10 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 			return c.compileErrorNew(b, shared.InvalidNumberErrorMessage, shared.InvalidNumberErrorID), nil
 		}
 
+		if e.Label == "errKeyNotFound" {
+			return c.compileErrorNew(b, shared.KeyNotFoundErrorMessage, shared.KeyNotFoundErrorID), nil
+		}
+
 		varInfo, ok := b.lookupVariable(e.Label)
 		if _, isModule := b.importedModule(e.Label); !ok && isModule {
 			return 0, fmt.Errorf("%w: %s", shared.ErrModuleNotValue, e.Label)
@@ -565,23 +569,9 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 			regNums[i] = reg
 		}
 
-		subKind := b.getRegisterKind(regNums[0])
-		for _, reg := range regNums {
-			if !b.isNever(reg) {
-				subKind = b.getRegisterKind(reg)
-				break
-			}
-		}
-
-		for i, reg := range regNums {
-			if b.isNever(reg) {
-				regNums[i] = b.declareNever(subKind)
-				continue
-			}
-
-			if !ir.IsSameKind(subKind, b.getRegisterKind(reg)) {
-				return 0, shared.ErrListMixedKinds
-			}
+		subKind, err := b.unifyKinds(regNums, shared.ErrListMixedKinds)
+		if err != nil {
+			return 0, err
 		}
 
 		listReg := b.declareRegister(ir.MakeValueList(subKind, nil))
@@ -593,6 +583,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return listReg, nil
 	case TupleLiteral:
 		return c.compileTupleLiteral(b, e)
+	case MapLiteral:
+		return c.compileMapLiteral(b, e)
 	case Index:
 		return c.compileIndex(b, e)
 	case IndexSet:
@@ -989,7 +981,7 @@ func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
 		return resultReg, nil
 	case "length":
 		switch b.getRegisterKind(argReg).KindType {
-		case ir.Kind_String, ir.Kind_List, ir.Kind_Tuple, ir.Kind_Record, ir.Kind_Error:
+		case ir.Kind_String, ir.Kind_List, ir.Kind_Tuple, ir.Kind_Record, ir.Kind_Error, ir.Kind_Map:
 		default:
 			return 0, shared.ErrLenUnsupportedKind
 		}
@@ -1194,6 +1186,10 @@ func (c *Compiler) compileExprFor(b *blockBuilder, expr Expr, kind ir.KindInfo) 
 		return c.compileRecordLiteral(b, literal, kind)
 	}
 
+	if literal, ok := expr.(MapLiteral); ok && kind.KindType == ir.Kind_Map {
+		return c.compileTypedMapLiteral(b, literal, kind)
+	}
+
 	return c.compileExpr(b, expr)
 }
 
@@ -1386,6 +1382,13 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 		if len(params) == 0 {
 			return ir.KindInfo{}, fmt.Errorf("%w: %s takes at least 1 type parameter", shared.ErrInvalidTypeParams, t)
 		}
+	case "map":
+		if len(params) != 2 {
+			return ir.KindInfo{}, fmt.Errorf("%w: %s takes exactly 2 type parameters", shared.ErrInvalidTypeParams, t)
+		}
+		if !ir.IsValidMapKeyKind(params[0]) {
+			return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrMapKeyKind, t)
+		}
 	}
 
 	switch t.Name {
@@ -1401,6 +1404,8 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 		return ir.MakeKindList(params[0]), nil
 	case "tuple":
 		return ir.MakeKindTuple(params), nil
+	case "map":
+		return ir.MakeKindMap(params[0], params[1]), nil
 	}
 
 	kind, ok := b.lookupType(t.Name)
@@ -1415,11 +1420,11 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 	return kind, nil
 }
 
-var builtinTypeNames = []string{"number", "string", "bool", "error", "list", "tuple", "record", "function"}
+var builtinTypeNames = []string{"number", "string", "bool", "error", "list", "tuple", "map", "record", "function"}
 
 var builtinFunctionNames = []string{"tostring", "tonumber", "length", "panic"}
 
-var builtinErrorNames = []string{"errInvalidNumber"}
+var builtinErrorNames = []string{"errInvalidNumber", "errKeyNotFound"}
 
 func isBuiltinName(label string) bool {
 	return slices.Contains(builtinFunctionNames, label) || slices.Contains(builtinErrorNames, label)
@@ -1579,9 +1584,7 @@ func (b *blockBuilder) resolveUnionType(t TypeAnnotation) (ir.KindInfo, error) {
 		members[i] = kind
 	}
 
-	slices.SortFunc(members, func(a, b ir.KindInfo) int {
-		return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
-	})
+	sortUnionMembers(members)
 
 	for i := 1; i < len(members); i++ {
 		if ir.IsSameKind(members[i-1], members[i]) {
@@ -1590,6 +1593,207 @@ func (b *blockBuilder) resolveUnionType(t TypeAnnotation) (ir.KindInfo, error) {
 	}
 
 	return ir.MakeKindUnion(members), nil
+}
+
+func (b *blockBuilder) unifyKinds(regNums []int, mixedErr error) (ir.KindInfo, error) {
+	kind := b.getRegisterKind(regNums[0])
+	for _, reg := range regNums {
+		if !b.isNever(reg) {
+			kind = b.getRegisterKind(reg)
+			break
+		}
+	}
+
+	for i, reg := range regNums {
+		if b.isNever(reg) {
+			regNums[i] = b.declareNever(kind)
+			continue
+		}
+
+		if !ir.IsSameKind(kind, b.getRegisterKind(reg)) {
+			return ir.KindInfo{}, mixedErr
+		}
+	}
+
+	return kind, nil
+}
+
+func checkMapLiteralKeys(literal MapLiteral) error {
+	seen := map[Expr]bool{}
+	for _, entry := range literal.Entries {
+		switch entry.Key.(type) {
+		case StringLiteral, NumberLiteral, BoolLiteralTrue, BoolLiteralFalse:
+			if seen[entry.Key] {
+				return fmt.Errorf("%w: %v", shared.ErrMapDuplicateKey, entry.Key)
+			}
+			seen[entry.Key] = true
+		}
+	}
+
+	return nil
+}
+
+func (c *Compiler) compileMapLiteral(b *blockBuilder, literal MapLiteral) (int, error) {
+	if err := checkMapLiteralKeys(literal); err != nil {
+		return 0, err
+	}
+
+	keyRegs := make([]int, len(literal.Entries))
+	valueRegs := make([]int, len(literal.Entries))
+	for i, entry := range literal.Entries {
+		keyReg, err := c.compileExpr(b, entry.Key)
+		if err != nil {
+			return 0, err
+		}
+
+		valueReg, err := c.compileExpr(b, entry.Value)
+		if err != nil {
+			return 0, err
+		}
+
+		keyRegs[i], valueRegs[i] = keyReg, valueReg
+	}
+
+	keyKind, err := b.unifyKinds(keyRegs, shared.ErrMapMixedKinds)
+	if err != nil {
+		return 0, err
+	}
+
+	valueKind, err := b.unifyKinds(valueRegs, shared.ErrMapMixedKinds)
+	if err != nil {
+		return 0, err
+	}
+
+	if !ir.IsValidMapKeyKind(keyKind) {
+		return 0, shared.ErrMapKeyKind
+	}
+
+	return b.emitMap(ir.MakeKindMap(keyKind, valueKind), keyRegs, valueRegs), nil
+}
+
+func (c *Compiler) compileTypedMapLiteral(b *blockBuilder, literal MapLiteral, kind ir.KindInfo) (int, error) {
+	if err := checkMapLiteralKeys(literal); err != nil {
+		return 0, err
+	}
+
+	keyRegs := make([]int, len(literal.Entries))
+	valueRegs := make([]int, len(literal.Entries))
+	for i, entry := range literal.Entries {
+		keyReg, err := c.compileValueAs(b, entry.Key, kind.Params[0])
+		if err != nil {
+			return 0, fmt.Errorf("%w: map key", err)
+		}
+
+		valueReg, err := c.compileValueAs(b, entry.Value, kind.Params[1])
+		if err != nil {
+			return 0, fmt.Errorf("%w: map value", err)
+		}
+
+		keyRegs[i], valueRegs[i] = keyReg, valueReg
+	}
+
+	return b.emitMap(kind, keyRegs, valueRegs), nil
+}
+
+func (b *blockBuilder) emitMap(kind ir.KindInfo, keyRegs []int, valueRegs []int) int {
+	mapReg := b.declareRegister(ir.Value{Kind: kind})
+	b.addInstruction(ir.MakeInstructionMapNew(mapReg))
+	for i := range keyRegs {
+		b.addInstruction(ir.MakeInstructionMapSet(mapReg, keyRegs[i], valueRegs[i]))
+	}
+
+	return mapReg
+}
+
+func sortUnionMembers(members []ir.KindInfo) {
+	slices.SortFunc(members, func(a, b ir.KindInfo) int {
+		return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
+	})
+}
+
+func orErrorKind(kind ir.KindInfo) ir.KindInfo {
+	errorKind := ir.MakeKindError()
+	if ir.IsSameKind(kind, errorKind) || isUnionMember(kind, errorKind) {
+		return kind
+	}
+
+	members := []ir.KindInfo{kind, errorKind}
+	if kind.KindType == ir.Kind_Union {
+		members = append(slices.Clone(kind.Params), errorKind)
+	}
+
+	sortUnionMembers(members)
+	return ir.MakeKindUnion(members)
+}
+
+func (c *Compiler) compileMapGet(b *blockBuilder, mapReg int, keyExpr Expr) (int, error) {
+	mapKind := b.getRegisterKind(mapReg)
+	keyReg, err := c.compileValueAs(b, keyExpr, mapKind.Params[0])
+	if err != nil {
+		return 0, fmt.Errorf("%w: map key", err)
+	}
+
+	valueKind := mapKind.Params[1]
+	resultKind := orErrorKind(valueKind)
+	resultReg := b.declareRegister(ir.Value{Kind: resultKind})
+	hasReg := b.declareRegister(ir.MakeValueBool(false))
+	valueReg := b.declareRegister(ir.Value{Kind: valueKind})
+	foundLabel := b.newLabel()
+	missingLabel := b.newLabel()
+	endLabel := b.newLabel()
+
+	b.addInstruction(ir.MakeInstructionMapHas(hasReg, mapReg, keyReg))
+	b.addInstruction(ir.MakeInstructionJumpIf(hasReg, foundLabel, missingLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(foundLabel))
+	b.addInstruction(ir.MakeInstructionMapGet(mapReg, valueReg, keyReg))
+	foundReg, err := b.widenToKind(resultKind, valueReg)
+	if err != nil {
+		return 0, err
+	}
+	b.addInstruction(ir.MakeInstructionCopy(resultReg, foundReg))
+	b.addInstruction(ir.MakeInstructionJump(endLabel))
+
+	b.addInstruction(ir.MakeInstructionLineLabel(missingLabel))
+	notFoundReg := c.compileErrorNew(b, shared.KeyNotFoundErrorMessage, shared.KeyNotFoundErrorID)
+	keyStringReg := b.declareRegister(ir.MakeValueString(""))
+	b.addInstruction(ir.MakeInstructionToString(keyStringReg, keyReg))
+	errorReg := b.declareRegister(ir.Value{Kind: ir.MakeKindError()})
+	b.addInstruction(ir.MakeInstructionErrorConcat(errorReg, notFoundReg, keyStringReg))
+	missingReg, err := b.convertToKind(resultKind, errorReg)
+	if err != nil {
+		return 0, err
+	}
+	b.addInstruction(ir.MakeInstructionCopy(resultReg, missingReg))
+	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	return resultReg, nil
+}
+
+func (b *blockBuilder) widenToKind(kind ir.KindInfo, valueReg int) (int, error) {
+	valueKind := b.getRegisterKind(valueReg)
+	if valueKind.KindType != ir.Kind_Union || ir.IsSameKind(kind, valueKind) {
+		return b.convertToKind(kind, valueReg)
+	}
+
+	widenedReg := b.declareRegister(ir.Value{Kind: kind})
+	endLabel := b.newLabel()
+	for i, member := range valueKind.Params {
+		nextLabel := b.newLabel()
+		memberReg := b.declareRegister(ir.Value{Kind: member})
+		if i < len(valueKind.Params)-1 {
+			memberLabel := b.newLabel()
+			conditionReg := b.declareRegister(ir.MakeValueBool(false))
+			b.addInstruction(ir.MakeInstructionUnionIs(conditionReg, valueReg, memberReg))
+			b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, memberLabel, nextLabel))
+			b.addInstruction(ir.MakeInstructionLineLabel(memberLabel))
+		}
+
+		b.addInstruction(ir.MakeInstructionUnionGet(valueReg, memberReg))
+		b.addInstruction(ir.MakeInstructionUnionSet(widenedReg, memberReg))
+		b.addInstruction(ir.MakeInstructionJump(endLabel))
+		b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
+	}
+	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	return widenedReg, nil
 }
 
 func (c *Compiler) compileTupleLiteral(b *blockBuilder, tuple TupleLiteral) (int, error) {
@@ -1654,6 +1858,8 @@ func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
 		resultReg := b.declareRegister(ir.Value{Kind: targetKind.Params[i]})
 		b.addInstruction(ir.MakeInstructionTupleGet(targetReg, resultReg, indexReg))
 		return resultReg, nil
+	case ir.Kind_Map:
+		return c.compileMapGet(b, targetReg, index.Index)
 	}
 
 	return 0, fmt.Errorf("%w: %T", shared.ErrNotIndexable, index.Target)
@@ -1708,12 +1914,18 @@ func assignableKind(b *blockBuilder, target Expr) (ir.KindInfo, error) {
 		}
 		return b.variableKind(varInfo), nil
 	case Index:
+		if isMapLookup(b, t.Target) {
+			return ir.KindInfo{}, shared.ErrMapNestedAssignment
+		}
+
 		containerKind, err := assignableKind(b, t.Target)
 		if err != nil {
 			return ir.KindInfo{}, err
 		}
 
 		switch containerKind.KindType {
+		case ir.Kind_Map:
+			return containerKind.Params[1], nil
 		case ir.Kind_List:
 			return containerKind.Params[0], nil
 		case ir.Kind_String:
@@ -1728,6 +1940,10 @@ func assignableKind(b *blockBuilder, target Expr) (ir.KindInfo, error) {
 
 		return ir.KindInfo{}, fmt.Errorf("%w: %T", shared.ErrNotIndexable, t.Target)
 	case FieldAccess:
+		if isMapLookup(b, t.Target) {
+			return ir.KindInfo{}, shared.ErrMapNestedAssignment
+		}
+
 		containerKind, err := assignableKind(b, t.Target)
 		if err != nil {
 			return ir.KindInfo{}, err
@@ -1738,6 +1954,16 @@ func assignableKind(b *blockBuilder, target Expr) (ir.KindInfo, error) {
 	}
 
 	return ir.KindInfo{}, fmt.Errorf("%w: %T", shared.ErrInvalidAssignment, target)
+}
+
+func isMapLookup(b *blockBuilder, expr Expr) bool {
+	index, ok := expr.(Index)
+	if !ok {
+		return false
+	}
+
+	containerKind, err := assignableKind(b, index.Target)
+	return err == nil && containerKind.KindType == ir.Kind_Map
 }
 
 func (c *Compiler) compileSet(b *blockBuilder, slot Expr, valueReg int) (int, error) {
@@ -1783,6 +2009,19 @@ func (c *Compiler) compileSet(b *blockBuilder, slot Expr, valueReg int) (int, er
 func (c *Compiler) compileIndexStore(b *blockBuilder, slot Index, containerReg int, valueReg int) error {
 	containerKind := b.getRegisterKind(containerReg)
 	switch containerKind.KindType {
+	case ir.Kind_Map:
+		elementReg, err := b.convertToKind(containerKind.Params[1], valueReg)
+		if err != nil {
+			return shared.ErrRegisterNotMapValueKind
+		}
+
+		keyReg, err := c.compileValueAs(b, slot.Index, containerKind.Params[0])
+		if err != nil {
+			return fmt.Errorf("%w: map key", err)
+		}
+
+		b.addInstruction(ir.MakeInstructionMapSet(containerReg, keyReg, elementReg))
+		return nil
 	case ir.Kind_List:
 		elementReg, err := b.convertToKind(containerKind.Params[0], valueReg)
 		if err != nil {
@@ -2132,7 +2371,9 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	}
 
 	listKind := b.getRegisterKind(listReg)
-	if listKind.KindType != ir.Kind_List && listKind.KindType != ir.Kind_Error && listKind.KindType != ir.Kind_String {
+	switch listKind.KindType {
+	case ir.Kind_List, ir.Kind_Error, ir.Kind_String, ir.Kind_Map:
+	default:
 		return 0, shared.ErrEachNotIterable
 	}
 
@@ -2141,8 +2382,12 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	oneReg := b.declareRegister(ir.MakeValueNumber(1))
 	lengthReg := b.declareRegister(ir.MakeValueNumber(0))
 	conditionReg := b.declareRegister(ir.MakeValueBool(false))
-	indexReg := b.declareRegister(ir.MakeValueNumber(0))
-	valueReg := b.declareRegister(ir.Value{Kind: elementKind(listKind)})
+	indexValue, elementValue := ir.MakeValueNumber(0), ir.Value{Kind: elementKind(listKind)}
+	if listKind.KindType == ir.Kind_Map {
+		indexValue, elementValue = ir.Value{Kind: listKind.Params[0]}, ir.Value{Kind: listKind.Params[1]}
+	}
+	indexReg := b.declareRegister(indexValue)
+	valueReg := b.declareRegister(elementValue)
 	loopLabel := b.newLabel()
 	bodyLabel := b.newLabel()
 	endLabel := b.newLabel()
@@ -2153,10 +2398,15 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	b.addInstruction(ir.MakeInstructionLessThan(conditionReg, counterReg, lengthReg))
 	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, bodyLabel, endLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
-	b.addInstruction(ir.MakeInstructionCopy(indexReg, counterReg))
-	if listKind.KindType == ir.Kind_String {
+	switch listKind.KindType {
+	case ir.Kind_Map:
+		b.addInstruction(ir.MakeInstructionMapKeyAt(listReg, indexReg, counterReg))
+		b.addInstruction(ir.MakeInstructionMapValueAt(listReg, valueReg, counterReg))
+	case ir.Kind_String:
+		b.addInstruction(ir.MakeInstructionCopy(indexReg, counterReg))
 		b.addInstruction(ir.MakeInstructionStrGet(listReg, valueReg, counterReg))
-	} else {
+	default:
+		b.addInstruction(ir.MakeInstructionCopy(indexReg, counterReg))
 		b.addInstruction(ir.MakeInstructionListGet(listReg, valueReg, counterReg))
 	}
 

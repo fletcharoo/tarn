@@ -10,4 +10,7 @@ print public function<s string -> string> = [
 	]
 ]
 
-println public function<s string -> string> = [print(s..newline)]
+println public function<s string -> string> = [
+	print(s..newline)
+	s
+]
