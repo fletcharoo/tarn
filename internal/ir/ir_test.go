@@ -1073,6 +1073,136 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: "hello",
 		},
+		"str_get_ascii": {
+			input: `
+					start @0
+					  result str
+					  local "hello"
+					  local str
+					  local 1
+					  str_get %0 %1 %2
+					  exit %1
+					end
+				`,
+			expected: "e",
+		},
+		"str_get_first": {
+			input: `
+					start @0
+					  result str
+					  local "hello"
+					  local str
+					  local 0
+					  str_get %0 %1 %2
+					  exit %1
+					end
+				`,
+			expected: "h",
+		},
+		"str_get_last": {
+			input: `
+					start @0
+					  result str
+					  local "hello"
+					  local str
+					  local 4
+					  str_get %0 %1 %2
+					  exit %1
+					end
+				`,
+			expected: "o",
+		},
+		"str_get_multibyte": {
+			input: `
+					start @0
+					  result str
+					  local "héllo"
+					  local str
+					  local 1
+					  str_get %0 %1 %2
+					  exit %1
+					end
+				`,
+			expected: "é",
+		},
+		"str_get_after_multibyte": {
+			input: `
+					start @0
+					  result str
+					  local "héllo"
+					  local str
+					  local 2
+					  str_get %0 %1 %2
+					  exit %1
+					end
+				`,
+			expected: "l",
+		},
+		"str_get_emoji": {
+			input: `
+					start @0
+					  result str
+					  local "a👍b"
+					  local str
+					  local 1
+					  str_get %0 %1 %2
+					  exit %1
+					end
+				`,
+			expected: "👍",
+		},
+		"str_set_ascii": {
+			input: `
+					start @0
+					  result str
+					  local "cat"
+					  local 0
+					  local "b"
+					  str_set %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: "bat",
+		},
+		"str_set_multibyte_value": {
+			input: `
+					start @0
+					  result str
+					  local "cat"
+					  local 1
+					  local "é"
+					  str_set %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: "cét",
+		},
+		"str_set_replace_multibyte": {
+			input: `
+					start @0
+					  result str
+					  local "héllo"
+					  local 1
+					  local "e"
+					  str_set %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: "hello",
+		},
+		"str_set_emoji": {
+			input: `
+					start @0
+					  result str
+					  local "a👍b"
+					  local 2
+					  local "🎉"
+					  str_set %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: "a👍🎉",
+		},
 		"list_del": {
 			input: `
 					start @0
@@ -3907,6 +4037,30 @@ func Test_ir_ParseError(t *testing.T) {
 				`,
 			expected: shared.ErrBlockHasExtern,
 		},
+		"str_get_missing_register": {
+			input: `
+					start @0
+					  result str
+					  local "a"
+					  local 0
+					  str_get %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"str_set_missing_register": {
+			input: `
+					start @0
+					  result str
+					  local "a"
+					  local 0
+					  str_set %0 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
 		"extern_missing_name": {
 			input: `
 					start @1
@@ -4375,6 +4529,84 @@ func Test_ir_ValidateError(t *testing.T) {
 		input    string
 		expected error
 	}{
+		"str_get_source_not_string": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  local str
+					  local 0
+					  str_get %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotString,
+		},
+		"str_get_destination_not_string": {
+			input: `
+					start @0
+					  result str
+					  local "a"
+					  local 0
+					  local 0
+					  str_get %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotString,
+		},
+		"str_get_index_not_number": {
+			input: `
+					start @0
+					  result str
+					  local "a"
+					  local str
+					  local "0"
+					  str_get %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"str_set_target_not_string": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  local 0
+					  local "a"
+					  str_set %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotString,
+		},
+		"str_set_index_not_number": {
+			input: `
+					start @0
+					  result str
+					  local "a"
+					  local "0"
+					  local "b"
+					  str_set %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"str_set_value_not_string": {
+			input: `
+					start @0
+					  result str
+					  local "a"
+					  local 0
+					  local 1
+					  str_set %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotString,
+		},
 		"rem_string_operand": {
 			input: `
 					start @0
@@ -5647,6 +5879,45 @@ func Test_ir_Panic(t *testing.T) {
 					end
 				`,
 			expected: shared.ProgramPanic{Message: "boom"},
+		},
+		"str_set_multiple_code_points": {
+			input: `
+					start @0
+					  result str
+					  local "cat"
+					  local 0
+					  local "br"
+					  str_set %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ProgramPanic{Message: shared.StrSetNotOneCodePoint},
+		},
+		"str_set_empty": {
+			input: `
+					start @0
+					  result str
+					  local "cat"
+					  local 0
+					  local ""
+					  str_set %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ProgramPanic{Message: shared.StrSetNotOneCodePoint},
+		},
+		"str_set_multiple_code_points_one_glyph": {
+			input: `
+					start @0
+					  result str
+					  local "cat"
+					  local 0
+					  local "👍🏽"
+					  str_set %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ProgramPanic{Message: shared.StrSetNotOneCodePoint},
 		},
 	}
 

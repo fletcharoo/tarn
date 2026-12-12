@@ -64,13 +64,13 @@ import (
 // "(" directly after a postfix on the same line is a call, not a tuple or block.
 // ":" passes the expression before it as the first arg of the last call in pipeTarget, so "x:f(y).z" is "f(x, y).z". A pipeTarget must contain a call, or be a "match" or "each".
 // ":" "match" uses the piped expression as the match subject, so "x:match [...]" is "match x [...]".
-// ":" "each" iterates over the piped list, so "l:each i, v [...]" is "each i, v in l [...]".
+// ":" "each" iterates over the piped list or string, so "l:each i, v [...]" is "each i, v in l [...]".
 // A NEWLINE directly before ":" is ignored, so a pipe chain can continue on the next line.
 // "match" directly followed by "[" has no subject; its arms are bool guards.
 // "match" followed by an expression compares the subject against each valueArm's literal.
 // A "LABEL type" valueArm matches when the subject is of that type, binding it to LABEL in the arm's expression.
 // "_" is its own token, never a LABEL. In a match it matches anything and must be the last arm. In an each it ignores the binding.
-// "each" over a list binds the index then the value. "each" over a range binds each number from the first expression to the second, inclusive.
+// "each" over a list or string binds the index then the value; a string's value is a 1-code-point string. "each" over a range binds each number from the first expression to the second, inclusive.
 // "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
 // A type without "=" declares a new LABEL holding the type's zero value.
 // A function type names each input; names must be unique and don't affect the type. A function type must have at least 1 output.

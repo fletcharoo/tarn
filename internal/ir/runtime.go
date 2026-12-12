@@ -108,6 +108,19 @@ blockLoop:
 					value = []any{shared.DeepCopy(value)}
 				}
 				b.Registers[instr.Param2].Value = value
+			case Opcode_StrGet:
+				index := int(b.Registers[instr.Param3].Value.(float64))
+				source := []rune(b.Registers[instr.Param1].Value.(string))
+				b.Registers[instr.Param2].Value = string(source[index])
+			case Opcode_StrSet:
+				index := int(b.Registers[instr.Param2].Value.(float64))
+				value := b.Registers[instr.Param3].Value.(string)
+				if utf8.RuneCountInString(value) != 1 {
+					panic(shared.ProgramPanic{Message: shared.StrSetNotOneCodePoint})
+				}
+				target := []rune(b.Registers[instr.Param1].Value.(string))
+				target[index] = []rune(value)[0]
+				b.Registers[instr.Param1].Value = string(target)
 			case Opcode_ListDel:
 				index := int(b.Registers[instr.Param2].Value.(float64))
 				target := b.Registers[instr.Param1].Value.([]any)

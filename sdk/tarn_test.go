@@ -151,6 +151,130 @@ func Test_Run(t *testing.T) {
 			input:    `match 1 [_ "other"]`,
 			expected: "other",
 		},
+		"string_index_ascii": {
+			input:    `"hello".(1)`,
+			expected: "e",
+		},
+		"string_index_multibyte": {
+			input:    `"héllo".(1)`,
+			expected: "é",
+		},
+		"string_index_emoji": {
+			input:    `"a👍b".(1)`,
+			expected: "👍",
+		},
+		"string_index_variable": {
+			input: `
+				s = "héllo"
+				i = 4
+				s.(i)
+				`,
+			expected: "o",
+		},
+		"string_index_length": {
+			input:    `length("héllo".(1))`,
+			expected: float64(1),
+		},
+		"string_index_concat": {
+			input:    `"abc".(2).."abc".(0)`,
+			expected: "ca",
+		},
+		"string_index_equal": {
+			input:    `"abc".(1) == "b"`,
+			expected: true,
+		},
+		"string_index_match": {
+			input: `
+				match "héllo".(1) [
+					"é" "accent"
+					_ "other"
+				]
+				`,
+			expected: "accent",
+		},
+		"string_index_set": {
+			input: `
+				s mutable = "cat"
+				s.(0) = "b"
+				s
+				`,
+			expected: "bat",
+		},
+		"string_index_set_multibyte": {
+			input: `
+				s mutable = "héllo"
+				s.(1) = "e"
+				s.(4) = "ö"
+				s
+				`,
+			expected: "hellö",
+		},
+		"string_index_set_in_list": {
+			input: `
+				names mutable = {"kirk", "picard"}
+				names.(0).(0) = "K"
+				names.(0)
+				`,
+			expected: "Kirk",
+		},
+		"string_index_set_in_tuple": {
+			input: `
+				t mutable = (1, "cat")
+				t.(1).(0) = "h"
+				t.(1)
+				`,
+			expected: "hat",
+		},
+		"each_string_values": {
+			input: `
+				out mutable = ""
+				each _, c in "héllo" [
+					out = c..out
+				]
+				out
+				`,
+			expected: "olléh",
+		},
+		"each_string_indexes": {
+			input: `
+				out mutable = ""
+				each i, c in "abc" [
+					out = out..c..tostring(i)
+				]
+				out
+				`,
+			expected: "a0b1c2",
+		},
+		"each_string_emoji_count": {
+			input: `
+				count mutable = 0
+				each _, _ in "a👍🏽b" [
+					count = count + 1
+				]
+				count
+				`,
+			expected: float64(4),
+		},
+		"each_string_empty": {
+			input: `
+				count mutable = 0
+				each _, _ in "" [
+					count = count + 1
+				]
+				count
+				`,
+			expected: float64(0),
+		},
+		"each_string_piped": {
+			input: `
+				out mutable = ""
+				"abc":each _, c [
+					out = c..out
+				]
+				out
+				`,
+			expected: "cba",
+		},
 		"each_list_values": {
 			input: `
 				sum mutable = 0
@@ -5080,9 +5204,27 @@ func Test_Run_Error(t *testing.T) {
 			input:    ``,
 			expected: shared.ErrEmptyBlock,
 		},
+		"string_index_set_not_string": {
+			input: `
+				s mutable = "cat"
+				s.(0) = 1
+				`,
+			expected: shared.ErrRegisterNotString,
+		},
+		"string_index_set_not_mutable": {
+			input: `
+				s = "cat"
+				s.(0) = "b"
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"each_string_one_binding": {
+			input:    `each c in "abc" [c]`,
+			expected: shared.ErrUnexpectedToken,
+		},
 		"each_not_list": {
 			input:    `each _, value in 1 [value]`,
-			expected: shared.ErrEachNotList,
+			expected: shared.ErrEachNotIterable,
 		},
 		"list_concat_kind_mismatch": {
 			input:    `{1}..{"a"}`,
@@ -7175,7 +7317,7 @@ func Test_Run_Error(t *testing.T) {
 		},
 		"pipe_each_not_list": {
 			input:    `1:each _, v [v]`,
-			expected: shared.ErrEachNotList,
+			expected: shared.ErrEachNotIterable,
 		},
 		"pipe_each_single_binding": {
 			input:    `{1}:each v [v]`,
@@ -7781,6 +7923,20 @@ func Test_Run_Panic(t *testing.T) {
 		input    string
 		expected string
 	}{
+		"string_index_set_multiple_code_points": {
+			input: `
+				s mutable = "cat"
+				s.(0) = "br"
+				`,
+			expected: shared.StrSetNotOneCodePoint,
+		},
+		"string_index_set_empty": {
+			input: `
+				s mutable = "cat"
+				s.(0) = ""
+				`,
+			expected: shared.StrSetNotOneCodePoint,
+		},
 		"top_level": {
 			input:    `panic("boom")`,
 			expected: "boom",

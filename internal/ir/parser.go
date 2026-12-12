@@ -267,6 +267,16 @@ func (p *Parser) parseBlock() BlockInfo {
 			p1 := p.parseRegisterLabel()
 			p2 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionListDel(p1, p2))
+		case TokenType_StrGet:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionStrGet(p1, p2, p3))
+		case TokenType_StrSet:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionStrSet(p1, p2, p3))
 		case TokenType_TupleNew:
 			p1 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionTupleNew(p1))

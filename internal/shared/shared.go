@@ -9,6 +9,7 @@ const (
 	InvalidNumberErrorID      = math.MaxInt64
 	InvalidNumberErrorMessage = "invalid number"
 	FirstExternErrorID        = math.MaxInt64 - 1
+	StrSetNotOneCodePoint     = "string index value must be exactly one code point"
 )
 
 var (
@@ -43,7 +44,7 @@ var (
 	ErrEmptyTupleLiteral      = errors.New("tuple literal is empty; tuples must have at least 1 value")
 	ErrTupleIndexNotLiteral   = errors.New("tuple index must be a whole number literal")
 	ErrTupleIndexOutOfBounds  = errors.New("tuple index is out of bounds")
-	ErrNotIndexable           = errors.New("expression is not indexable; only lists and tuples can be indexed")
+	ErrNotIndexable           = errors.New("expression is not indexable; only lists, tuples, and strings can be indexed")
 	ErrUnsupportedKind        = errors.New("unsupported kind")
 	ErrInvalidRune            = errors.New("invalid rune")
 	ErrNumberHasDecimal       = errors.New("number already has a decimal")
@@ -60,7 +61,7 @@ var (
 	ErrMatchGuardNotBool      = errors.New("match guard is not of kind bool")
 	ErrMatchPatternKind       = errors.New("match pattern is not the same kind as the match subject")
 	ErrMatchArmKindMismatch   = errors.New("match arms have different kinds; every arm must result in the same kind")
-	ErrEachNotList            = errors.New("each subject is not of kind list")
+	ErrEachNotIterable        = errors.New("each subject is not of kind list or string")
 	ErrEachRangeNotNumber     = errors.New("each range bounds are not of kind number")
 	ErrUnionTooFewKinds       = errors.New("union has too few kinds; unions must have at least 2 kinds")
 	ErrUnionDuplicateKind     = errors.New("union has duplicate kinds; every kind in a union must be unique")

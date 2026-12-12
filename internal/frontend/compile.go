@@ -1635,6 +1635,15 @@ func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
 		resultReg := b.declareRegister(ir.Value{Kind: elementKind(targetKind)})
 		b.addInstruction(ir.MakeInstructionListGet(targetReg, resultReg, indexReg))
 		return resultReg, nil
+	case ir.Kind_String:
+		indexReg, err := c.compileExpr(b, index.Index)
+		if err != nil {
+			return 0, err
+		}
+
+		resultReg := b.declareRegister(ir.MakeValueString(""))
+		b.addInstruction(ir.MakeInstructionStrGet(targetReg, resultReg, indexReg))
+		return resultReg, nil
 	case ir.Kind_Tuple:
 		i, err := tupleIndex(targetKind, index.Index)
 		if err != nil {
@@ -1651,7 +1660,7 @@ func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
 }
 
 func elementKind(kind ir.KindInfo) ir.KindInfo {
-	if kind.KindType == ir.Kind_Error {
+	if kind.KindType == ir.Kind_Error || kind.KindType == ir.Kind_String {
 		return kind
 	}
 	return kind.Params[0]
@@ -1707,6 +1716,8 @@ func assignableKind(b *blockBuilder, target Expr) (ir.KindInfo, error) {
 		switch containerKind.KindType {
 		case ir.Kind_List:
 			return containerKind.Params[0], nil
+		case ir.Kind_String:
+			return containerKind, nil
 		case ir.Kind_Tuple:
 			i, err := tupleIndex(containerKind, t.Index)
 			if err != nil {
@@ -1784,6 +1795,19 @@ func (c *Compiler) compileIndexStore(b *blockBuilder, slot Index, containerReg i
 		}
 
 		b.addInstruction(ir.MakeInstructionListSet(containerReg, indexReg, elementReg))
+		return nil
+	case ir.Kind_String:
+		elementReg, err := b.convertToKind(containerKind, valueReg)
+		if err != nil {
+			return shared.ErrRegisterNotString
+		}
+
+		indexReg, err := c.compileExpr(b, slot.Index)
+		if err != nil {
+			return err
+		}
+
+		b.addInstruction(ir.MakeInstructionStrSet(containerReg, indexReg, elementReg))
 		return nil
 	case ir.Kind_Tuple:
 		i, err := tupleIndex(containerKind, slot.Index)
@@ -2108,8 +2132,8 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	}
 
 	listKind := b.getRegisterKind(listReg)
-	if listKind.KindType != ir.Kind_List && listKind.KindType != ir.Kind_Error {
-		return 0, shared.ErrEachNotList
+	if listKind.KindType != ir.Kind_List && listKind.KindType != ir.Kind_Error && listKind.KindType != ir.Kind_String {
+		return 0, shared.ErrEachNotIterable
 	}
 
 	counterReg := b.declareRegister(ir.MakeValueNumber(0))
@@ -2130,7 +2154,11 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, bodyLabel, endLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
 	b.addInstruction(ir.MakeInstructionCopy(indexReg, counterReg))
-	b.addInstruction(ir.MakeInstructionListGet(listReg, valueReg, counterReg))
+	if listKind.KindType == ir.Kind_String {
+		b.addInstruction(ir.MakeInstructionStrGet(listReg, valueReg, counterReg))
+	} else {
+		b.addInstruction(ir.MakeInstructionListGet(listReg, valueReg, counterReg))
+	}
 
 	b.pushScope()
 	if err := b.declareBinding(each.Index, indexReg); err != nil {
