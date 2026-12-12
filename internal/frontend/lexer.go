@@ -278,6 +278,13 @@ func (l *Lexer) GetToken() (Token, error) {
 			return l.getTokenString()
 		}
 
+		if r == '-' && l.index+1 < len(l.input) && unicode.IsNumber(l.input[l.index+1]) {
+			l.index++
+			tok, err = l.getTokenNumber()
+			tok.Value = "-" + tok.Value
+			return tok, err
+		}
+
 		tok, ok = l.getSymbol()
 		if ok {
 			return tok, nil

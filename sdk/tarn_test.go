@@ -5183,6 +5183,88 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: "inner returned bad",
 		},
+		"negative_literal": {
+			input:    `-20`,
+			expected: float64(-20),
+		},
+		"negative_decimal": {
+			input:    `-1.5`,
+			expected: -1.5,
+		},
+		"negative_assign_typed": {
+			input: `
+				x number = -1
+				x
+				`,
+			expected: float64(-1),
+		},
+		"subtract_negative": {
+			input:    `5 - -3`,
+			expected: float64(8),
+		},
+		"subtract_tight": {
+			input:    `5-3`,
+			expected: float64(2),
+		},
+		"subtract_space_before": {
+			input:    `5 -3`,
+			expected: float64(2),
+		},
+		"subtract_variable_tight": {
+			input: `
+				x = 5
+				x-3
+				`,
+			expected: float64(2),
+		},
+		"negative_in_list": {
+			input:    `{-1, -2}`,
+			expected: []any{float64(-1), float64(-2)},
+		},
+		"negative_call_arg": {
+			input: `
+				inc function<n number -> number> = [n + 1]
+				inc(-1)
+				`,
+			expected: float64(0),
+		},
+		"negative_pipe": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				-2:double()
+				`,
+			expected: float64(-4),
+		},
+		"subtract_negative_pipe": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				10 -2:double()
+				`,
+			expected: float64(6),
+		},
+		"negative_match_pattern": {
+			input: `
+				match -1 [
+					-1 "neg"
+					0 "zero"
+					_ "pos"
+				]
+				`,
+			expected: "neg",
+		},
+		"negative_match_arm_body": {
+			input: `
+				match 1 [
+					1 -1
+					_ 0
+				]
+				`,
+			expected: float64(-1),
+		},
+		"negative_tostring": {
+			input:    `tostring(-20)`,
+			expected: "-20",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -7907,6 +7989,25 @@ func Test_Run_Error(t *testing.T) {
 		"extern_name_not_string": {
 			input:    `f function<-> number> = extern time`,
 			expected: shared.ErrUnexpectedToken,
+		},
+		"negative_space": {
+			input:    `- 20`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"unary_minus_label": {
+			input: `
+				x = 1
+				-x
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"double_negative": {
+			input:    `--1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"tuple_index_negative": {
+			input:    `(1, 2).(-1)`,
+			expected: shared.ErrTupleIndexOutOfBounds,
 		},
 	}
 

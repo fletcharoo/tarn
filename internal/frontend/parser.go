@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/fletcharoo/tarn/internal/shared"
 )
@@ -52,6 +53,7 @@ import (
 // operator   = "+" | "-" | "*" | "/" | ".." | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
 //
 // NEWLINE is one or more consecutive line breaks.
+// NUMBER may start with "-" directly followed by a digit. Directly after an operand, a "-" NUMBER is the "-" operator then the positive NUMBER, so "x -1" subtracts.
 // Operators have no precedence; they apply left to right.
 // "not" applies only to the unary after it, so "not a == b" is "(not a) == b".
 // "==" and "!=" deeply compare two values of the same kind. A value containing a function can't be compared.
@@ -534,7 +536,7 @@ func (p *Parser) destructureTarget(target Expr, mutable bool, annotation *TypeAn
 func (p *Parser) parseExpression() Expr {
 	left := p.parseUnary()
 	for p.isOperator() {
-		operator := p.next()
+		operator := p.nextOperator()
 		right := p.parseUnary()
 		left = Operation{
 			OperatorType: operator.Type,
@@ -1013,5 +1015,20 @@ func (p *Parser) skipNewlines() {
 
 func (p *Parser) isOperator() bool {
 	_, ok := validOperationSymbols[p.peek().Type]
-	return ok
+	return ok || p.isNegativeNumber()
+}
+
+func (p *Parser) isNegativeNumber() bool {
+	tok := p.peek()
+	return tok.Type == TokenType_NumberLiteral && strings.HasPrefix(tok.Value, "-")
+}
+
+func (p *Parser) nextOperator() Token {
+	if p.isNegativeNumber() {
+		positive := Token{Type: TokenType_NumberLiteral, Value: strings.TrimPrefix(p.peek().Value, "-")}
+		p.buffer = &positive
+		return Token{Type: TokenType_Hyphen}
+	}
+
+	return p.next()
 }
