@@ -1,0 +1,13 @@
+write function<fd number, data string -> number or error> = extern "io.write"
+newline string = "
+"
+stdout number = 1
+
+print public function<s string -> string> = [
+	match write(stdout, s) [
+		bytesWritten number s
+		e error panic(e)
+	]
+]
+
+println public function<s string -> string> = [print(s..newline)]

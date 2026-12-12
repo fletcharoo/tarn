@@ -11,16 +11,17 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fletcharoo/tarn/internal/core"
 	"github.com/fletcharoo/tarn/internal/frontend"
 	"github.com/fletcharoo/tarn/internal/ir"
 	"github.com/fletcharoo/tarn/internal/shared"
 )
 
 func main() {
-	os.Exit(runCommand(os.Args[1:], os.Stderr))
+	os.Exit(runCommand(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func runCommand(args []string, stderr io.Writer) int {
+func runCommand(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 2 || args[0] != "run" {
 		fmt.Fprintln(stderr, "usage: tarn run <file.tarn>")
 		return 2
@@ -34,7 +35,7 @@ func runCommand(args []string, stderr io.Writer) int {
 
 	root := filepath.VolumeName(absolutePath) + string(filepath.Separator)
 	entryPath := filepath.ToSlash(strings.TrimPrefix(absolutePath, root))
-	exitCode, err := execute(os.DirFS(root), entryPath)
+	exitCode, err := execute(os.DirFS(root), entryPath, stdout, stderr)
 	if err != nil {
 		printError(stderr, err)
 		return 1
@@ -53,13 +54,13 @@ func printError(stderr io.Writer, err error) {
 	fmt.Fprintln(stderr, "error:", err)
 }
 
-func execute(fsys fs.FS, entryPath string) (exitCode int, err error) {
+func execute(fsys fs.FS, entryPath string, stdout, stderr io.Writer) (exitCode int, err error) {
 	loaded, err := frontend.Load(fsys, entryPath)
 	if err != nil {
 		return 0, err
 	}
 
-	program, err := frontend.CompileProgram(loaded, map[string]shared.ExternError{})
+	program, err := frontend.CompileProgram(loaded, core.Errors())
 	if err != nil {
 		return 0, err
 	}
@@ -73,7 +74,12 @@ func execute(fsys fs.FS, entryPath string) (exitCode int, err error) {
 		return 0, err
 	}
 
-	if err := program.Link(map[string]ir.ExternFunction{}); err != nil {
+	externs, err := core.Externs(stdout, stderr)
+	if err != nil {
+		return 0, err
+	}
+
+	if err := program.Link(externs); err != nil {
 		return 0, err
 	}
 

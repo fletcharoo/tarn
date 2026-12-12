@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -398,7 +400,7 @@ func Test_Execute(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			actual, err := execute(fileSystem(tc.files), "main.tarn")
+			actual, err := execute(fileSystem(tc.files), "main.tarn", io.Discard, io.Discard)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, actual)
 		})
@@ -814,7 +816,7 @@ func Test_Execute_Error(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			_, err := execute(fileSystem(tc.files), "main.tarn")
+			_, err := execute(fileSystem(tc.files), "main.tarn", io.Discard, io.Discard)
 			require.ErrorIs(t, err, tc.expected)
 			assert.ErrorContains(t, err, tc.contains)
 		})
@@ -830,7 +832,7 @@ func Test_Execute_Panic(t *testing.T) {
 		"g/g.tarn": `fail public function<-> number> = [panic("boom")]`,
 	})
 
-	_, err := execute(fsys, "main.tarn")
+	_, err := execute(fsys, "main.tarn", io.Discard, io.Discard)
 	assert.Equal(t, shared.ProgramPanic{Message: "boom"}, err)
 }
 
@@ -882,7 +884,7 @@ func Test_RunCommand(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			var stderr bytes.Buffer
-			actual := runCommand(tc.args, &stderr)
+			actual := runCommand(tc.args, io.Discard, &stderr)
 			assert.Equal(t, tc.expected, actual)
 			assert.Equal(t, tc.stderr, stderr.String())
 		})
@@ -895,6 +897,102 @@ func Test_RunCommand_RelativePath(t *testing.T) {
 	t.Chdir(folder)
 
 	var stderr bytes.Buffer
-	assert.Equal(t, 5, runCommand([]string{"run", "main.tarn"}, &stderr))
+	assert.Equal(t, 5, runCommand([]string{"run", "main.tarn"}, io.Discard, &stderr))
+	assert.Empty(t, stderr.String())
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write(p []byte) (int, error) {
+	return 0, errors.New("disk full")
+}
+
+func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
+	sysSource, err := os.ReadFile(filepath.Join("..", "..", "core", "sys", "sys.tarn"))
+	require.NoError(t, err)
+
+	return fileSystem(map[string]string{
+		"app/main.tarn":     entrySource,
+		"core/sys/sys.tarn": string(sysSource),
+	})
+}
+
+func Test_Execute_Stdout(t *testing.T) {
+	testCases := map[string]struct {
+		source   string
+		expected int
+		stdout   string
+	}{
+		"println": {
+			source:   "sys = use \"../core/sys\"\nsys.println(\"hello world\")\n0\n",
+			expected: 0,
+			stdout:   "hello world\n",
+		},
+		"print_has_no_newline": {
+			source:   "sys = use \"../core/sys\"\nsys.print(\"a\")\nsys.print(\"b\")\n0\n",
+			expected: 0,
+			stdout:   "ab",
+		},
+		"prints_in_order": {
+			source:   "sys = use \"../core/sys\"\nsys.println(\"one\")\nsys.print(\"two\")\nsys.println(\"three\")\n0\n",
+			expected: 0,
+			stdout:   "one\ntwothree\n",
+		},
+		"println_returns_input": {
+			source:   "sys = use \"../core/sys\"\n\"x\":sys.println():length()\n",
+			expected: 1,
+			stdout:   "x\n",
+		},
+		"print_returns_input": {
+			source:   "sys = use \"../core/sys\"\n\"abc\":sys.print():length()\n",
+			expected: 3,
+			stdout:   "abc",
+		},
+		"tostring_number": {
+			source:   "sys = use \"../core/sys\"\ntostring(5):sys.println()\n0\n",
+			expected: 0,
+			stdout:   "5\n",
+		},
+		"entry_declares_io_write": {
+			source:   "write function<fd number, data string -> number or error> = extern \"io.write\"\nmatch write(1, \"hi\") [\n\tn number n\n\te error 9\n]\n",
+			expected: 2,
+			stdout:   "hi",
+		},
+		"entry_matches_write_failed": {
+			source:   "errWriteFailed error = extern \"io.write_failed\"\nwrite function<fd number, data string -> number or error> = extern \"io.write\"\nmatch write(7, \"hi\") [\n\tn number 1\n\te error match [\n\t\te == errWriteFailed 3\n\t\t_ 4\n\t]\n]\n",
+			expected: 3,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, tc.source), "app/main.tarn", &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_Execute_StdoutFails(t *testing.T) {
+	fsys := coreFileSystem(t, "sys = use \"../core/sys\"\nsys.println(\"hello\")\n0\n")
+
+	_, err := execute(fsys, "app/main.tarn", failingWriter{}, io.Discard)
+	assert.Equal(t, shared.ProgramPanic{Message: "failed to write: disk full"}, err)
+}
+
+func Test_RunCommand_Stdout(t *testing.T) {
+	folder := t.TempDir()
+	sysSource, err := os.ReadFile(filepath.Join("..", "..", "core", "sys", "sys.tarn"))
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "core", "sys"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "core", "sys", "sys.tarn"), sysSource, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("sys = use \"../core/sys\"\nsys.println(\"hello\")\n0\n"), 0o644))
+
+	var stdout, stderr bytes.Buffer
+	assert.Equal(t, 0, runCommand([]string{"run", filepath.Join(folder, "app", "main.tarn")}, &stdout, &stderr))
+	assert.Equal(t, "hello\n", stdout.String())
 	assert.Empty(t, stderr.String())
 }

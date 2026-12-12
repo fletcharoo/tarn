@@ -7705,6 +7705,21 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrExternNotFound,
 		},
+		"core_extern_not_provided": {
+			input: `
+				write function<fd number, data string -> number or error> = extern "io.write"
+				write(1, "hi")
+				0
+				`,
+			expected: shared.ErrExternNotFound,
+		},
+		"core_extern_error_not_provided": {
+			input: `
+				errWriteFailed error = extern "io.write_failed"
+				0
+				`,
+			expected: shared.ErrExternErrorNotFound,
+		},
 		"extern_kind_mismatch": {
 			input: `
 				f function<n number -> number> = extern "str.length"
