@@ -135,6 +135,7 @@ var (
 	ErrPropagateOutsideFunction = errors.New("? is only allowed inside a function")
 	ErrPropagateNotErrorUnion   = errors.New("? operand is not a union with error; ? only works on values like number or error")
 	ErrPropagateResultKind      = errors.New("? is in a function whose result kind can't hold an error; the function must return error or a union with error")
+	ErrBreakOutsideEach         = errors.New("break is outside an each; break can only exit an each body in the same function")
 	ErrExternInvalidType        = errors.New("extern has an invalid type; it must be assigned to a label declared as a function type or error")
 	ErrExternErrorNotFound      = errors.New("extern error was not provided")
 	ErrExternErrorDuplicate     = errors.New("extern error name is used by two different errors")

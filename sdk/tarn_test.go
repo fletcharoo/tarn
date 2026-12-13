@@ -842,6 +842,184 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(2),
 		},
+		"break_range_last_completed": {
+			input: `
+				r = each i in 1 to 10 [
+					match [
+						i == 4 break
+						_ i * 10
+					]
+				]
+				tostring(r)
+				`,
+			expected: "30",
+		},
+		"break_list_last_completed": {
+			input: `
+				r = each _, v in {"a", "b", "c"} [
+					match v [
+						"c" break
+						_ v..v
+					]
+				]
+				tostring(r)
+				`,
+			expected: "bb",
+		},
+		"break_string": {
+			input: `
+				out mutable = ""
+				each _, c in "hello" [
+					match c [
+						"l" break
+						_ (out = out..c)
+					]
+				]
+				out
+				`,
+			expected: "he",
+		},
+		"break_map": {
+			input: `
+				count mutable = 0
+				each k, _ in {"a" = 1, "b" = 2, "c" = 3} [
+					match k [
+						"b" break
+						_ (count = count + 1)
+					]
+				]
+				count
+				`,
+			expected: float64(1),
+		},
+		"break_piped": {
+			input: `
+				r = {1, 2, 3}:each _, v [
+					match v [
+						3 break
+						_ v
+					]
+				]
+				tostring(r)
+				`,
+			expected: "2",
+		},
+		"break_first_iteration_none": {
+			input: `
+				r = each i in 1 to 3 [
+					match [
+						i == 1 break
+						_ i
+					]
+				]
+				tostring(r)
+				`,
+			expected: "none",
+		},
+		"break_body_always_breaks": {
+			input: `
+				each _, v in {5, 6} [break]
+				`,
+			expected: shared.NoneValue{},
+		},
+		"break_mid_body_keeps_previous_value": {
+			input: `
+				r = each i in 1 to 3 [
+					x = i * 100
+					match [
+						i == 2 break
+						_ none
+					]
+					x
+				]
+				tostring(r)
+				`,
+			expected: "100",
+		},
+		"break_no_break_unchanged": {
+			input: `
+				r = each i in 1 to 3 [
+					match [
+						i == 10 break
+						_ i
+					]
+				]
+				tostring(r)
+				`,
+			expected: "3",
+		},
+		"break_nested_inner_only": {
+			input: `
+				out mutable = ""
+				each i in 1 to 2 [
+					each j in 1 to 3 [
+						match [
+							j == 2 break
+							_ (out = out..tostring(i)..tostring(j))
+						]
+					]
+				]
+				out
+				`,
+			expected: "1121",
+		},
+		"break_keeps_mutations": {
+			input: `
+				total mutable = 0
+				each i in 1 to 10 [
+					total = total + i
+					match [
+						i == 3 break
+						_ none
+					]
+				]
+				total
+				`,
+			expected: float64(6),
+		},
+		"break_in_block": {
+			input: `
+				r = each i in 1 to 5 [
+					(
+						match [
+							i == 3 break
+							_ none
+						]
+						i
+					)
+				]
+				tostring(r)
+				`,
+			expected: "2",
+		},
+		"break_typed_binding": {
+			input: `
+				r number or none = each i in 1 to 5 [
+					match [
+						i == 2 break
+						_ i
+					]
+				]
+				tostring(r)
+				`,
+			expected: "1",
+		},
+		"break_in_function": {
+			input: `
+				countBelow function<l list<number>, n number -> number> = [
+					count mutable = 0
+					each _, v in l [
+						match [
+							v > n break
+							_ (count = count + 1)
+						]
+					]
+					count
+				]
+				countBelow({1, 2, 9, 3}, 4)
+				`,
+			expected: float64(2),
+		},
 		"string_literal": {
 			input:    `"hello world"`,
 			expected: "hello world",
@@ -6443,6 +6621,36 @@ func Test_Run_Error(t *testing.T) {
 				s.(0) = "b"
 				`,
 			expected: shared.ErrVariableNotMutable,
+		},
+		"break_top_level": {
+			input:    `break`,
+			expected: shared.ErrBreakOutsideEach,
+		},
+		"break_in_function_without_each": {
+			input: `
+				f function<-> number> = [
+					break
+					1
+				]
+				f()
+				`,
+			expected: shared.ErrBreakOutsideEach,
+		},
+		"break_in_function_literal_inside_each": {
+			input: `
+				each i in 1 to 3 [
+					f function<-> number> = [
+						break
+						1
+					]
+					f()
+				]
+				`,
+			expected: shared.ErrBreakOutsideEach,
+		},
+		"break_is_reserved": {
+			input:    `break = 1`,
+			expected: shared.ErrInvalidAssignment,
 		},
 		"each_string_one_binding": {
 			input:    `each c in "abc" [c]`,

@@ -41,6 +41,7 @@ import (
 //            | "{" NEWLINE? LABEL "=" expression NEWLINE? ( "," NEWLINE? LABEL "=" expression NEWLINE? )* "}"
 //            | match
 //            | each
+//            | "break"
 // match      = "match" expression "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
 //            | "match" "[" NEWLINE? guardArm ( NEWLINE guardArm )* NEWLINE? "]"
 // valueArm   = ( "_" | NUMBER | STRING | "true" | "false" | LABEL type | LABEL "." LABEL ( "." LABEL )? ) expression
@@ -75,6 +76,7 @@ import (
 // A "LABEL type" valueArm matches when the subject is of that type, binding it to LABEL in the arm's expression.
 // "_" is its own token, never a LABEL. In a match it matches anything and must be the last arm. In an each it ignores the binding.
 // "each" over a list or string binds the index then the value; a string's value is a 1-code-point string. "each" over a range binds each number from the first expression to the second, inclusive.
+// "break" exits the innermost "each" in the same function; the "each" evaluates to its last completed iteration's body value, or none.
 // "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
 // A type without "=" declares a new LABEL holding the type's zero value.
 // A function type names each input; names must be unique and don't affect the type. A function type must have at least 1 output.
@@ -759,6 +761,8 @@ func (p *Parser) parseBase() Expr {
 		return p.parseMatch()
 	case TokenType_Each:
 		return p.parseEach()
+	case TokenType_Break:
+		return Break{}
 	default:
 		p.fail(shared.ErrUnexpectedToken, tok.Type)
 	}

@@ -198,6 +198,7 @@ type blockBuilder struct {
 	hoistedRecords []map[string]ir.KindInfo
 	labels         int
 	never          map[int]bool
+	loopEndLabels  []int
 }
 
 func (b *blockBuilder) newLabel() int {
@@ -679,6 +680,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return c.compileDestructureAssign(b, e)
 	case ErrorPropagate:
 		return c.compileErrorPropagate(b, e)
+	case Break:
+		return b.compileBreak()
 	default:
 		return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, expr)
 	}
@@ -2701,7 +2704,6 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	b.addInstruction(ir.MakeInstructionLessThan(conditionReg, counterReg, lengthReg))
 	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, bodyLabel, endLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
-	b.addInstruction(ir.MakeInstructionCopy(ranReg, trueReg))
 	switch listKind.KindType {
 	case ir.Kind_Map:
 		b.addInstruction(ir.MakeInstructionMapKeyAt(listReg, indexReg, counterReg))
@@ -2721,16 +2723,19 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	if err := b.declareBinding(each.Value, valueReg); err != nil {
 		return 0, err
 	}
+	b.loopEndLabels = append(b.loopEndLabels, endLabel)
 	bodyReg, err := c.compileExprs(b, each.Body)
+	b.loopEndLabels = b.loopEndLabels[:len(b.loopEndLabels)-1]
 	b.popScope()
 	if err != nil {
 		return 0, err
 	}
 
+	lastReg := b.recordEachIteration(ranReg, trueReg, bodyReg)
 	b.addInstruction(ir.MakeInstructionAdd(counterReg, counterReg, oneReg))
 	b.addInstruction(ir.MakeInstructionJump(loopLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
-	return b.compileEachResult(ranReg, bodyReg)
+	return b.compileEachResult(ranReg, lastReg)
 }
 
 func (b *blockBuilder) declareEachRan() (int, int) {
@@ -2741,14 +2746,34 @@ func (b *blockBuilder) declareEachRan() (int, int) {
 	return ranReg, trueReg
 }
 
-func (b *blockBuilder) compileEachResult(ranReg int, bodyReg int) (int, error) {
+func (b *blockBuilder) compileBreak() (int, error) {
+	if len(b.loopEndLabels) == 0 {
+		return 0, shared.ErrBreakOutsideEach
+	}
+
+	b.addInstruction(ir.MakeInstructionJump(b.loopEndLabels[len(b.loopEndLabels)-1]))
+	return b.declareNever(ir.MakeKindNone()), nil
+}
+
+func (b *blockBuilder) recordEachIteration(ranReg int, trueReg int, bodyReg int) int {
+	if b.isNever(bodyReg) {
+		return bodyReg
+	}
+
+	lastReg := b.declareRegister(ir.Value{Kind: b.getRegisterKind(bodyReg)})
+	b.addInstruction(ir.MakeInstructionCopy(lastReg, bodyReg))
+	b.addInstruction(ir.MakeInstructionCopy(ranReg, trueReg))
+	return lastReg
+}
+
+func (b *blockBuilder) compileEachResult(ranReg int, lastReg int) (int, error) {
 	noneKind := ir.MakeKindNone()
-	bodyKind := b.getRegisterKind(bodyReg)
-	if b.isNever(bodyReg) || ir.IsSameKind(bodyKind, noneKind) {
+	lastKind := b.getRegisterKind(lastReg)
+	if b.isNever(lastReg) || ir.IsSameKind(lastKind, noneKind) {
 		return b.declareRegister(ir.MakeValueNone()), nil
 	}
 
-	resultKind := withUnionMember(bodyKind, noneKind)
+	resultKind := withUnionMember(lastKind, noneKind)
 	resultReg := b.declareRegister(ir.Value{Kind: resultKind})
 	ranLabel := b.newLabel()
 	emptyLabel := b.newLabel()
@@ -2756,11 +2781,11 @@ func (b *blockBuilder) compileEachResult(ranReg int, bodyReg int) (int, error) {
 
 	b.addInstruction(ir.MakeInstructionJumpIf(ranReg, ranLabel, emptyLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(ranLabel))
-	lastReg, err := b.convertToKind(resultKind, bodyReg)
+	convertedReg, err := b.convertToKind(resultKind, lastReg)
 	if err != nil {
 		return 0, err
 	}
-	b.addInstruction(ir.MakeInstructionCopy(resultReg, lastReg))
+	b.addInstruction(ir.MakeInstructionCopy(resultReg, convertedReg))
 	b.addInstruction(ir.MakeInstructionJump(endLabel))
 
 	b.addInstruction(ir.MakeInstructionLineLabel(emptyLabel))
@@ -2802,23 +2827,25 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 	b.addInstruction(ir.MakeInstructionLessThanEqual(conditionReg, counterReg, toReg))
 	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, bodyLabel, endLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
-	b.addInstruction(ir.MakeInstructionCopy(ranReg, trueReg))
 	b.addInstruction(ir.MakeInstructionCopy(valueReg, counterReg))
 
 	b.pushScope()
 	if err := b.declareBinding(each.Value, valueReg); err != nil {
 		return 0, err
 	}
+	b.loopEndLabels = append(b.loopEndLabels, endLabel)
 	bodyReg, err := c.compileExprs(b, each.Body)
+	b.loopEndLabels = b.loopEndLabels[:len(b.loopEndLabels)-1]
 	b.popScope()
 	if err != nil {
 		return 0, err
 	}
 
+	lastReg := b.recordEachIteration(ranReg, trueReg, bodyReg)
 	b.addInstruction(ir.MakeInstructionAdd(counterReg, counterReg, oneReg))
 	b.addInstruction(ir.MakeInstructionJump(loopLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
-	return b.compileEachResult(ranReg, bodyReg)
+	return b.compileEachResult(ranReg, lastReg)
 }
 
 func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, error) {
