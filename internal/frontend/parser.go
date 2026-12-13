@@ -279,6 +279,12 @@ func (p *Parser) parseSingleType() TypeAnnotation {
 }
 
 func (p *Parser) parseTypeName() TypeAnnotation {
+	if p.match(TokenType_Asterisk) {
+		return TypeAnnotation{
+			Name: "*" + p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
+		}
+	}
+
 	t := TypeAnnotation{
 		Name: p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
 	}

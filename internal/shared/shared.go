@@ -171,6 +171,13 @@ var (
 	ErrMatchRedundantArm        = errors.New("match arm can never match; its case is already covered")
 	ErrInvalidEscape            = errors.New("invalid escape sequence in string literal; valid escapes are \\n, \\r, \\t, \\\", and \\\\")
 	ErrOperatorKindMismatch     = errors.New("operator kind mismatch")
+	ErrUnknownTypeVar           = errors.New("unknown type variable; type variables can only be declared in a function signature")
+	ErrCannotInferTypeVar       = errors.New("can't infer type variable; bind it with an argument or a typed context")
+	ErrGenericFunctionValue     = errors.New("generic function can't be used as a value; it can only be called")
+	ErrGenericFunctionMutable   = errors.New("generic function can't be mutable or reassigned")
+	ErrGenericExtern            = errors.New("extern function can't be generic")
+	ErrPolymorphicRecursion     = errors.New("generic function calls itself with different type variables")
+	ErrTypeVarOperation         = errors.New("operation is not supported on a type variable; pass a helper function instead")
 )
 
 var escapeDecodings = map[rune]rune{

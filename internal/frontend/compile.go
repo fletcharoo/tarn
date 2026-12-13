@@ -18,6 +18,7 @@ type Compiler struct {
 	modules      map[string]*moduleInfo
 	moduleOrder  []*moduleInfo
 	imports      map[string]*moduleInfo
+	checking     int
 }
 
 type moduleInfo struct {
@@ -199,6 +200,29 @@ type blockBuilder struct {
 	labels         int
 	never          map[int]bool
 	loopEndLabels  []int
+	typeVars       map[string]ir.KindInfo
+	origin         *blockBuilder
+}
+
+func isTypeVar(name string) bool {
+	return strings.HasPrefix(name, "*")
+}
+
+func makeKindTypeVar(name string) ir.KindInfo {
+	return ir.KindInfo{KindType: ir.Kind_Undefined, KindName: name}
+}
+
+func isKindTypeVar(kind ir.KindInfo) bool {
+	return kind.KindType == ir.Kind_Undefined && isTypeVar(kind.KindName)
+}
+
+func (b *blockBuilder) lookupTypeVar(name string) (ir.KindInfo, bool) {
+	for builder := b; builder != nil; builder = builder.parent {
+		if kind, ok := builder.typeVars[name]; ok {
+			return kind, true
+		}
+	}
+	return ir.KindInfo{}, false
 }
 
 func (b *blockBuilder) newLabel() int {
@@ -291,6 +315,10 @@ func (b *blockBuilder) readModuleMember(module *moduleInfo, name string) (int, e
 
 	if !module.public[name] {
 		return 0, fmt.Errorf("%w: %s", shared.ErrModuleMemberNotPublic, name)
+	}
+
+	if v.generic != nil {
+		return 0, fmt.Errorf("%w: %s", shared.ErrGenericFunctionValue, name)
 	}
 
 	v.depth = b.rootDepth()
@@ -449,11 +477,15 @@ func (b *blockBuilder) convertToKind(kind ir.KindInfo, valueReg int) (int, error
 }
 
 func containsFunctionKind(kind ir.KindInfo) bool {
-	return kindContainsFunction(kind, make(map[*ir.KindInfo]bool))
+	return kindContains(kind, func(k ir.KindInfo) bool { return k.KindType == ir.Kind_Function }, make(map[*ir.KindInfo]bool))
 }
 
-func kindContainsFunction(kind ir.KindInfo, checked map[*ir.KindInfo]bool) bool {
-	if kind.KindType == ir.Kind_Function {
+func containsTypeVarKind(kind ir.KindInfo) bool {
+	return kindContains(kind, isKindTypeVar, make(map[*ir.KindInfo]bool))
+}
+
+func kindContains(kind ir.KindInfo, matches func(ir.KindInfo) bool, checked map[*ir.KindInfo]bool) bool {
+	if matches(kind) {
 		return true
 	}
 
@@ -465,7 +497,7 @@ func kindContainsFunction(kind ir.KindInfo, checked map[*ir.KindInfo]bool) bool 
 	}
 
 	return slices.ContainsFunc(kind.Params, func(param ir.KindInfo) bool {
-		return kindContainsFunction(param, checked)
+		return kindContains(param, matches, checked)
 	})
 }
 
@@ -493,6 +525,7 @@ type variableInfo struct {
 	register int
 	mutable  bool
 	depth    int
+	generic  *genericFunction
 }
 
 func (c *Compiler) compileExprs(b *blockBuilder, exprs []Expr) (int, error) {
@@ -559,6 +592,9 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		}
 		if !ok {
 			return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotDefined, e.Label)
+		}
+		if varInfo.generic != nil {
+			return 0, fmt.Errorf("%w: %s", shared.ErrGenericFunctionValue, e.Label)
 		}
 		return b.readVariable(varInfo), nil
 	case VariableAssign:
@@ -651,7 +687,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	case BlockDefer:
 		return 0, shared.ErrFunctionLiteralNoType
 	case Call:
-		return c.compileCall(b, e)
+		return c.compileCall(b, e, ir.KindInfo{})
 	case DestructureAssign:
 		return c.compileDestructureAssign(b, e)
 	case ErrorPropagate:
@@ -779,6 +815,10 @@ func (c *Compiler) compileFunctionAssign(b *blockBuilder, assign VariableAssign)
 		return 0, fmt.Errorf("%w: %s", shared.ErrFunctionLiteralNoType, assign.Label)
 	}
 
+	if typeVarNames := b.unboundTypeVars(*assign.Annotation, nil); len(typeVarNames) != 0 {
+		return c.compileGenericFunctionAssign(b, assign, typeVarNames)
+	}
+
 	kind, err := b.resolveType(*assign.Annotation)
 	if err != nil {
 		return 0, err
@@ -806,7 +846,7 @@ func (c *Compiler) compileFunctionAssign(b *blockBuilder, assign VariableAssign)
 	var blockID int
 	switch value := assign.Value.(type) {
 	case BlockDefer:
-		blockID, err = c.compileFunctionBlock(b, *assign.Annotation, kind, value)
+		blockID, err = c.compileFunctionBlock(b, *assign.Annotation, kind, value, nil)
 		if err != nil {
 			return 0, fmt.Errorf("%w: function %s", err, assign.Label)
 		}
@@ -823,7 +863,7 @@ func (c *Compiler) compileFunctionAssign(b *blockBuilder, assign VariableAssign)
 	return functionReg, nil
 }
 
-func (c *Compiler) compileFunctionBlock(parent *blockBuilder, annotation TypeAnnotation, kind ir.KindInfo, body BlockDefer) (int, error) {
+func (c *Compiler) compileFunctionBlock(parent *blockBuilder, annotation TypeAnnotation, kind ir.KindInfo, body BlockDefer, typeVars map[string]ir.KindInfo) (int, error) {
 	blockID := len(c.program.Blocks)
 	c.program.Blocks = append(c.program.Blocks, ir.BlockInfo{})
 
@@ -833,7 +873,8 @@ func (c *Compiler) compileFunctionBlock(parent *blockBuilder, annotation TypeAnn
 			HasParent: true,
 			ParentID:  parent.block.BlockID,
 		},
-		parent: parent,
+		parent:   parent,
+		typeVars: typeVars,
 	}
 	b.pushScope()
 
@@ -957,7 +998,7 @@ func (c *Compiler) compileTailExpr(b *blockBuilder, expr Expr) (ir.KindInfo, int
 }
 
 func (c *Compiler) compileTailCall(b *blockBuilder, call Call) (ir.KindInfo, int, error) {
-	functionReg, argReg, functionKind, err := c.compileCallParts(b, call)
+	functionReg, argReg, functionKind, err := c.compileCallParts(b, call, b.block.ResultKind)
 	if err != nil {
 		return ir.KindInfo{}, 0, err
 	}
@@ -978,7 +1019,11 @@ func (c *Compiler) compileTailCall(b *blockBuilder, call Call) (ir.KindInfo, int
 	return calleeResultKind, resultReg, nil
 }
 
-func (c *Compiler) compileCallParts(b *blockBuilder, call Call) (int, int, ir.KindInfo, error) {
+func (c *Compiler) compileCallParts(b *blockBuilder, call Call, expectedKind ir.KindInfo) (int, int, ir.KindInfo, error) {
+	if generic, ok := b.lookupGeneric(call.Target); ok {
+		return c.compileGenericCallParts(b, generic, call.Args, expectedKind)
+	}
+
 	functionReg, err := c.compileExpr(b, call.Target)
 	if err != nil {
 		return 0, 0, ir.KindInfo{}, err
@@ -1032,6 +1077,10 @@ func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
 		b.addInstruction(ir.MakeInstructionToNumber(resultReg, argReg, shared.InvalidNumberErrorID))
 		return resultReg, nil
 	case "length":
+		if isKindTypeVar(b.getRegisterKind(argReg)) {
+			return 0, fmt.Errorf("%w: length", shared.ErrTypeVarOperation)
+		}
+
 		switch b.getRegisterKind(argReg).KindType {
 		case ir.Kind_String, ir.Kind_List, ir.Kind_Tuple, ir.Kind_Record, ir.Kind_Error, ir.Kind_Map:
 		default:
@@ -1052,12 +1101,12 @@ func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
 	return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, call)
 }
 
-func (c *Compiler) compileCall(b *blockBuilder, call Call) (int, error) {
+func (c *Compiler) compileCall(b *blockBuilder, call Call, expectedKind ir.KindInfo) (int, error) {
 	if isBuiltinCall(call) {
 		return c.compileBuiltinCall(b, call)
 	}
 
-	functionReg, argReg, functionKind, err := c.compileCallParts(b, call)
+	functionReg, argReg, functionKind, err := c.compileCallParts(b, call, expectedKind)
 	if err != nil {
 		return 0, err
 	}
@@ -1248,6 +1297,10 @@ func (c *Compiler) compileExprFor(b *blockBuilder, expr Expr, kind ir.KindInfo) 
 
 	if literal, ok := expr.(TupleLiteral); ok && kind.KindType == ir.Kind_Tuple {
 		return c.compileTypedTupleLiteral(b, literal, kind)
+	}
+
+	if call, ok := expr.(Call); ok {
+		return c.compileCall(b, call, kind)
 	}
 
 	return c.compileExpr(b, expr)
@@ -1465,6 +1518,14 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 		return b.resolveModuleType(t)
 	}
 
+	if isTypeVar(t.Name) {
+		kind, ok := b.lookupTypeVar(t.Name)
+		if !ok {
+			return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrUnknownTypeVar, t.Name)
+		}
+		return kind, nil
+	}
+
 	if t.Name == "function" {
 		return b.resolveFunctionType(t)
 	}
@@ -1494,6 +1555,9 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 	case "map":
 		if len(params) != 2 {
 			return ir.KindInfo{}, fmt.Errorf("%w: %s takes exactly 2 type parameters", shared.ErrInvalidTypeParams, t)
+		}
+		if containsTypeVarKind(params[0]) {
+			return ir.KindInfo{}, fmt.Errorf("%w: map key %s", shared.ErrTypeVarOperation, t)
 		}
 		if !ir.IsValidMapKeyKind(params[0]) {
 			return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrMapKeyKind, t)
@@ -1787,13 +1851,24 @@ func (b *blockBuilder) resolveRecordFieldKinds(field RecordField) ([]ir.KindInfo
 }
 
 func (b *blockBuilder) resolveUnionType(t TypeAnnotation) (ir.KindInfo, error) {
-	members := make([]ir.KindInfo, len(t.Members))
-	for i, m := range t.Members {
+	var members []ir.KindInfo
+	var typeVarMembers []ir.KindInfo
+	for _, m := range t.Members {
 		kind, err := b.resolveType(m)
 		if err != nil {
 			return ir.KindInfo{}, err
 		}
-		members[i] = kind
+
+		if !isTypeVar(m.Name) {
+			members = append(members, kind)
+			continue
+		}
+
+		if kind.KindType == ir.Kind_Union {
+			typeVarMembers = append(typeVarMembers, kind.Params...)
+		} else {
+			typeVarMembers = append(typeVarMembers, kind)
+		}
 	}
 
 	sortUnionMembers(members)
@@ -1804,6 +1879,17 @@ func (b *blockBuilder) resolveUnionType(t TypeAnnotation) (ir.KindInfo, error) {
 		}
 	}
 
+	for _, member := range typeVarMembers {
+		if !slices.ContainsFunc(members, func(existing ir.KindInfo) bool { return ir.IsSameKind(existing, member) }) {
+			members = append(members, member)
+		}
+	}
+
+	if len(members) == 1 {
+		return members[0], nil
+	}
+
+	sortUnionMembers(members)
 	return ir.MakeKindUnion(members), nil
 }
 
@@ -1874,6 +1960,10 @@ func (c *Compiler) compileMapLiteral(b *blockBuilder, literal MapLiteral) (int, 
 	valueKind, err := b.unifyKinds(valueRegs, shared.ErrMapMixedKinds)
 	if err != nil {
 		return 0, err
+	}
+
+	if containsTypeVarKind(keyKind) {
+		return 0, fmt.Errorf("%w: map key", shared.ErrTypeVarOperation)
 	}
 
 	if !ir.IsValidMapKeyKind(keyKind) {
@@ -2944,6 +3034,9 @@ func kindTypeName(kind ir.KindInfo) string {
 	case ir.Kind_None:
 		return "none"
 	default:
+		if isKindTypeVar(kind) {
+			return kind.KindName
+		}
 		return "unknown"
 	}
 }
@@ -3027,6 +3120,10 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	}
 
 	isEquality := operation.OperatorType == TokenType_DoubleEqual || operation.OperatorType == TokenType_NotEqual
+	if isEquality && (containsTypeVarKind(b.getRegisterKind(left)) || containsTypeVarKind(b.getRegisterKind(right))) {
+		return 0, fmt.Errorf("%w: %s", shared.ErrTypeVarOperation, operatorSymbols[operation.OperatorType])
+	}
+
 	if isEquality && containsFunctionKind(b.getRegisterKind(left)) {
 		return 0, shared.ErrFunctionNotComparable
 	}

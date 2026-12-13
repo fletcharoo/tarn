@@ -15,6 +15,262 @@ func Test_Run(t *testing.T) {
 		input    string
 		expected any
 	}{
+		"generic_identity": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				identity(5)
+				`,
+			expected: float64(5),
+		},
+		"generic_two_types": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				tostring(identity(5)) .. identity("a")
+				`,
+			expected: "5a",
+		},
+		"generic_sort_with_helper": {
+			input: `
+				sort function<xs list<*T>, less function<a *T, b *T -> bool> -> list<*T>> = [
+					sorted mutable list<*T>
+					each _, x in xs [
+						smaller mutable list<*T>
+						larger mutable list<*T>
+						each _, s in sorted [
+							match less(s, x) [
+								true (smaller = smaller .. {s})
+								false (larger = larger .. {s})
+							]
+						]
+						sorted = smaller .. {x} .. larger
+					]
+					sorted
+				]
+				lessNumber function<a number, b number -> bool> = [a < b]
+				{3, 1, 2}:sort(lessNumber)
+				`,
+			expected: []any{float64(1), float64(2), float64(3)},
+		},
+		"generic_map_binds_output_var": {
+			input: `
+				map function<xs list<*T>, f function<x *T -> *R> -> list<*R>> = [
+					result mutable list<*R>
+					each _, x in xs [
+						result = result .. {f(x)}
+					]
+					result
+				]
+				label function<n number -> string> = [tostring(n) .. "!"]
+				{1, 2}:map(label)
+				`,
+			expected: []any{"1!", "2!"},
+		},
+		"generic_infer_from_declaration": {
+			input: `
+				empty function<-> list<*T>> = [
+					xs list<*T>
+					xs
+				]
+				names list<string> = empty()
+				names .. {"a"}
+				`,
+			expected: []any{"a"},
+		},
+		"generic_infer_from_arg": {
+			input: `
+				empty function<-> list<*T>> = [
+					xs list<*T>
+					xs
+				]
+				count function<xs list<number> -> number> = [length(xs)]
+				count(empty())
+				`,
+			expected: float64(0),
+		},
+		"generic_infer_from_return": {
+			input: `
+				empty function<-> list<*T>> = [
+					xs list<*T>
+					xs
+				]
+				f function<-> list<string>> = [empty()]
+				length(f())
+				`,
+			expected: float64(0),
+		},
+		"generic_same_types_share_instance": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				identity(1) + identity(2)
+				`,
+			expected: float64(3),
+		},
+		"generic_recursion": {
+			input: `
+				repeat function<v *T, n number -> list<*T>> = [
+					match n [
+						0 {v}
+						_ {v} .. repeat(v, n - 1)
+					]
+				]
+				repeat("a", 2)
+				`,
+			expected: []any{"a", "a", "a"},
+		},
+		"generic_tail_call": {
+			input: `
+				last function<v *T, n number -> *T> = [
+					match n [
+						0 v
+						_ last(v, n - 1)
+					]
+				]
+				last("a", 100000)
+				`,
+			expected: "a",
+		},
+		"generic_closure_capture": {
+			input: `
+				suffix mutable = "!"
+				shout function<v *T -> string> = [tostring(v) .. suffix]
+				suffix = "?"
+				shout(1)
+				`,
+			expected: "1?",
+		},
+		"generic_call_in_match_arm": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				flag = true
+				a = match flag [
+					true identity(1)
+					false 2
+				]
+				a + identity(3)
+				`,
+			expected: float64(4),
+		},
+		"generic_call_in_loop": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				sum mutable = 0
+				each _, n in {1, 2, 3} [
+					sum = sum + identity(n)
+				]
+				sum
+				`,
+			expected: float64(6),
+		},
+		"generic_call_in_nested_function": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				f function<n number -> number> = [identity(n) + 1]
+				g function<s string -> string> = [identity(s)]
+				g(tostring(f(1)))
+				`,
+			expected: "2",
+		},
+		"generic_calls_generic": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				pair function<v *T -> tuple<*T, *T>> = [(identity(v), identity(v))]
+				pair("a")
+				`,
+			expected: []any{"a", "a"},
+		},
+		"generic_nested_generic": {
+			input: `
+				outer function<v *T -> list<*T>> = [
+					wrap function<w *U -> list<*U>> = [{w}]
+					wrap(v)
+				]
+				outer(1)
+				`,
+			expected: []any{float64(1)},
+		},
+		"generic_pipe": {
+			input: `
+				twice function<v *T -> list<*T>> = [{v, v}]
+				"a":twice()
+				`,
+			expected: []any{"a", "a"},
+		},
+		"generic_tuple_spread": {
+			input: `
+				swap function<a *T, b *R -> tuple<*R, *T>> = [(b, a)]
+				swap((1, "a"))
+				`,
+			expected: []any{"a", float64(1)},
+		},
+		"generic_union_output": {
+			input: `
+				errEmpty error = "empty"
+				first function<xs list<*T> -> *T or error> = [
+					match length(xs) [
+						0 errEmpty
+						_ xs.(0)
+					]
+				]
+				match first({"a"}) [
+					s string s
+					e error "error"
+				]
+				`,
+			expected: "a",
+		},
+		"generic_union_flatten": {
+			input: `
+				errEmpty error = "empty"
+				errBad error = "bad"
+				first function<xs list<*T> -> *T or error> = [
+					match length(xs) [
+						0 errEmpty
+						_ xs.(0)
+					]
+				]
+				results list<number or error> = {errBad}
+				match first(results) [
+					n number "number"
+					e error match [
+						e == errBad "bad"
+						_ "other"
+					]
+				]
+				`,
+			expected: "bad",
+		},
+		"generic_union_flatten_propagate": {
+			input: `
+				errBad error = "bad"
+				first function<xs list<*T> -> *T or error> = [xs.(0)]
+				f function<-> number or error> = [
+					n = first({1})?
+					n + 1
+				]
+				match f() [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(2),
+		},
+		"generic_tostring": {
+			input: `
+				show function<v *T -> string> = [tostring(v)]
+				show({1, 2})
+				`,
+			expected: "{1, 2}",
+		},
+		"generic_error_ids_shared_across_instances": {
+			input: `
+				fail function<v *T -> error> = [
+					errInner error = "inner"
+					errInner
+				]
+				fail(1) == fail("a")
+				`,
+			expected: true,
+		},
 		"enum_case_value": {
 			input: `
 				colors enum = [ red green blue ]
@@ -6500,12 +6756,139 @@ b"`,
 	}
 }
 
+func Test_Compile_GenericInstances(t *testing.T) {
+	testCases := map[string]struct {
+		input          string
+		expectedBlocks int
+	}{
+		"generic_never_called": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				1
+				`,
+			expectedBlocks: 1,
+		},
+		"generic_one_instance_per_type": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				a = identity(1) + identity(2)
+				identity("a")
+				`,
+			expectedBlocks: 3,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			block, err := frontend.Parse(frontend.NewLexer(tc.input))
+			require.NoError(t, err)
+			program, err := frontend.Compile(block, nil)
+			require.NoError(t, err)
+			assert.Len(t, program.Blocks, tc.expectedBlocks)
+		})
+	}
+}
+
 func Test_Run_Error(t *testing.T) {
 
 	testCases := map[string]struct {
 		input    string
 		expected error
 	}{
+		"generic_unknown_type_var": {
+			input: `
+				x list<*T>
+				1
+				`,
+			expected: shared.ErrUnknownTypeVar,
+		},
+		"generic_equal": {
+			input: `
+				same function<a *T, b *T -> bool> = [a == b]
+				1
+				`,
+			expected: shared.ErrTypeVarOperation,
+		},
+		"generic_equal_list": {
+			input: `
+				same function<a list<*T>, b list<*T> -> bool> = [a == b]
+				1
+				`,
+			expected: shared.ErrTypeVarOperation,
+		},
+		"generic_less_than": {
+			input: `
+				less function<a *T, b *T -> bool> = [a < b]
+				1
+				`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"generic_length": {
+			input: `
+				size function<a *T -> number> = [length(a)]
+				1
+				`,
+			expected: shared.ErrTypeVarOperation,
+		},
+		"generic_map_key": {
+			input: `
+				keyed function<k *T -> map<*T, number>> = [{k = 1}]
+				1
+				`,
+			expected: shared.ErrTypeVarOperation,
+		},
+		"generic_as_value": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				f = identity
+				1
+				`,
+			expected: shared.ErrGenericFunctionValue,
+		},
+		"generic_mutable": {
+			input: `
+				identity mutable function<v *T -> *T> = [v]
+				1
+				`,
+			expected: shared.ErrGenericFunctionMutable,
+		},
+		"generic_extern": {
+			input: `
+				identity function<v *T -> *T> = extern "identity"
+				1
+				`,
+			expected: shared.ErrGenericExtern,
+		},
+		"generic_arg_type_clash": {
+			input: `
+				pair function<a *T, b *T -> list<*T>> = [{a, b}]
+				pair(1, "a")
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"generic_cannot_infer": {
+			input: `
+				empty function<-> list<*T>> = [
+					xs list<*T>
+					xs
+				]
+				x = empty()
+				1
+				`,
+			expected: shared.ErrCannotInferTypeVar,
+		},
+		"generic_polymorphic_recursion": {
+			input: `
+				nest function<v *T, n number -> number> = [
+					match n [
+						0 0
+						_ nest({v}, n - 1)
+					]
+				]
+				nest(1, 3)
+				`,
+			expected: shared.ErrPolymorphicRecursion,
+		},
 		"string_invalid_escape": {
 			input:    `"\q"`,
 			expected: shared.ErrInvalidEscape,

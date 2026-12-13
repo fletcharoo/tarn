@@ -16,7 +16,7 @@ Language Design Guidelines:
 Buildin Rules:
 For a function to be considered a builtin it must match ALL of the following conditions:
 1. Tarn code can't express it (it needs runtime internals)
-2. It has to work on any type (Tarn has no generics)
+2. It has to work on any type
 3. It has to give byte-identical results on every backend (interpreted, compiled, embedded)
 
 `none` Rules:

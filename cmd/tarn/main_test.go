@@ -76,6 +76,34 @@ func Test_Execute(t *testing.T) {
 			},
 			expected: 8,
 		},
+		"public_generic_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					length(g.wrap(g.wrap(1)))
+					`,
+				"g/g.tarn": `
+					count number = 1
+					listOf function<v *T -> list<*T>> = [{v}]
+					wrap public function<v *T -> list<*T>> = [listOf(v)]
+					`,
+			},
+			expected: 1,
+		},
+		"public_generic_function_uses_module_import": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.pairWithTen("a").(1)
+					`,
+				"g/g.tarn": `
+					h = use "../h"
+					pairWithTen public function<v *T -> tuple<*T, number>> = [(v, h.ten)]
+					`,
+				"h/h.tarn": `ten public number = 10`,
+			},
+			expected: 10,
+		},
 		"public_value": {
 			files: map[string]string{
 				"main.tarn": `
