@@ -63,7 +63,6 @@ var (
 	ErrMatchNotExhaustive     = errors.New("match is not exhaustive; match must have a \"_\" arm or cover every case")
 	ErrMatchGuardNotBool      = errors.New("match guard is not of kind bool")
 	ErrMatchPatternKind       = errors.New("match pattern is not the same kind as the match subject")
-	ErrMatchArmKindMismatch   = errors.New("match arms have different kinds; every arm must result in the same kind")
 	ErrEachNotIterable        = errors.New("each subject is not of kind list, string, or map")
 	ErrEachRangeNotNumber     = errors.New("each range bounds are not of kind number")
 	ErrUnionTooFewKinds       = errors.New("union has too few kinds; unions must have at least 2 kinds")

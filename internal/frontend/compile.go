@@ -434,6 +434,10 @@ func (b *blockBuilder) convertToKind(kind ir.KindInfo, valueReg int) (int, error
 		return b.declareNever(kind), nil
 	}
 
+	if isUnionSubset(kind, valueKind) {
+		return b.widenUnion(kind, valueReg), nil
+	}
+
 	if !isUnionMember(kind, valueKind) {
 		return 0, shared.ErrTypeMismatch
 	}
@@ -461,6 +465,16 @@ func kindContainsFunction(kind ir.KindInfo, checked map[*ir.KindInfo]bool) bool 
 
 	return slices.ContainsFunc(kind.Params, func(param ir.KindInfo) bool {
 		return kindContainsFunction(param, checked)
+	})
+}
+
+func isUnionSubset(unionKind, kind ir.KindInfo) bool {
+	if unionKind.KindType != ir.Kind_Union || kind.KindType != ir.Kind_Union {
+		return false
+	}
+
+	return !slices.ContainsFunc(kind.Params, func(member ir.KindInfo) bool {
+		return !isUnionMember(unionKind, member)
 	})
 }
 
@@ -1949,6 +1963,17 @@ func withUnionMember(kind ir.KindInfo, memberKind ir.KindInfo) ir.KindInfo {
 	return ir.MakeKindUnion(members)
 }
 
+func mergeKinds(kind ir.KindInfo, otherKind ir.KindInfo) ir.KindInfo {
+	if otherKind.KindType != ir.Kind_Union {
+		return withUnionMember(kind, otherKind)
+	}
+
+	for _, member := range otherKind.Params {
+		kind = withUnionMember(kind, member)
+	}
+	return kind
+}
+
 func (c *Compiler) compileMapGet(b *blockBuilder, mapReg int, keyExpr Expr) (int, error) {
 	mapKind := b.getRegisterKind(mapReg)
 	keyReg, err := c.compileValueAs(b, keyExpr, mapKind.Params[0])
@@ -1969,7 +1994,7 @@ func (c *Compiler) compileMapGet(b *blockBuilder, mapReg int, keyExpr Expr) (int
 	b.addInstruction(ir.MakeInstructionJumpIf(hasReg, foundLabel, missingLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(foundLabel))
 	b.addInstruction(ir.MakeInstructionMapGet(mapReg, valueReg, keyReg))
-	foundReg, err := b.widenToKind(resultKind, valueReg)
+	foundReg, err := b.convertToKind(resultKind, valueReg)
 	if err != nil {
 		return 0, err
 	}
@@ -1987,12 +2012,8 @@ func (c *Compiler) compileMapGet(b *blockBuilder, mapReg int, keyExpr Expr) (int
 	return resultReg, nil
 }
 
-func (b *blockBuilder) widenToKind(kind ir.KindInfo, valueReg int) (int, error) {
+func (b *blockBuilder) widenUnion(kind ir.KindInfo, valueReg int) int {
 	valueKind := b.getRegisterKind(valueReg)
-	if valueKind.KindType != ir.Kind_Union || ir.IsSameKind(kind, valueKind) {
-		return b.convertToKind(kind, valueReg)
-	}
-
 	widenedReg := b.declareRegister(ir.Value{Kind: kind})
 	endLabel := b.newLabel()
 	for i, member := range valueKind.Params {
@@ -2012,7 +2033,7 @@ func (b *blockBuilder) widenToKind(kind ir.KindInfo, valueReg int) (int, error) 
 		b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
 	}
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
-	return widenedReg, nil
+	return widenedReg
 }
 
 func (c *Compiler) compileTupleLiteral(b *blockBuilder, tuple TupleLiteral) (int, error) {
@@ -2336,9 +2357,9 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 		return 0, err
 	}
 
-	resultReg := -1
 	neverReg := -1
-	endLabel := b.newLabel()
+	var armRegs, armLabels []int
+	var resultKind ir.KindInfo
 	for _, arm := range match.Arms {
 		nextLabel := b.newLabel()
 		if err := c.compileMatchArmEntry(b, arm, subjectReg, nextLabel); err != nil {
@@ -2356,17 +2377,34 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 			continue
 		}
 
-		if resultReg == -1 {
-			resultReg = b.declareRegister(ir.Value{Kind: b.getRegisterKind(bodyReg)})
+		if len(armRegs) == 0 {
+			resultKind = b.getRegisterKind(bodyReg)
+		} else {
+			resultKind = mergeKinds(resultKind, b.getRegisterKind(bodyReg))
 		}
 
-		if !ir.IsSameKind(b.getRegisterKind(resultReg), b.getRegisterKind(bodyReg)) {
-			return 0, shared.ErrMatchArmKindMismatch
-		}
-
-		b.addInstruction(ir.MakeInstructionCopy(resultReg, bodyReg))
-		b.addInstruction(ir.MakeInstructionJump(endLabel))
+		armLabel := b.newLabel()
+		armRegs = append(armRegs, bodyReg)
+		armLabels = append(armLabels, armLabel)
+		b.addInstruction(ir.MakeInstructionJump(armLabel))
 		b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
+	}
+	b.addInstruction(ir.MakeInstructionUnreachable())
+
+	resultReg := -1
+	if len(armRegs) != 0 {
+		resultReg = b.declareRegister(ir.Value{Kind: resultKind})
+	}
+
+	endLabel := b.newLabel()
+	for i, armReg := range armRegs {
+		b.addInstruction(ir.MakeInstructionLineLabel(armLabels[i]))
+		convertedReg, err := b.convertToKind(resultKind, armReg)
+		if err != nil {
+			return 0, err
+		}
+		b.addInstruction(ir.MakeInstructionCopy(resultReg, convertedReg))
+		b.addInstruction(ir.MakeInstructionJump(endLabel))
 	}
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
 
@@ -2391,8 +2429,7 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 		return ir.KindInfo{}, 0, err
 	}
 
-	var matchKind ir.KindInfo
-	hasMatchKind := false
+	hasResult := false
 	neverReg := -1
 	for _, arm := range match.Arms {
 		nextLabel := b.newLabel()
@@ -2400,7 +2437,7 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 			return ir.KindInfo{}, 0, err
 		}
 
-		armKind, armReg, err := c.compileTailMatchArmBody(b, arm, subjectReg)
+		_, armReg, err := c.compileTailMatchArmBody(b, arm, subjectReg)
 		if err != nil {
 			return ir.KindInfo{}, 0, err
 		}
@@ -2411,15 +2448,7 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 			continue
 		}
 
-		if !hasMatchKind {
-			matchKind = armKind
-			hasMatchKind = true
-		}
-
-		if !ir.IsSameKind(matchKind, armKind) {
-			return ir.KindInfo{}, 0, shared.ErrMatchArmKindMismatch
-		}
-
+		hasResult = true
 		if armReg != -1 {
 			b.addInstruction(ir.MakeInstructionExit(armReg))
 		}
@@ -2435,11 +2464,11 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 		return ir.KindInfo{}, 0, shared.ErrMatchNotExhaustive
 	}
 
-	if !hasMatchKind {
+	if !hasResult {
 		return b.block.ResultKind, neverReg, nil
 	}
 
-	return matchKind, -1, nil
+	return b.block.ResultKind, -1, nil
 }
 
 func (c *Compiler) compileMatchCondition(b *blockBuilder, arm MatchArm, subjectReg int) (int, error) {
@@ -2727,7 +2756,7 @@ func (b *blockBuilder) compileEachResult(ranReg int, bodyReg int) (int, error) {
 
 	b.addInstruction(ir.MakeInstructionJumpIf(ranReg, ranLabel, emptyLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(ranLabel))
-	lastReg, err := b.widenToKind(resultKind, bodyReg)
+	lastReg, err := b.convertToKind(resultKind, bodyReg)
 	if err != nil {
 		return 0, err
 	}

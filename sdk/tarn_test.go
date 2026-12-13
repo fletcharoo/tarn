@@ -526,6 +526,149 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(18),
 		},
+		"match_mixed_arms_first": {
+			input: `
+				match 1 [
+					1 "one"
+					_ 0
+				]
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "one"},
+		},
+		"match_mixed_arms_default": {
+			input: `
+				match 2 [
+					1 "one"
+					_ 0
+				]
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(0)},
+		},
+		"match_mixed_arms_flatten_union": {
+			input: `
+				x = match 1 [
+					1 tonumber("5")
+					_ "none"
+				]
+				match x [
+					n number n * 2
+					s string 0
+					e error -1
+				]
+				`,
+			expected: float64(10),
+		},
+		"match_mixed_arms_duplicate_kinds": {
+			input: `
+				x = match 2 [
+					1 1
+					2 tonumber("7")
+					_ 3
+				]
+				y number or error = x
+				y
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: float64(7)},
+		},
+		"match_mixed_arms_never_arm": {
+			input: `
+				r = match 1 [
+					0 panic("zero")
+					1 "a"
+					_ true
+				]
+				match r [
+					s string 1
+					b bool 2
+				]
+				`,
+			expected: float64(1),
+		},
+		"match_mixed_arms_guard": {
+			input: `
+				n = 5
+				match [
+					n < 0 "negative"
+					_ n
+				]
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(5)},
+		},
+		"match_mixed_arms_type_match": {
+			input: `
+				x = match 2 [
+					1 "a"
+					_ 2
+				]
+				match x [
+					s string s
+					n number tostring(n)
+				]
+				`,
+			expected: "2",
+		},
+		"tail_match_mixed_arms": {
+			input: `
+				f function<n number -> number or string> = [
+					match n [
+						0 "zero"
+						_ n
+					]
+				]
+				(f(0), f(3))
+				`,
+			expected: []any{shared.UnionValue{Tag: 0, Value: "zero"}, shared.UnionValue{Tag: 1, Value: float64(3)}},
+		},
+		"union_widen_annotated_binding": {
+			input: `
+				v number or string or bool = match 2 [
+					1 "a"
+					_ 2
+				]
+				v
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(2)},
+		},
+		"union_widen_tail_call": {
+			input: `
+				g function<-> number or error> = [tonumber("4")]
+				f function<-> number or string or error> = [g()]
+				f()
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(4)},
+		},
+		"union_widen_argument": {
+			input: `
+				f function<v number or string or bool -> number> = [
+					match v [
+						b bool 0
+						n number n
+						s string 2
+					]
+				]
+				x number or string = "hi"
+				f(x)
+				`,
+			expected: float64(2),
+		},
+		"union_widen_record_field": {
+			input: `
+				item record = [value number or string or bool]
+				x number or string = "a"
+				i item = {value=x}
+				i.value
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: "a"},
+		},
+		"union_widen_mutable_reassign": {
+			input: `
+				v mutable number or string or bool = true
+				x number or string = 3
+				v = x
+				v
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(3)},
+		},
 		"each_result_last_value": {
 			input: `
 				each i in 1 to 3 [
@@ -6338,15 +6481,6 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrMatchPatternKind,
 		},
-		"match_arm_kind_mismatch": {
-			input: `
-				match 1 [
-					1 2
-					_ "a"
-				]
-				`,
-			expected: shared.ErrMatchArmKindMismatch,
-		},
 		"match_arm_scope": {
 			input: `
 				match 1 [
@@ -6993,16 +7127,6 @@ func Test_Run_Error(t *testing.T) {
 				n
 				`,
 			expected: shared.ErrVariableNotDefined,
-		},
-		"match_union_arm_kind_mismatch": {
-			input: `
-				x string or number = 1
-				match x [
-					n number n
-					s string s
-				]
-				`,
-			expected: shared.ErrMatchArmKindMismatch,
 		},
 		"declare_immutable_assign": {
 			input: `
@@ -8519,17 +8643,33 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrVariableNotDefined,
 		},
-		"tail_match_arm_kind_mismatch": {
+		"match_mixed_arms_annotation_not_union": {
+			input: `
+				w number = match 1 [
+					1 "a"
+					_ 2
+				]
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"union_widen_missing_member": {
+			input: `
+				x number or string = 1
+				y number or bool = x
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"tail_match_arm_not_in_result": {
 			input: `
 				f function<n number -> number or string> = [
 					match n [
 						0 1
-						_ "a"
+						_ true
 					]
 				]
 				f(0)
 				`,
-			expected: shared.ErrMatchArmKindMismatch,
+			expected: shared.ErrTypeMismatch,
 		},
 		"tail_match_not_exhaustive": {
 			input: `
