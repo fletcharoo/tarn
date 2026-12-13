@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/fletcharoo/tarn/internal/shared"
@@ -16,6 +18,7 @@ var numberFormat = regexp.MustCompile(`^(-?[0-9]+(\.[0-9]+)?|nan|inf|-inf)$`)
 type frame struct {
 	registers []Value
 	parent    *frame
+	mu        sync.Mutex
 }
 
 func (f *frame) ancestor(depth int) *frame {
@@ -27,10 +30,39 @@ func (f *frame) ancestor(depth int) *frame {
 }
 
 func (p *Program) Run() any {
+	p.concurrent = &atomic.Bool{}
 	return p.runBlock(p.Blocks[0], nil, nil)
 }
 
+func (p *Program) lockFrame(f *frame) *frame {
+	if p.concurrent == nil || !p.concurrent.Load() {
+		return nil
+	}
+	f.mu.Lock()
+	return f
+}
+
+func unlockFrame(held *frame) *frame {
+	if held != nil {
+		held.mu.Unlock()
+	}
+	return nil
+}
+
+func isSelfLockingOpcode(op opcode) bool {
+	switch op {
+	case Opcode_Call, Opcode_Wait, Opcode_OuterGet, Opcode_OuterSet:
+		return true
+	}
+	return false
+}
+
 func (p *Program) runBlock(b BlockInfo, arg any, parent *frame) any {
+	var held *frame
+	defer func() {
+		unlockFrame(held)
+	}()
+
 blockLoop:
 	for {
 		if b.IsExtern {
@@ -53,6 +85,9 @@ blockLoop:
 
 		for pc := 0; pc < len(b.Instructions); pc++ {
 			instr := b.Instructions[pc]
+			if !isSelfLockingOpcode(instr.Type) {
+				held = p.lockFrame(current)
+			}
 
 			switch instr.Type {
 			case Opcode_Exit:
@@ -203,6 +238,7 @@ blockLoop:
 			case Opcode_FunctionNew:
 				b.Registers[instr.Param1].Value = FunctionValue{BlockID: instr.Param2, Env: current}
 			case Opcode_Call:
+				held = p.lockFrame(current)
 				function, ok := b.Registers[instr.Param2].Value.(FunctionValue)
 				if !ok {
 					panic(shared.ErrFunctionNotSet)
@@ -212,7 +248,9 @@ blockLoop:
 				if instr.Param3 != -1 {
 					arg = b.Registers[instr.Param3].Value
 				}
+				held = unlockFrame(held)
 				result := p.runBlock(p.Blocks[function.BlockID], arg, function.Env)
+				held = p.lockFrame(current)
 				b.Registers[instr.Param1].Value = shared.DeepCopy(result)
 			case Opcode_TailCall:
 				function, ok := b.Registers[instr.Param1].Value.(FunctionValue)
@@ -227,7 +265,29 @@ blockLoop:
 				b = p.Blocks[function.BlockID]
 				arg = nextArg
 				parent = function.Env
+				held = unlockFrame(held)
 				continue blockLoop
+			case Opcode_Spawn:
+				function, ok := b.Registers[instr.Param2].Value.(FunctionValue)
+				if !ok {
+					panic(shared.ErrFunctionNotSet)
+				}
+
+				var arg any
+				if instr.Param3 != -1 {
+					arg = shared.DeepCopy(b.Registers[instr.Param3].Value)
+				}
+				routine := &RoutineValue{done: make(chan struct{})}
+				b.Registers[instr.Param1].Value = routine
+				held = unlockFrame(held)
+				p.startRoutine(routine, function, arg)
+			case Opcode_Wait:
+				held = p.lockFrame(current)
+				source := b.Registers[instr.Param2]
+				held = unlockFrame(held)
+				waited := waitAll(b.Registers[instr.Param1].Kind, source.Kind, source.Value)
+				held = p.lockFrame(current)
+				b.Registers[instr.Param1].Value = waited
 			case Opcode_Unreachable:
 				panic(shared.ErrUnreachable)
 			case Opcode_ToString:
@@ -291,13 +351,20 @@ blockLoop:
 				index := int(b.Registers[instr.Param3].Value.(float64))
 				b.Registers[instr.Param2].Value = b.Registers[instr.Param1].Value.(shared.MapValue).Values[index]
 			case Opcode_OuterGet:
-				value := current.ancestor(instr.Param2).registers[instr.Param3].Value
-				b.Registers[instr.Param1].Value = shared.DeepCopy(value)
+				ancestor := current.ancestor(instr.Param2)
+				held = p.lockFrame(ancestor)
+				value := shared.DeepCopy(ancestor.registers[instr.Param3].Value)
+				held = unlockFrame(held)
+				held = p.lockFrame(current)
+				b.Registers[instr.Param1].Value = value
 			case Opcode_OuterSet:
-				value := b.Registers[instr.Param3].Value
-				current.ancestor(instr.Param1).registers[instr.Param2].Value = shared.DeepCopy(value)
+				held = p.lockFrame(current)
+				value := shared.DeepCopy(b.Registers[instr.Param3].Value)
+				held = unlockFrame(held)
+				ancestor := current.ancestor(instr.Param1)
+				held = p.lockFrame(ancestor)
+				ancestor.registers[instr.Param2].Value = value
 			case Opcode_LineLabel:
-				continue
 			case Opcode_Jump:
 				pc = b.LineLabels[instr.Param1]
 			case Opcode_JumpIf:
@@ -308,10 +375,80 @@ blockLoop:
 					pc = b.LineLabels[instr.Param3]
 				}
 			}
+			held = unlockFrame(held)
 		}
 
 		return nil
 	}
+}
+
+func (p *Program) startRoutine(routine *RoutineValue, function FunctionValue, arg any) {
+	p.concurrent.Store(true)
+	go func() {
+		defer close(routine.done)
+		defer func() {
+			routine.panicValue = recover()
+		}()
+		routine.result = p.runBlock(p.Blocks[function.BlockID], arg, function.Env)
+	}()
+}
+
+func waitAll(waitedKind, kind KindInfo, value any) any {
+	var panics []any
+	result := waitValue(waitedKind, kind, value, &panics)
+	if len(panics) != 0 {
+		panic(panics[0])
+	}
+	return result
+}
+
+func waitValue(waitedKind, kind KindInfo, value any, panics *[]any) any {
+	switch kind.KindType {
+	case Kind_Routine:
+		routine := value.(*RoutineValue)
+		<-routine.done
+		if routine.panicValue != nil {
+			*panics = append(*panics, routine.panicValue)
+		}
+		return shared.DeepCopy(routine.result)
+	case Kind_List:
+		items := value.([]any)
+		waitedItems := make([]any, len(items))
+		for i, item := range items {
+			waitedItems[i] = waitValue(waitedKind.Params[0], kind.Params[0], item, panics)
+		}
+		return waitedItems
+	case Kind_Tuple:
+		items := value.([]any)
+		waitedItems := make([]any, len(items))
+		for i, item := range items {
+			waitedItems[i] = waitValue(waitedKind.Params[i], kind.Params[i], item, panics)
+		}
+		return waitedItems
+	case Kind_Map:
+		waitedMap := shared.DeepCopy(value).(shared.MapValue)
+		for i, item := range value.(shared.MapValue).Values {
+			waitedMap.Values[i] = waitValue(waitedKind.Params[1], kind.Params[1], item, panics)
+		}
+		return waitedMap
+	case Kind_Union:
+		unionValue := value.(shared.UnionValue)
+		memberKind := kind.Params[unionValue.Tag]
+		if waitedKind.KindType != Kind_Union {
+			return waitValue(waitedKind, memberKind, unionValue.Value, panics)
+		}
+
+		waitedMemberKind := WaitedKind(memberKind)
+		if waitedMemberKind.KindType != Kind_Union {
+			tag := unorderedUnionMemberIndex(waitedKind, waitedMemberKind)
+			return shared.UnionValue{Tag: tag, Value: waitValue(waitedKind.Params[tag], memberKind, unionValue.Value, panics)}
+		}
+
+		innerValue := waitValue(waitedMemberKind, memberKind, unionValue.Value, panics).(shared.UnionValue)
+		tag := unorderedUnionMemberIndex(waitedKind, waitedMemberKind.Params[innerValue.Tag])
+		return shared.UnionValue{Tag: tag, Value: innerValue.Value}
+	}
+	return value
 }
 
 func formatValue(kind KindInfo, value any, nested bool) string {

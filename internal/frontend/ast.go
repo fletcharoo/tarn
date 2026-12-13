@@ -35,6 +35,7 @@ const (
 	ExprType_UseModule
 	ExprType_MapLiteral
 	ExprType_EnumDefinition
+	ExprType_Spawn
 )
 
 type Expr interface {
@@ -72,6 +73,7 @@ func (ExternError) Type() int       { return ExprType_ExternError }
 func (UseModule) Type() int         { return ExprType_UseModule }
 func (MapLiteral) Type() int        { return ExprType_MapLiteral }
 func (EnumDefinition) Type() int    { return ExprType_EnumDefinition }
+func (Spawn) Type() int             { return ExprType_Spawn }
 
 type BlockEval struct {
 	Expressions []Expr
@@ -315,6 +317,10 @@ type ErrorPropagate struct {
 }
 
 type Break struct{}
+
+type Spawn struct {
+	Call Call
+}
 
 type ExternFunction struct {
 	Name string

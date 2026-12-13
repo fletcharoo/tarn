@@ -72,6 +72,7 @@ const (
 	TokenType_Extern
 	TokenType_Public
 	TokenType_Break
+	TokenType_Spawn
 )
 
 type Token struct {
@@ -136,6 +137,7 @@ var (
 		TokenType_Extern:             "Extern",
 		TokenType_Public:             "Public",
 		TokenType_Break:              "Break",
+		TokenType_Spawn:              "Spawn",
 	}
 
 	TokenTypeSymbolMap map[string]Token = map[string]Token{
@@ -188,6 +190,7 @@ var (
 		"extern":  {Type: TokenType_Extern},
 		"public":  {Type: TokenType_Public},
 		"break":   {Type: TokenType_Break},
+		"spawn":   {Type: TokenType_Spawn},
 	}
 
 	ErrInvalidRune      = errors.New("invalid rune")

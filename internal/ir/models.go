@@ -1,6 +1,11 @@
 package ir
 
-import "github.com/fletcharoo/tarn/internal/shared"
+import (
+	"slices"
+	"sync/atomic"
+
+	"github.com/fletcharoo/tarn/internal/shared"
+)
 
 // Instructions
 type opcode int
@@ -63,6 +68,8 @@ const (
 	Opcode_MapGet
 	Opcode_MapKeyAt
 	Opcode_MapValueAt
+	Opcode_Spawn
+	Opcode_Wait
 )
 
 type Instruction struct {
@@ -305,6 +312,14 @@ func MakeInstructionMapValueAt(param1, param2, param3 int) Instruction {
 	return makeInstruction(Opcode_MapValueAt, param1, param2, param3)
 }
 
+func MakeInstructionSpawn(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_Spawn, param1, param2, param3)
+}
+
+func MakeInstructionWait(param1, param2 int) Instruction {
+	return makeInstruction(Opcode_Wait, param1, param2, 0)
+}
+
 // Values
 type kindType int
 
@@ -322,6 +337,7 @@ const (
 	Kind_Map
 	Kind_Enum
 	Kind_None
+	Kind_Routine
 )
 
 type KindInfo struct {
@@ -452,6 +468,80 @@ func MakeKindNone() KindInfo {
 	}
 }
 
+func MakeKindRoutine(resultKind KindInfo) KindInfo {
+	return KindInfo{
+		KindType: Kind_Routine,
+		Params:   []KindInfo{resultKind},
+	}
+}
+
+func WaitedKind(kind KindInfo) KindInfo {
+	switch kind.KindType {
+	case Kind_Routine:
+		return kind.Params[0]
+	case Kind_List, Kind_Map, Kind_Tuple:
+		params := make([]KindInfo, len(kind.Params))
+		for i, param := range kind.Params {
+			params[i] = WaitedKind(param)
+		}
+		return KindInfo{KindType: kind.KindType, Params: params}
+	case Kind_Union:
+		members := make([]KindInfo, 0, len(kind.Params))
+		for _, member := range kind.Params {
+			waitedMember := WaitedKind(member)
+			waitedMembers := []KindInfo{waitedMember}
+			if waitedMember.KindType == Kind_Union {
+				waitedMembers = waitedMember.Params
+			}
+			for _, waitedMember := range waitedMembers {
+				if !slices.ContainsFunc(members, func(m KindInfo) bool { return isSameKindUnordered(m, waitedMember) }) {
+					members = append(members, waitedMember)
+				}
+			}
+		}
+		if len(members) == 1 {
+			return members[0]
+		}
+		return MakeKindUnion(members)
+	}
+	return kind
+}
+
+func IsWaitedKind(waited, source KindInfo) bool {
+	return isSameKindUnordered(waited, WaitedKind(source))
+}
+
+func isSameKindUnordered(k1, k2 KindInfo) bool {
+	switch k1.KindType {
+	case Kind_Union, Kind_List, Kind_Map, Kind_Tuple, Kind_Routine:
+		if k1.KindType != k2.KindType || len(k1.Params) != len(k2.Params) {
+			return false
+		}
+	default:
+		return IsSameKind(k1, k2)
+	}
+
+	if k1.KindType == Kind_Union {
+		for _, member := range k1.Params {
+			if !slices.ContainsFunc(k2.Params, func(other KindInfo) bool { return isSameKindUnordered(member, other) }) {
+				return false
+			}
+		}
+		return true
+	}
+
+	for i := range k1.Params {
+		if !isSameKindUnordered(k1.Params[i], k2.Params[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func unorderedUnionMemberIndex(unionKind, memberKind KindInfo) int {
+	return slices.IndexFunc(unionKind.Params, func(member KindInfo) bool { return isSameKindUnordered(member, memberKind) })
+}
+
 func MakeKindEnum(kindName string, caseNames []string) KindInfo {
 	cases := make([]KindInfo, len(caseNames))
 	for i, caseName := range caseNames {
@@ -471,7 +561,7 @@ func IsValidMapKeyKind(kind KindInfo) bool {
 
 func isValidMapKeyKind(kind KindInfo, checking map[*KindInfo]bool) bool {
 	switch kind.KindType {
-	case Kind_Function, Kind_Error, Kind_Map:
+	case Kind_Function, Kind_Error, Kind_Map, Kind_Routine:
 		return false
 	}
 
@@ -663,6 +753,12 @@ type FunctionValue struct {
 	Env     *frame
 }
 
+type RoutineValue struct {
+	done       chan struct{}
+	result     any
+	panicValue any
+}
+
 func MakeValueFunction(functionKind KindInfo) Value {
 	return Value{
 		Kind:  functionKind,
@@ -702,5 +798,6 @@ func (i *Instructions) Add(instr Instruction) int {
 
 // Program
 type Program struct {
-	Blocks []BlockInfo
+	Blocks     []BlockInfo
+	concurrent *atomic.Bool
 }

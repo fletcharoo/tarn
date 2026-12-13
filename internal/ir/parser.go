@@ -196,6 +196,8 @@ func (p *Parser) parseBlock() BlockInfo {
 					b.Declarations = append(b.Declarations, MakeValueEnum(localKind, caseIndex))
 				case Kind_None:
 					b.Declarations = append(b.Declarations, MakeValueNone())
+				case Kind_Routine:
+					b.Declarations = append(b.Declarations, Value{Kind: localKind})
 				default:
 					p.fail(shared.ErrUnsupportedKind, localKind.KindType)
 				}
@@ -476,6 +478,18 @@ func (p *Parser) parseBlock() BlockInfo {
 			p2 := p.parseRegisterLabel()
 			p3 := p.parseRegisterLabel()
 			b.Instructions.Add(MakeInstructionMapValueAt(p1, p2, p3))
+		case TokenType_Spawn:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			p3 := -1
+			if p.check(TokenType_RegisterLabel) {
+				p3 = p.parseRegisterLabel()
+			}
+			b.Instructions.Add(MakeInstructionSpawn(p1, p2, p3))
+		case TokenType_Wait:
+			p1 := p.parseRegisterLabel()
+			p2 := p.parseRegisterLabel()
+			b.Instructions.Add(MakeInstructionWait(p1, p2))
 		case TokenType_Identifier:
 			p.fail(shared.ErrUnknownOpcode, tok.Value)
 		default:
@@ -503,6 +517,11 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 		subKind := p.parseKind(p.next().Type)
 		p.expect(TokenType_RightPointy, shared.ErrUnexpectedToken)
 		return MakeKindList(subKind)
+	case TokenType_RoutineType:
+		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
+		resultKind := p.parseKind(p.next().Type)
+		p.expect(TokenType_RightPointy, shared.ErrUnexpectedToken)
+		return MakeKindRoutine(resultKind)
 	case TokenType_MapType:
 		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
 		subKinds := make([]KindInfo, 0)

@@ -395,6 +395,22 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			b.expectSameKind(b.ResultKind, resultKind, shared.ErrTailCallResultKind, instr.Param1)
 
 			b.checkCallArg(instr.Param1, instr.Param2)
+		case Opcode_Spawn:
+			function := b.getDeclaration(instr.Param2)
+			b.expectKind(function.Kind.KindType, Kind_Function, shared.ErrRegisterNotFunction, instr.Param2)
+
+			to := b.getDeclaration(instr.Param1)
+			b.expectKind(to.Kind.KindType, Kind_Routine, shared.ErrRegisterNotRoutine, instr.Param1)
+			resultKind := function.Kind.Params[len(function.Kind.Params)-1]
+			b.expectSameKind(to.Kind.Params[0], resultKind, shared.ErrRegisterNotResultKind, instr.Param2, instr.Param1)
+
+			b.checkCallArg(instr.Param2, instr.Param3)
+		case Opcode_Wait:
+			to := b.getDeclaration(instr.Param1)
+			from := b.getDeclaration(instr.Param2)
+			if !IsWaitedKind(to.Kind, from.Kind) {
+				b.fail(shared.ErrRegisterNotWaitedKind, instr.Param1, instr.Param2)
+			}
 		case Opcode_OuterGet:
 			to := b.getDeclaration(instr.Param1)
 			from := b.getOuterDeclaration(blocks, instr.Param2, instr.Param3)

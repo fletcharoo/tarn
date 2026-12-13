@@ -8403,3 +8403,343 @@ func Test_ir_ExternPanic(t *testing.T) {
 	require.NoError(t, err)
 	assert.PanicsWithValue(t, shared.ProgramPanic{Message: "host failed"}, func() { program.Run() })
 }
+
+const routineDoubleBlock = `
+					start @1
+					  result num
+					  param num
+					  parent @0
+					  local 2
+					  mul %1 %0 %1
+					  exit %1
+					end
+`
+
+func Test_ir_Routine(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected any
+	}{
+		"spawn_wait": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local 3
+					  local routine<num>
+					  local num
+					  func_new %0 @1
+					  spawn %2 %0 %1
+					  wait %3 %2
+					  exit %3
+					end
+			` + routineDoubleBlock,
+			expected: float64(6),
+		},
+		"spawn_no_param": {
+			input: `
+					start @0
+					  result num
+					  local func<num>
+					  local routine<num>
+					  local num
+					  func_new %0 @1
+					  spawn %1 %0
+					  wait %2 %1
+					  exit %2
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local 7
+					  exit %0
+					end
+			`,
+			expected: float64(7),
+		},
+		"wait_list": {
+			input: `
+					start @0
+					  result list<num>
+					  local func<num, num>
+					  local 1
+					  local 2
+					  local routine<num>
+					  local routine<num>
+					  local list<routine<num>>
+					  local list<num>
+					  func_new %0 @1
+					  spawn %3 %0 %1
+					  spawn %4 %0 %2
+					  list_new %5
+					  list_add %5 %3
+					  list_add %5 %4
+					  wait %6 %5
+					  exit %6
+					end
+			` + routineDoubleBlock,
+			expected: []any{float64(2), float64(4)},
+		},
+		"wait_tuple": {
+			input: `
+					start @0
+					  result tuple<num, num>
+					  local func<num, num>
+					  local 1
+					  local 2
+					  local routine<num>
+					  local tuple<routine<num>, num>
+					  local tuple<num, num>
+					  local 0
+					  local 1
+					  func_new %0 @1
+					  spawn %3 %0 %1
+					  tuple_new %4
+					  tuple_set %4 %6 %3
+					  tuple_set %4 %7 %2
+					  wait %5 %4
+					  exit %5
+					end
+			` + routineDoubleBlock,
+			expected: []any{float64(2), float64(2)},
+		},
+		"wait_map": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local 5
+					  local routine<num>
+					  local map<str, routine<num>>
+					  local map<str, num>
+					  local "a"
+					  local num
+					  func_new %0 @1
+					  spawn %2 %0 %1
+					  map_new %3
+					  map_set %3 %5 %2
+					  wait %4 %3
+					  map_get %4 %6 %5
+					  exit %6
+					end
+			` + routineDoubleBlock,
+			expected: float64(10),
+		},
+		"wait_union_retags": {
+			input: `
+					start @0
+					  result union<none, num>
+					  local func<num, num>
+					  local 4
+					  local routine<num>
+					  local union<routine<num>, none>
+					  local union<none, num>
+					  func_new %0 @1
+					  spawn %2 %0 %1
+					  union_set %3 %2
+					  wait %4 %3
+					  exit %4
+					end
+			` + routineDoubleBlock,
+			expected: shared.UnionValue{Tag: 1, Value: float64(8)},
+		},
+		"wait_union_flattens_routine_result_union": {
+			input: `
+					start @0
+					  result union<str, num, none>
+					  local func<union<num, none>>
+					  local routine<union<num, none>>
+					  local union<str, routine<union<num, none>>>
+					  local union<str, num, none>
+					  func_new %0 @1
+					  spawn %1 %0
+					  union_set %2 %1
+					  wait %3 %2
+					  exit %3
+					end
+
+					start @1
+					  result union<num, none>
+					  parent @0
+					  local 9
+					  local union<num, none>
+					  union_set %1 %0
+					  exit %1
+					end
+			`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(9)},
+		},
+		"routine_writes_parent_register": {
+			input: `
+					start @0
+					  result num
+					  local 0
+					  local func<num>
+					  local routine<num>
+					  local num
+					  func_new %1 @1
+					  spawn %2 %1
+					  wait %3 %2
+					  exit %0
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local 5
+					  outer_set 1 %0 %0
+					  exit %0
+					end
+			`,
+			expected: float64(5),
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			l := NewLexer(tc.input)
+			program, err := Parse(l)
+			require.NoError(t, err)
+			program.Preprocess()
+			err = program.Validate()
+			require.NoError(t, err)
+			actual := program.Run()
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
+func Test_ir_RoutineValidateError(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected error
+	}{
+		"spawn_not_function": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  local routine<num>
+					  spawn %1 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotFunction,
+		},
+		"spawn_dest_not_routine": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local 3
+					  local num
+					  func_new %0 @1
+					  spawn %2 %0 %1
+					  exit %2
+					end
+			` + routineDoubleBlock,
+			expected: shared.ErrRegisterNotRoutine,
+		},
+		"spawn_wrong_result_kind": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local 3
+					  local routine<str>
+					  func_new %0 @1
+					  spawn %2 %0 %1
+					  exit %1
+					end
+			` + routineDoubleBlock,
+			expected: shared.ErrRegisterNotResultKind,
+		},
+		"spawn_arg_mismatch": {
+			input: `
+					start @0
+					  result num
+					  local func<num, num>
+					  local routine<num>
+					  func_new %0 @1
+					  spawn %1 %0
+					  exit %0
+					end
+			` + routineDoubleBlock,
+			expected: shared.ErrCallArgMismatch,
+		},
+		"wait_wrong_kind": {
+			input: `
+					start @0
+					  result num
+					  local routine<num>
+					  local str
+					  wait %1 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotWaitedKind,
+		},
+		"wait_list_wrong_kind": {
+			input: `
+					start @0
+					  result num
+					  local list<routine<num>>
+					  local num
+					  wait %1 %0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotWaitedKind,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			l := NewLexer(tc.input)
+			program, err := Parse(l)
+			require.NoError(t, err)
+			program.Preprocess()
+			err = program.Validate()
+			require.ErrorIs(t, err, tc.expected)
+		})
+	}
+}
+
+func Test_ir_RoutineMapKey(t *testing.T) {
+	_, err := Parse(NewLexer(`
+					start @0
+					  result num
+					  local map<routine<num>, num>
+					  local 0
+					  exit %1
+					end
+				`))
+	require.ErrorIs(t, err, shared.ErrMapKeyKind)
+}
+
+func Test_ir_RoutinePanic(t *testing.T) {
+	program, err := Parse(NewLexer(`
+					start @0
+					  result num
+					  local func<num>
+					  local routine<num>
+					  local num
+					  func_new %0 @1
+					  spawn %1 %0
+					  wait %2 %1
+					  exit %2
+					end
+
+					start @1
+					  result num
+					  parent @0
+					  local "boom"
+					  panic %0
+					end
+				`))
+	require.NoError(t, err)
+	program.Preprocess()
+	require.NoError(t, program.Validate())
+	assert.PanicsWithValue(t, shared.ProgramPanic{Message: "boom"}, func() { program.Run() })
+}

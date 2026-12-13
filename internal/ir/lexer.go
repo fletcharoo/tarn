@@ -103,8 +103,11 @@ const (
 	TokenType_MapGet
 	TokenType_MapKeyAt
 	TokenType_MapValueAt
+	TokenType_Spawn
+	TokenType_Wait
 	TokenType_EnumType
 	TokenType_NoneType
+	TokenType_RoutineType
 	TokenType_EqualSign
 	TokenType_FieldLabel
 	TokenType_Identifier
@@ -194,8 +197,11 @@ var (
 		TokenType_MapGet:           "MapGet",
 		TokenType_MapKeyAt:         "MapKeyAt",
 		TokenType_MapValueAt:       "MapValueAt",
+		TokenType_Spawn:            "Spawn",
+		TokenType_Wait:             "Wait",
 		TokenType_EnumType:         "EnumType",
 		TokenType_NoneType:         "NoneType",
+		TokenType_RoutineType:      "RoutineType",
 		TokenType_EqualSign:        "EqualSign",
 		TokenType_FieldLabel:       "FieldLabel",
 		TokenType_Identifier:       "Identifier",
@@ -276,8 +282,11 @@ var (
 		"map_get":     {Type: TokenType_MapGet},
 		"map_key_at":  {Type: TokenType_MapKeyAt},
 		"map_val_at":  {Type: TokenType_MapValueAt},
+		"spawn":       {Type: TokenType_Spawn},
+		"wait":        {Type: TokenType_Wait},
 		"enum":        {Type: TokenType_EnumType},
 		"none":        {Type: TokenType_NoneType},
+		"routine":     {Type: TokenType_RoutineType},
 	}
 
 	TokenTypeSymbolMap map[rune]Token = map[rune]Token{

@@ -3,6 +3,7 @@ package frontend
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -52,6 +53,14 @@ func CompileProgram(loaded LoadedProgram, externErrors map[string]shared.ExternE
 		return ir.Program{}, err
 	}
 
+	if err := b.checkScopeRoutines(); err != nil {
+		return ir.Program{}, err
+	}
+
+	if isLinearKind(b.block.Declarations[result].Kind) {
+		return ir.Program{}, shared.ErrRoutineNotWaited
+	}
+
 	b.block.ResultKind = b.block.Declarations[result].Kind
 	b.addInstruction(ir.MakeInstructionExit(result))
 	c.program.Blocks[0] = b.block
@@ -71,6 +80,10 @@ func (c *Compiler) compileModule(b *blockBuilder, module Module) error {
 		if _, err := c.compileFile(b, file, info); err != nil {
 			return err
 		}
+	}
+
+	if err := b.checkScopeRoutines(); err != nil {
+		return err
 	}
 
 	info.variables, info.types = b.scopes[0], b.typeScopes[0]
@@ -200,6 +213,8 @@ type blockBuilder struct {
 	labels         int
 	never          map[int]bool
 	loopEndLabels  []int
+	loopRoutines   []routineLoop
+	liveRoutines   map[int]bool
 	typeVars       map[string]ir.KindInfo
 	origin         *blockBuilder
 }
@@ -319,6 +334,10 @@ func (b *blockBuilder) readModuleMember(module *moduleInfo, name string) (int, e
 
 	if v.generic != nil {
 		return 0, fmt.Errorf("%w: %s", shared.ErrGenericFunctionValue, name)
+	}
+
+	if isLinearKind(b.root().getRegisterKind(v.register)) {
+		return 0, fmt.Errorf("%w: %s", shared.ErrRoutineOperation, name)
 	}
 
 	v.depth = b.rootDepth()
@@ -538,10 +557,14 @@ func (c *Compiler) compileExprs(b *blockBuilder, exprs []Expr) (int, error) {
 	}
 
 	result := 0
-	for _, e := range exprs {
+	for i, e := range exprs {
 		reg, err := c.compileExpr(b, e)
 		if err != nil {
 			return 0, err
+		}
+
+		if i != len(exprs)-1 && !isTypeDefinition(e) && isLinearKind(b.getRegisterKind(reg)) {
+			return 0, shared.ErrRoutineNotWaited
 		}
 
 		result = reg
@@ -567,6 +590,9 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	case BlockEval:
 		b.pushScope()
 		regNum, err := c.compileExprs(b, e.Expressions)
+		if err == nil {
+			err = b.checkScopeRoutines()
+		}
 		b.popScope()
 		return regNum, err
 	case Operation:
@@ -595,6 +621,11 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		}
 		if varInfo.generic != nil {
 			return 0, fmt.Errorf("%w: %s", shared.ErrGenericFunctionValue, e.Label)
+		}
+		if isLinearKind(b.variableKind(varInfo)) {
+			if err := b.moveRoutine(e.Label, varInfo); err != nil {
+				return 0, err
+			}
 		}
 		return b.readVariable(varInfo), nil
 	case VariableAssign:
@@ -627,6 +658,10 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 				return 0, err
 			}
 			b.addInstruction(ir.MakeInstructionCopy(register, converted))
+			if isLinearKind(kind) {
+				b.markRoutineLive(register)
+				return b.declareRegister(ir.MakeValueNone()), nil
+			}
 			return register, nil
 		}
 
@@ -638,9 +673,23 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 			return 0, err
 		}
 
+		isLinear := isLinearKind(b.variableKind(varInfo))
+		if isLinear && varInfo.depth != 0 {
+			return 0, fmt.Errorf("%w: %s", shared.ErrRoutineCaptured, e.Label)
+		}
+
 		converted, err := c.compileValueAs(b, e.Value, b.variableKind(varInfo))
 		if err != nil {
 			return 0, fmt.Errorf("%w: %s", err, e.Label)
+		}
+
+		if isLinear {
+			if b.liveRoutines[varInfo.register] {
+				return 0, fmt.Errorf("%w: %s", shared.ErrRoutineOverwritten, e.Label)
+			}
+			b.writeVariable(varInfo, converted)
+			b.markRoutineLive(varInfo.register)
+			return b.declareRegister(ir.MakeValueNone()), nil
 		}
 
 		b.writeVariable(varInfo, converted)
@@ -694,6 +743,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return c.compileErrorPropagate(b, e)
 	case Break:
 		return b.compileBreak()
+	case Spawn:
+		return c.compileSpawn(b, e)
 	default:
 		return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, expr)
 	}
@@ -706,6 +757,10 @@ func (c *Compiler) compileDestructureAssign(b *blockBuilder, destructure Destruc
 	}
 
 	tupleKind := b.getRegisterKind(tupleReg)
+	if isLinearKind(tupleKind) {
+		return 0, fmt.Errorf("%w: destructure", shared.ErrRoutineOperation)
+	}
+
 	if tupleKind.KindType != ir.Kind_Tuple {
 		return 0, shared.ErrDestructureNotTuple
 	}
@@ -794,6 +849,11 @@ func (c *Compiler) compileDeclaration(b *blockBuilder, declaration VariableAssig
 		return 0, fmt.Errorf("%w: %s", shared.ErrErrorNoMessage, declaration.Label)
 	}
 
+	isLinear := isLinearKind(kind)
+	if isLinear && kind.KindType != ir.Kind_List && kind.KindType != ir.Kind_Map {
+		return 0, fmt.Errorf("%w: declaration without a value %s", shared.ErrRoutineOperation, declaration.Label)
+	}
+
 	initialReg, ok := b.lookupRecordDefault(kind)
 	if !ok {
 		initialReg = b.declareRegister(ir.Value{Kind: kind, Value: ir.ZeroValue(kind)})
@@ -807,6 +867,10 @@ func (c *Compiler) compileDeclaration(b *blockBuilder, declaration VariableAssig
 		return 0, err
 	}
 	b.addInstruction(ir.MakeInstructionCopy(register, initialReg))
+	if isLinear {
+		b.markRoutineLive(register)
+		return b.declareRegister(ir.MakeValueNone()), nil
+	}
 	return register, nil
 }
 
@@ -851,6 +915,9 @@ func (c *Compiler) compileFunctionAssign(b *blockBuilder, assign VariableAssign)
 			return 0, fmt.Errorf("%w: function %s", err, assign.Label)
 		}
 	case ExternFunction:
+		if slices.ContainsFunc(kind.Params, isLinearKind) {
+			return 0, fmt.Errorf("%w: %s", shared.ErrRoutineExtern, assign.Label)
+		}
 		blockID = c.compileExternBlock(*assign.Annotation, kind, value)
 	}
 
@@ -893,6 +960,10 @@ func (c *Compiler) compileFunctionBlock(parent *blockBuilder, annotation TypeAnn
 		return 0, err
 	}
 
+	if err := b.checkScopeRoutines(); err != nil {
+		return 0, err
+	}
+
 	if resultReg != -1 {
 		b.addInstruction(ir.MakeInstructionExit(resultReg))
 	}
@@ -921,6 +992,9 @@ func (c *Compiler) compileExternBlock(annotation TypeAnnotation, kind ir.KindInf
 
 func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) error {
 	if len(inputs) == 1 {
+		if isLinearKind(b.getRegisterKind(paramReg)) {
+			b.markRoutineLive(paramReg)
+		}
 		return b.declareVariable(inputs[0].Name, variableInfo{register: paramReg})
 	}
 
@@ -929,6 +1003,9 @@ func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) error
 		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
 		inputReg := b.declareRegister(ir.Value{Kind: paramKind.Params[i]})
 		b.addInstruction(ir.MakeInstructionTupleGet(paramReg, inputReg, indexReg))
+		if isLinearKind(paramKind.Params[i]) {
+			b.markRoutineLive(inputReg)
+		}
 		if err := b.declareVariable(input.Name, variableInfo{register: inputReg}); err != nil {
 			return err
 		}
@@ -960,8 +1037,13 @@ func (c *Compiler) compileTailExprs(b *blockBuilder, exprs []Expr) (ir.KindInfo,
 	}
 
 	for _, e := range exprs[:len(exprs)-1] {
-		if _, err := c.compileExpr(b, e); err != nil {
+		reg, err := c.compileExpr(b, e)
+		if err != nil {
 			return ir.KindInfo{}, 0, err
+		}
+
+		if !isTypeDefinition(e) && isLinearKind(b.getRegisterKind(reg)) {
+			return ir.KindInfo{}, 0, shared.ErrRoutineNotWaited
 		}
 	}
 
@@ -977,6 +1059,9 @@ func (c *Compiler) compileTailExpr(b *blockBuilder, expr Expr) (ir.KindInfo, int
 	case BlockEval:
 		b.pushScope()
 		kind, resultReg, err := c.compileTailExprs(b, e.Expressions)
+		if err == nil {
+			err = b.checkScopeRoutines()
+		}
 		b.popScope()
 		return kind, resultReg, err
 	case Match:
@@ -1052,12 +1137,19 @@ func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
 		return 0, fmt.Errorf("%w: expected 1, got %d", shared.ErrCallArgCount, len(call.Args))
 	}
 
-	argReg, err := c.compileExpr(b, call.Args[0])
+	argReg, err := c.compileBuiltinArg(b, call)
 	if err != nil {
 		return 0, err
 	}
 
-	switch call.Target.(VariableReturn).Label {
+	label := call.Target.(VariableReturn).Label
+	if isLinearKind(b.getRegisterKind(argReg)) && label != "length" && label != "wait" {
+		return 0, fmt.Errorf("%w: %s", shared.ErrRoutineOperation, label)
+	}
+
+	switch label {
+	case "wait":
+		return c.compileWait(b, argReg)
 	case "tostring":
 		resultReg := b.declareRegister(ir.MakeValueString(""))
 		b.addInstruction(ir.MakeInstructionToString(resultReg, argReg))
@@ -1099,6 +1191,16 @@ func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
 	}
 
 	return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, call)
+}
+
+func (c *Compiler) compileBuiltinArg(b *blockBuilder, call Call) (int, error) {
+	if variable, ok := call.Args[0].(VariableReturn); ok && call.Target.(VariableReturn).Label == "length" {
+		if varInfo, found := b.lookupVariable(variable.Label); found && varInfo.generic == nil && isLinearKind(b.variableKind(varInfo)) {
+			return varInfo.register, b.checkRoutineUse(variable.Label, varInfo)
+		}
+	}
+
+	return c.compileExpr(b, call.Args[0])
 }
 
 func (c *Compiler) compileCall(b *blockBuilder, call Call, expectedKind ir.KindInfo) (int, error) {
@@ -1207,6 +1309,10 @@ func (c *Compiler) compileErrorPropagate(b *blockBuilder, propagate ErrorPropaga
 
 	unionReg, err := c.compileExpr(b, propagate.Value)
 	if err != nil {
+		return 0, err
+	}
+
+	if err := b.checkNoPendingRoutines(); err != nil {
 		return 0, err
 	}
 
@@ -1544,7 +1650,7 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 		if len(params) != 0 {
 			return ir.KindInfo{}, fmt.Errorf("%w: %s takes no type parameters", shared.ErrInvalidTypeParams, t)
 		}
-	case "list":
+	case "list", "routine":
 		if len(params) != 1 {
 			return ir.KindInfo{}, fmt.Errorf("%w: %s takes exactly 1 type parameter", shared.ErrInvalidTypeParams, t)
 		}
@@ -1577,6 +1683,8 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 		return ir.MakeKindNone(), nil
 	case "list":
 		return ir.MakeKindList(params[0]), nil
+	case "routine":
+		return ir.MakeKindRoutine(params[0]), nil
 	case "tuple":
 		return ir.MakeKindTuple(params), nil
 	case "map":
@@ -1595,9 +1703,9 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 	return kind, nil
 }
 
-var builtinTypeNames = []string{"number", "string", "bool", "error", "list", "tuple", "map", "record", "enum", "function", "none"}
+var builtinTypeNames = []string{"number", "string", "bool", "error", "list", "tuple", "map", "record", "enum", "function", "none", "routine"}
 
-var builtinFunctionNames = []string{"tostring", "tonumber", "length", "panic"}
+var builtinFunctionNames = []string{"tostring", "tonumber", "length", "panic", "wait"}
 
 var builtinErrorNames = []string{"errInvalidNumber"}
 
@@ -1622,6 +1730,10 @@ func (b *blockBuilder) resolveFunctionType(t TypeAnnotation) (ir.KindInfo, error
 			return ir.KindInfo{}, err
 		}
 		outputKinds[i] = kind
+	}
+
+	if slices.ContainsFunc(outputKinds, isLinearKind) {
+		return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrRoutineResult, t)
 	}
 
 	var functionKinds []ir.KindInfo
@@ -1832,6 +1944,10 @@ func (b *blockBuilder) resolveRecordFieldKinds(field RecordField) ([]ir.KindInfo
 	kind, err := b.resolveType(field.Type)
 	if err != nil {
 		return nil, err
+	}
+
+	if isLinearKind(kind) {
+		return nil, fmt.Errorf("%w: %s", shared.ErrRoutineInRecord, field.Name)
 	}
 
 	if !field.Embedded {
@@ -2212,6 +2328,10 @@ func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
 	}
 
 	targetKind := b.getRegisterKind(targetReg)
+	if isLinearKind(targetKind) {
+		return 0, fmt.Errorf("%w: index", shared.ErrRoutineOperation)
+	}
+
 	switch targetKind.KindType {
 	case ir.Kind_List, ir.Kind_Error:
 		indexReg, err := c.compileExpr(b, index.Index)
@@ -2272,6 +2392,10 @@ func (c *Compiler) compileAssignSet(b *blockBuilder, slot Expr, value Expr) (int
 	slotKind, err := assignableKind(b, slot)
 	if err != nil {
 		return 0, err
+	}
+
+	if isLinearKind(slotKind) {
+		return 0, fmt.Errorf("%w: element set", shared.ErrRoutineOperation)
 	}
 
 	valueReg, err := c.compileExprFor(b, value, slotKind)
@@ -2475,6 +2599,10 @@ func (c *Compiler) compileMatchSubject(b *blockBuilder, match Match) (int, ir.Ki
 		return 0, ir.KindInfo{}, err
 	}
 
+	if isLinearKind(b.getRegisterKind(subjectReg)) {
+		return 0, ir.KindInfo{}, fmt.Errorf("%w: match", shared.ErrRoutineOperation)
+	}
+
 	return subjectReg, b.getRegisterKind(subjectReg), nil
 }
 
@@ -2503,10 +2631,17 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 	neverReg := -1
 	var armRegs, armLabels []int
 	var resultKind ir.KindInfo
+	routinesBefore := b.snapshotRoutines()
+	routinesAfter := routinesBefore
 	for _, arm := range match.Arms {
+		b.restoreRoutines(routinesBefore)
 		nextLabel := b.newLabel()
 		if err := c.compileMatchArmEntry(b, arm, subjectReg, nextLabel); err != nil {
 			return 0, err
+		}
+
+		if !maps.Equal(b.liveRoutines, routinesBefore) {
+			return 0, shared.ErrRoutineMaybeWaited
 		}
 
 		bodyReg, err := c.compileMatchArmBody(b, arm, subjectReg)
@@ -2518,6 +2653,12 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 			neverReg = bodyReg
 			b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
 			continue
+		}
+
+		if len(armRegs) == 0 {
+			routinesAfter = b.snapshotRoutines()
+		} else if !maps.Equal(b.liveRoutines, routinesAfter) {
+			return 0, shared.ErrRoutineMaybeWaited
 		}
 
 		if len(armRegs) == 0 {
@@ -2533,6 +2674,7 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 		b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
 	}
 	b.addInstruction(ir.MakeInstructionUnreachable())
+	b.restoreRoutines(routinesAfter)
 
 	resultReg := -1
 	if len(armRegs) != 0 {
@@ -2574,10 +2716,16 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 
 	hasResult := false
 	neverReg := -1
+	routinesBefore := b.snapshotRoutines()
 	for _, arm := range match.Arms {
+		b.restoreRoutines(routinesBefore)
 		nextLabel := b.newLabel()
 		if err := c.compileMatchArmEntry(b, arm, subjectReg, nextLabel); err != nil {
 			return ir.KindInfo{}, 0, err
+		}
+
+		if !maps.Equal(b.liveRoutines, routinesBefore) {
+			return ir.KindInfo{}, 0, shared.ErrRoutineMaybeWaited
 		}
 
 		_, armReg, err := c.compileTailMatchArmBody(b, arm, subjectReg)
@@ -2591,6 +2739,10 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 			continue
 		}
 
+		if err := b.checkNoPendingRoutines(); err != nil {
+			return ir.KindInfo{}, 0, err
+		}
+
 		hasResult = true
 		if armReg != -1 {
 			b.addInstruction(ir.MakeInstructionExit(armReg))
@@ -2598,6 +2750,7 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 		b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
 	}
 	b.addInstruction(ir.MakeInstructionUnreachable())
+	b.liveRoutines = nil
 
 	if err := checkRedundantArms(b, match, subjectKind); err != nil {
 		return ir.KindInfo{}, 0, err
@@ -2697,6 +2850,9 @@ func (c *Compiler) compileMatchArmBody(b *blockBuilder, arm MatchArm, subjectReg
 		return 0, err
 	}
 	bodyReg, err := c.compileExpr(b, arm.Body)
+	if err == nil {
+		err = b.checkScopeRoutines()
+	}
 	b.popScope()
 	return bodyReg, err
 }
@@ -2716,6 +2872,9 @@ func (c *Compiler) compileTailMatchArmBody(b *blockBuilder, arm MatchArm, subjec
 		return ir.KindInfo{}, 0, err
 	}
 	armKind, armReg, err := c.compileTailExpr(b, arm.Body)
+	if err == nil {
+		err = b.checkScopeRoutines()
+	}
 	b.popScope()
 	return armKind, armReg, err
 }
@@ -2816,6 +2975,10 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	}
 
 	listKind := b.getRegisterKind(listReg)
+	if isLinearKind(listKind) {
+		return 0, fmt.Errorf("%w: each", shared.ErrRoutineOperation)
+	}
+
 	switch listKind.KindType {
 	case ir.Kind_List, ir.Kind_Error, ir.Kind_String, ir.Kind_Map:
 	default:
@@ -2863,10 +3026,7 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	if err := b.declareBinding(each.Value, valueReg); err != nil {
 		return 0, err
 	}
-	b.loopEndLabels = append(b.loopEndLabels, endLabel)
-	bodyReg, err := c.compileExprs(b, each.Body)
-	b.loopEndLabels = b.loopEndLabels[:len(b.loopEndLabels)-1]
-	b.popScope()
+	bodyReg, err := c.compileEachBody(b, each.Body, endLabel)
 	if err != nil {
 		return 0, err
 	}
@@ -2889,6 +3049,10 @@ func (b *blockBuilder) declareEachRan() (int, int) {
 func (b *blockBuilder) compileBreak() (int, error) {
 	if len(b.loopEndLabels) == 0 {
 		return 0, shared.ErrBreakOutsideEach
+	}
+
+	if err := b.checkBreakRoutines(); err != nil {
+		return 0, err
 	}
 
 	b.addInstruction(ir.MakeInstructionJump(b.loopEndLabels[len(b.loopEndLabels)-1]))
@@ -2973,10 +3137,7 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 	if err := b.declareBinding(each.Value, valueReg); err != nil {
 		return 0, err
 	}
-	b.loopEndLabels = append(b.loopEndLabels, endLabel)
-	bodyReg, err := c.compileExprs(b, each.Body)
-	b.loopEndLabels = b.loopEndLabels[:len(b.loopEndLabels)-1]
-	b.popScope()
+	bodyReg, err := c.compileEachBody(b, each.Body, endLabel)
 	if err != nil {
 		return 0, err
 	}
@@ -3035,6 +3196,8 @@ func kindTypeName(kind ir.KindInfo) string {
 		return "enum"
 	case ir.Kind_None:
 		return "none"
+	case ir.Kind_Routine:
+		return "routine"
 	default:
 		if isKindTypeVar(kind) {
 			return kind.KindName
@@ -3096,6 +3259,12 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 
 	if b.isNever(right) {
 		right = b.declareNever(b.getRegisterKind(left))
+	}
+
+	if isLinearKind(b.getRegisterKind(left)) || isLinearKind(b.getRegisterKind(right)) {
+		if operation.OperatorType == TokenType_DoubleEqual || operation.OperatorType == TokenType_NotEqual {
+			return 0, fmt.Errorf("%w: comparison", shared.ErrRoutineOperation)
+		}
 	}
 
 	isLeftError := b.getRegisterKind(left).KindType == ir.Kind_Error
@@ -3330,9 +3499,14 @@ func (c *Compiler) compileLogicalOperation(b *blockBuilder, operation Operation)
 	}
 	b.addInstruction(ir.MakeInstructionLineLabel(rightLabel))
 
+	routinesBefore := b.snapshotRoutines()
 	right, err := c.compileExpr(b, operation.Right)
 	if err != nil {
 		return 0, err
+	}
+
+	if !maps.Equal(b.liveRoutines, routinesBefore) {
+		return 0, shared.ErrRoutineMaybeWaited
 	}
 
 	if b.isNever(right) {

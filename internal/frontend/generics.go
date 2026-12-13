@@ -277,6 +277,9 @@ func unifyTypeVars(t TypeAnnotation, kind ir.KindInfo, bindings map[string]ir.Ki
 	if isTypeVar(t.Name) {
 		bound, ok := bindings[t.Name]
 		if !ok {
+			if isLinearKind(kind) {
+				return fmt.Errorf("%w: %s", shared.ErrRoutineTypeVar, t.Name)
+			}
 			bindings[t.Name] = kind
 			return nil
 		}

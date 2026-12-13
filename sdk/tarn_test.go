@@ -11119,3 +11119,752 @@ func Test_Compile_ErrorPropagateExits(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, countExits(program.Blocks[2]))
 }
+
+func Test_Run_Routine(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected any
+	}{
+		"spawn_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				a = spawn double(1)
+				b = spawn double(2)
+				wait(a) + wait(b)
+				`,
+			expected: float64(6),
+		},
+		"no_arg": {
+			input: `
+				answer function<-> number> = [42]
+				h = spawn answer()
+				wait(h)
+				`,
+			expected: float64(42),
+		},
+		"pipe_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(4)
+				h:wait()
+				`,
+			expected: float64(8),
+		},
+		"spawn_piped_call": {
+			input: `
+				add function<a number, b number -> number> = [a + b]
+				h = spawn 1:add(2)
+				wait(h)
+				`,
+			expected: float64(3),
+		},
+		"each_wait_all": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				handles mutable list<routine<number>>
+				each _, id in {1, 2, 3} [
+					handles = handles .. {spawn double(id)}
+				]
+				handles:wait()
+				`,
+			expected: []any{float64(2), float64(4), float64(6)},
+		},
+		"each_range_wait_all": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				handles mutable list<routine<number>>
+				each i in 0 to 2 [
+					handles = handles .. {spawn double(i)}
+				]
+				wait(handles)
+				`,
+			expected: []any{float64(0), float64(2), float64(4)},
+		},
+		"empty_list": {
+			input: `
+				handles list<routine<number>>
+				length(wait(handles))
+				`,
+			expected: float64(0),
+		},
+		"list_literal": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				wait({spawn double(1), spawn double(2)})
+				`,
+			expected: []any{float64(2), float64(4)},
+		},
+		"tuple": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				greet function<s string -> string> = ["hi " .. s]
+				pair = (spawn double(1), spawn greet("bob"))
+				n, s = wait(pair)
+				s .. tostring(n)
+				`,
+			expected: "hi bob2",
+		},
+		"map": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				jobs = {"a" = spawn double(1), "b" = spawn double(2)}
+				total mutable = 0
+				each _, n in jobs:wait() [
+					total = total + n
+				]
+				total
+				`,
+			expected: float64(6),
+		},
+		"union": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h routine<number> or none = spawn double(5)
+				match wait(h) [
+					n number n
+					x none 0
+				]
+				`,
+			expected: float64(10),
+		},
+		"union_none": {
+			input: `
+				h routine<number> or none = none
+				match wait(h) [
+					n number n
+					x none 0
+				]
+				`,
+			expected: float64(0),
+		},
+		"union_result_union": {
+			input: `
+				parse function<s string -> number or error> = [tonumber(s)]
+				h routine<number or error> or string = spawn parse("7")
+				match wait(h) [
+					n number n
+					e error 0
+					s string 1
+				]
+				`,
+			expected: float64(7),
+		},
+		"move": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				a = spawn double(3)
+				b = a
+				wait(b)
+				`,
+			expected: float64(6),
+		},
+		"length_does_not_move": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				hs = {spawn double(1), spawn double(2)}
+				count = length(hs)
+				results = wait(hs)
+				count + length(results)
+				`,
+			expected: float64(4),
+		},
+		"pass_to_function": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				collect function<hs list<routine<number>> -> list<number>> = [hs:wait()]
+				hs = {spawn double(1), spawn double(2)}
+				collect(hs)
+				`,
+			expected: []any{float64(2), float64(4)},
+		},
+		"pass_to_function_tail_call": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				sum function<hs list<routine<number>> -> number> = [
+					total mutable = 0
+					each _, n in wait(hs) [
+						total = total + n
+					]
+					total
+				]
+				run function<-> number> = [
+					hs = {spawn double(1), spawn double(2)}
+					sum(hs)
+				]
+				run()
+				`,
+			expected: float64(6),
+		},
+		"spawn_with_routine_arg": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				plusOne function<h routine<number> -> number> = [wait(h) + 1]
+				inner = spawn double(2)
+				outer = spawn plusOne(inner)
+				wait(outer)
+				`,
+			expected: float64(5),
+		},
+		"spawn_inside_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				quadruple function<n number -> number> = [
+					h = spawn double(n)
+					wait(h) * 2
+				]
+				h = spawn quadruple(3)
+				wait(h)
+				`,
+			expected: float64(12),
+		},
+		"generic_spawn": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				h = spawn identity("x")
+				wait(h)
+				`,
+			expected: "x",
+		},
+		"match_arms_agree": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(2)
+				match true [
+					true wait(h)
+					false wait(h) + 1
+				]
+				`,
+			expected: float64(4),
+		},
+		"match_result_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = match false [
+					true spawn double(1)
+					false spawn double(2)
+				]
+				wait(h)
+				`,
+			expected: float64(4),
+		},
+		"match_never_arm": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(2)
+				match true [
+					true wait(h)
+					false panic("no")
+				]
+				`,
+			expected: float64(4),
+		},
+		"tail_match_arms": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<b bool -> number> = [
+					h = spawn double(2)
+					match b [
+						true wait(h)
+						false wait(h) + 1
+					]
+				]
+				f(false)
+				`,
+			expected: float64(5),
+		},
+		"block_scope": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				x = (
+					h = spawn double(2)
+					wait(h)
+				)
+				x
+				`,
+			expected: float64(4),
+		},
+		"waited_inside_each_body": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				total mutable = 0
+				each _, id in {1, 2} [
+					h = spawn double(id)
+					total = total + wait(h)
+				]
+				total
+				`,
+			expected: float64(6),
+		},
+		"break_keeps_outer_routines": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				handles mutable list<routine<number>>
+				each _, id in {1, 2, 3} [
+					handles = handles .. {spawn double(id)}
+					match id == 2 [
+						true break
+						false none
+					]
+				]
+				wait(handles)
+				`,
+			expected: []any{float64(2), float64(4)},
+		},
+		"error_propagate_after_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				parse function<s string -> number or error> = [tonumber(s)]
+				f function<-> number or error> = [
+					h = spawn double(2)
+					a = wait(h)
+					b = parse("3")?
+					a + b
+				]
+				f()
+				`,
+			expected: UnionValue{Tag: 0, Value: float64(7)},
+		},
+		"closure_shares_state": {
+			input: `
+				count mutable = 0
+				bump function<-> number> = [
+					count = count + 1
+					count
+				]
+				h = spawn bump()
+				wait(h)
+				count
+				`,
+			expected: float64(1),
+		},
+		"many_routines_share_state": {
+			input: `
+				count mutable = 0
+				bump function<n number -> number> = [
+					count = count + n
+					n
+				]
+				handles mutable list<routine<number>>
+				each i in 0 to 100 [
+					handles = handles .. {spawn bump(1)}
+				]
+				length(wait(handles))
+				`,
+			expected: float64(101),
+		},
+		"extern_in_routine": {
+			input: `
+				now function<-> number> = extern "time.now"
+				h = spawn now()
+				wait(h)
+				`,
+			expected: float64(42),
+		},
+		"routine_reassign_after_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h mutable = spawn double(1)
+				a = wait(h)
+				h = spawn double(2)
+				a + wait(h)
+				`,
+			expected: float64(6),
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			actual, err := Run(tc.input, testExterns())
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
+func Test_Run_RoutineError(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected error
+	}{
+		"spawn_not_call": {
+			input:    `h = spawn 1`,
+			expected: shared.ErrSpawnNotCall,
+		},
+		"not_waited": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				0
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"not_waited_in_function": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h = spawn double(1)
+					0
+				]
+				f()
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"not_waited_in_block": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				x = (
+					h = spawn double(1)
+					0
+				)
+				x
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"param_not_waited": {
+			input: `
+				drop function<h routine<number> -> number> = [0]
+				0
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"dropped_statement": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				spawn double(1)
+				0
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"dropped_program_result": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				spawn double(1)
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"dropped_each_body": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				each _, id in {1, 2} [
+					spawn double(id)
+				]
+				0
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"not_waited_in_each_body": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				each _, id in {1, 2} [
+					h = spawn double(id)
+					0
+				]
+				0
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"waited_twice": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				a = wait(h)
+				wait(h)
+				`,
+			expected: shared.ErrRoutineMoved,
+		},
+		"used_after_move": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				g = h
+				a = wait(g)
+				wait(h)
+				`,
+			expected: shared.ErrRoutineMoved,
+		},
+		"length_after_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				hs = {spawn double(1)}
+				a = wait(hs)
+				length(hs)
+				`,
+			expected: shared.ErrRoutineMoved,
+		},
+		"overwritten": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h mutable = spawn double(1)
+				h = spawn double(2)
+				wait(h)
+				`,
+			expected: shared.ErrRoutineOverwritten,
+		},
+		"result_kind": {
+			input: `
+				f function<-> routine<number>> = [panic("x")]
+				0
+				`,
+			expected: shared.ErrRoutineResult,
+		},
+		"result_kind_nested": {
+			input: `
+				f function<-> list<routine<number>>> = [panic("x")]
+				0
+				`,
+			expected: shared.ErrRoutineResult,
+		},
+		"record_field": {
+			input: `
+				job record = [h routine<number>]
+				0
+				`,
+			expected: shared.ErrRoutineInRecord,
+		},
+		"type_var": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				identity function<v *T -> *T> = [v]
+				h = spawn double(1)
+				identity(h)
+				`,
+			expected: shared.ErrRoutineTypeVar,
+		},
+		"extern_param": {
+			input: `
+				f function<h routine<number> -> number> = extern "host.f"
+				0
+				`,
+			expected: shared.ErrRoutineExtern,
+		},
+		"map_key": {
+			input: `
+				m map<routine<number>, number>
+				0
+				`,
+			expected: shared.ErrMapKeyKind,
+		},
+		"captured_read": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				f function<-> number> = [wait(h)]
+				f()
+				`,
+			expected: shared.ErrRoutineCaptured,
+		},
+		"captured_write": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h mutable = spawn double(1)
+				a = wait(h)
+				f function<-> number> = [
+					h = spawn double(2)
+					0
+				]
+				f()
+				`,
+			expected: shared.ErrRoutineCaptured,
+		},
+		"match_one_arm_waits": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				match true [
+					true wait(h)
+					false 0
+				]
+				`,
+			expected: shared.ErrRoutineMaybeWaited,
+		},
+		"logical_right_waits": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				false and wait(h) == 2
+				`,
+			expected: shared.ErrRoutineMaybeWaited,
+		},
+		"each_moves_outer": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				each _, id in {1, 2} [
+					wait(h)
+				]
+				0
+				`,
+			expected: shared.ErrRoutineMovedInLoop,
+		},
+		"break_with_pending_inner": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				each _, id in {1, 2} [
+					h = spawn double(id)
+					match id == 1 [
+						true break
+						false wait(h)
+					]
+				]
+				0
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"propagate_pending": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				parse function<s string -> number or error> = [tonumber(s)]
+				f function<-> number or error> = [
+					h = spawn double(2)
+					b = parse("3")?
+					wait(h) + b
+				]
+				f()
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"tail_match_arm_pending": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<b bool -> number> = [
+					h = spawn double(2)
+					match b [
+						true wait(h)
+						false 0
+					]
+				]
+				f(true)
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"index": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				hs = {spawn double(1)}
+				wait(hs.(0))
+				`,
+			expected: shared.ErrRoutineOperation,
+		},
+		"index_set": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				hs mutable = {spawn double(1)}
+				hs.(0) = spawn double(2)
+				wait(hs)
+				`,
+			expected: shared.ErrRoutineOperation,
+		},
+		"each_over_routines": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				hs = {spawn double(1)}
+				each _, h in hs [
+					wait(h)
+				]
+				0
+				`,
+			expected: shared.ErrRoutineOperation,
+		},
+		"match_subject": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h routine<number> or none = spawn double(1)
+				match h [
+					r routine<number> wait(r)
+					n none 0
+				]
+				`,
+			expected: shared.ErrRoutineOperation,
+		},
+		"destructure": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				a, b = (spawn double(1), spawn double(2))
+				wait(a) + wait(b)
+				`,
+			expected: shared.ErrRoutineOperation,
+		},
+		"equal": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				a = spawn double(1)
+				b = spawn double(1)
+				a == b
+				`,
+			expected: shared.ErrRoutineOperation,
+		},
+		"tostring": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				tostring(h)
+				`,
+			expected: shared.ErrRoutineOperation,
+		},
+		"declaration_without_value": {
+			input: `
+				h mutable routine<number>
+				0
+				`,
+			expected: shared.ErrRoutineOperation,
+		},
+		"wait_no_routine": {
+			input:    `wait(1)`,
+			expected: shared.ErrWaitNoRoutine,
+		},
+		"wait_reserved": {
+			input: `
+				wait = 1
+				wait
+				`,
+			expected: shared.ErrBuiltinReserved,
+		},
+		"routine_type_reserved": {
+			input: `
+				routine record = [x number]
+				0
+				`,
+			expected: shared.ErrTypeAlreadyDefined,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Run(tc.input, testExterns())
+			require.ErrorIs(t, err, tc.expected)
+		})
+	}
+}
+
+func Test_Run_RoutinePanic(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected string
+	}{
+		"panic_raised_at_wait": {
+			input: `
+				fail function<n number -> number> = [panic("boom " .. tostring(n))]
+				h = spawn fail(1)
+				wait(h)
+				`,
+			expected: "boom 1",
+		},
+		"first_panic_in_order": {
+			input: `
+				fail function<n number -> number> = [panic("boom " .. tostring(n))]
+				ok function<n number -> number> = [n]
+				wait({spawn ok(0), spawn fail(1), spawn fail(2)})
+				`,
+			expected: "boom 1",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Run(tc.input, testExterns())
+			var programPanic shared.ProgramPanic
+			require.ErrorAs(t, err, &programPanic)
+			assert.Equal(t, tc.expected, programPanic.Message)
+		})
+	}
+}

@@ -24,7 +24,7 @@ import (
 // recordDef  = LABEL "public"? "record" "=" "[" NEWLINE? ( ( "embed" typeName | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
 // enumDef    = LABEL "public"? "enum" "=" "[" NEWLINE? ( LABEL NEWLINE? )+ "]"
 // expression = unary ( operator unary )*
-// unary      = "not" unary | postfix
+// unary      = "not" unary | "spawn" postfix | postfix
 // postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget )*
 // pipeTarget = "match" "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
 //            | "each" binding "," binding "[" statements "]"
@@ -609,6 +609,14 @@ func (p *Parser) parseUnary() Expr {
 		return Not{
 			Value: p.parseUnary(),
 		}
+	}
+
+	if p.match(TokenType_Spawn) {
+		call, ok := p.parsePostfix().(Call)
+		if !ok {
+			p.fail(shared.ErrSpawnNotCall)
+		}
+		return Spawn{Call: call}
 	}
 
 	return p.parsePostfix()

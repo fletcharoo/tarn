@@ -1089,6 +1089,11 @@ func Test_Execute_Stdout(t *testing.T) {
 			expected: 0,
 			stdout:   "5\n",
 		},
+		"println_in_routine": {
+			source:   "sys = use \"../core/sys\"\nsys.println(\"before\")\nh = spawn sys.println(\"inside\")\nwait(h)\nsys.println(\"after\")\n0\n",
+			expected: 0,
+			stdout:   "before\ninside\nafter\n",
+		},
 		"entry_declares_io_write": {
 			source:   "write function<fd number, data string -> number or error> = extern \"io.write\"\nmatch write(1, \"hi\") [\n\tn number n\n\te error 9\n]\n",
 			expected: 2,

@@ -3,6 +3,7 @@ package core
 import (
 	"io"
 	"strconv"
+	"sync"
 
 	"github.com/fletcharoo/tarn/internal/frontend"
 	"github.com/fletcharoo/tarn/internal/ir"
@@ -48,6 +49,7 @@ func resolveKind(typeString string) (ir.KindInfo, error) {
 }
 
 func writeCall(stdout, stderr io.Writer) func(arg any) any {
+	var writeMutex sync.Mutex
 	return func(arg any) any {
 		args := arg.([]any)
 		fileDescriptor := args[0].(float64)
@@ -63,7 +65,9 @@ func writeCall(stdout, stderr io.Writer) func(arg any) any {
 			return newError(WriteFailedErrorName, "invalid file descriptor: "+strconv.FormatFloat(fileDescriptor, 'f', -1, 64))
 		}
 
+		writeMutex.Lock()
 		bytesWritten, err := io.WriteString(writer, data)
+		writeMutex.Unlock()
 		if err != nil {
 			return newError(WriteFailedErrorName, err.Error())
 		}

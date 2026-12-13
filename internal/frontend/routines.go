@@ -1,0 +1,173 @@
+package frontend
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/fletcharoo/tarn/internal/ir"
+	"github.com/fletcharoo/tarn/internal/shared"
+)
+
+type routineLoop struct {
+	live       map[int]bool
+	scopeDepth int
+}
+
+func isLinearKind(kind ir.KindInfo) bool {
+	switch kind.KindType {
+	case ir.Kind_Routine:
+		return true
+	case ir.Kind_List, ir.Kind_Map, ir.Kind_Tuple, ir.Kind_Union:
+		return slices.ContainsFunc(kind.Params, isLinearKind)
+	}
+	return false
+}
+
+func waitedKind(kind ir.KindInfo) ir.KindInfo {
+	switch kind.KindType {
+	case ir.Kind_Routine:
+		return kind.Params[0]
+	case ir.Kind_List, ir.Kind_Map, ir.Kind_Tuple:
+		params := make([]ir.KindInfo, len(kind.Params))
+		for i, param := range kind.Params {
+			params[i] = waitedKind(param)
+		}
+		return ir.KindInfo{KindType: kind.KindType, Params: params}
+	case ir.Kind_Union:
+		result := waitedKind(kind.Params[0])
+		for _, member := range kind.Params[1:] {
+			result = mergeKinds(result, waitedKind(member))
+		}
+		return result
+	}
+	return kind
+}
+
+func (b *blockBuilder) markRoutineLive(register int) {
+	if b.liveRoutines == nil {
+		b.liveRoutines = map[int]bool{}
+	}
+	b.liveRoutines[register] = true
+}
+
+func (b *blockBuilder) snapshotRoutines() map[int]bool {
+	return maps.Clone(b.liveRoutines)
+}
+
+func (b *blockBuilder) restoreRoutines(snapshot map[int]bool) {
+	b.liveRoutines = maps.Clone(snapshot)
+}
+
+func (b *blockBuilder) checkRoutineUse(label string, v variableInfo) error {
+	if v.depth != 0 {
+		return fmt.Errorf("%w: %s", shared.ErrRoutineCaptured, label)
+	}
+
+	if !b.liveRoutines[v.register] {
+		return fmt.Errorf("%w: %s", shared.ErrRoutineMoved, label)
+	}
+
+	return nil
+}
+
+func (b *blockBuilder) moveRoutine(label string, v variableInfo) error {
+	if err := b.checkRoutineUse(label, v); err != nil {
+		return err
+	}
+
+	delete(b.liveRoutines, v.register)
+	return nil
+}
+
+func (b *blockBuilder) liveRoutineLabels(scope map[string]variableInfo) []string {
+	var labels []string
+	for label, v := range scope {
+		if b.liveRoutines[v.register] {
+			labels = append(labels, label)
+		}
+	}
+	slices.Sort(labels)
+	return labels
+}
+
+func (b *blockBuilder) checkScopeRoutines() error {
+	labels := b.liveRoutineLabels(b.scopes[len(b.scopes)-1])
+	if len(labels) != 0 {
+		return fmt.Errorf("%w: %s", shared.ErrRoutineNotWaited, labels[0])
+	}
+	return nil
+}
+
+func (b *blockBuilder) checkNoPendingRoutines() error {
+	for _, scope := range b.scopes {
+		labels := b.liveRoutineLabels(scope)
+		if len(labels) != 0 {
+			return fmt.Errorf("%w: %s", shared.ErrRoutinePendingAtExit, labels[0])
+		}
+	}
+	return nil
+}
+
+func (b *blockBuilder) checkBreakRoutines() error {
+	if len(b.loopRoutines) == 0 {
+		return nil
+	}
+
+	loop := b.loopRoutines[len(b.loopRoutines)-1]
+	live := b.snapshotRoutines()
+	for _, scope := range b.scopes[loop.scopeDepth:] {
+		labels := b.liveRoutineLabels(scope)
+		if len(labels) != 0 {
+			return fmt.Errorf("%w: %s", shared.ErrRoutineNotWaited, labels[0])
+		}
+	}
+
+	if !maps.Equal(live, loop.live) {
+		return shared.ErrRoutineMovedInLoop
+	}
+	return nil
+}
+
+func (c *Compiler) compileSpawn(b *blockBuilder, spawn Spawn) (int, error) {
+	functionReg, argReg, functionKind, err := c.compileCallParts(b, spawn.Call, ir.KindInfo{})
+	if err != nil {
+		return 0, err
+	}
+
+	resultKind := functionKind.Params[len(functionKind.Params)-1]
+	routineReg := b.declareRegister(ir.Value{Kind: ir.MakeKindRoutine(resultKind)})
+	b.addInstruction(ir.MakeInstructionSpawn(routineReg, functionReg, argReg))
+	return routineReg, nil
+}
+
+func (c *Compiler) compileWait(b *blockBuilder, argReg int) (int, error) {
+	sourceKind := b.getRegisterKind(argReg)
+	if !isLinearKind(sourceKind) {
+		return 0, fmt.Errorf("%w: %s", shared.ErrWaitNoRoutine, kindTypeName(sourceKind))
+	}
+
+	resultReg := b.declareRegister(ir.Value{Kind: waitedKind(sourceKind)})
+	b.addInstruction(ir.MakeInstructionWait(resultReg, argReg))
+	return resultReg, nil
+}
+
+func (c *Compiler) compileEachBody(b *blockBuilder, body []Expr, endLabel int) (int, error) {
+	loop := routineLoop{live: b.snapshotRoutines(), scopeDepth: len(b.scopes) - 1}
+	b.loopEndLabels = append(b.loopEndLabels, endLabel)
+	b.loopRoutines = append(b.loopRoutines, loop)
+	bodyReg, err := c.compileExprs(b, body)
+	b.loopEndLabels = b.loopEndLabels[:len(b.loopEndLabels)-1]
+	b.loopRoutines = b.loopRoutines[:len(b.loopRoutines)-1]
+	if err == nil {
+		err = b.checkScopeRoutines()
+	}
+	if err == nil && isLinearKind(b.getRegisterKind(bodyReg)) {
+		err = shared.ErrRoutineNotWaited
+	}
+	b.popScope()
+	if err == nil && !maps.Equal(b.liveRoutines, loop.live) {
+		err = shared.ErrRoutineMovedInLoop
+	}
+	return bodyReg, err
+}
