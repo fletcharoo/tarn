@@ -1,0 +1,62 @@
+errOutOfRange public error = "index out of range"
+
+slice function<s string, start number, end number -> string> = [
+	result mutable = ""
+	each i in start to end - 1 [
+		result = result..s.(i)
+	]
+	result
+]
+
+matchesAt function<s string, target string, offset number, index number -> bool> = [
+	match [
+		index == length(target) true
+		s.(offset + index) != target.(index) false
+		_ matchesAt(s, target, offset, index + 1)
+	]
+]
+
+findFrom function<s string, target string, position number -> number or none> = [
+	match [
+		position + length(target) > length(s) none
+		matchesAt(s, target, position, 0) position
+		_ findFrom(s, target, position + 1)
+	]
+]
+
+splitFrom function<s string, separator string, pieceStart number, position number, parts list<string> -> list<string>> = [
+	match [
+		position + length(separator) > length(s) parts..{slice(s, pieceStart, length(s))}
+		matchesAt(s, separator, position, 0) splitFrom(s, separator, position + length(separator), position + length(separator), parts..{slice(s, pieceStart, position)})
+		_ splitFrom(s, separator, pieceStart, position + 1, parts)
+	]
+]
+
+codePoints function<s string -> list<string>> = [
+	parts mutable list<string>
+	each _, c in s [
+		parts = parts..{c}
+	]
+	parts
+]
+
+substring public function<s string, start number, end number -> string or error> = [
+	match [
+		(start < 0) or (end > length(s)) or (start > end) errOutOfRange
+		_ slice(s, start, end)
+	]
+]
+
+find public function<s string, target string -> number or none> = [
+	findFrom(s, target, 0)
+]
+
+split public function<s string, separator string -> list<string>> = [
+	match [
+		length(separator) == 0 codePoints(s)
+		_ (
+			parts list<string>
+			splitFrom(s, separator, 0, 0, parts)
+		)
+	]
+]
