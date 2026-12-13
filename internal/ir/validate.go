@@ -228,6 +228,10 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			b.checkDeclarationNumber(instr.Param1)
 			b.checkDeclarationNumber(instr.Param2)
 			b.checkDeclarationNumber(instr.Param3)
+		case Opcode_IntegerDivide:
+			b.checkDeclarationNumber(instr.Param1)
+			b.checkDeclarationNumber(instr.Param2)
+			b.checkDeclarationNumber(instr.Param3)
 		case Opcode_Modulo:
 			b.checkDeclarationNumber(instr.Param1)
 			b.checkDeclarationNumber(instr.Param2)

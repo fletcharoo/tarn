@@ -5722,6 +5722,78 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(1),
 		},
+		"integer_division": {
+			input: `
+				7 // 2
+				`,
+			expected: float64(3),
+		},
+		"integer_division_no_spaces": {
+			input: `
+				7//2
+				`,
+			expected: float64(3),
+		},
+		"integer_division_negative_dividend": {
+			input: `
+				(0 - 7) // 2
+				`,
+			expected: float64(-4),
+		},
+		"integer_division_negative_divisor": {
+			input: `
+				7 // (0 - 2)
+				`,
+			expected: float64(-4),
+		},
+		"integer_division_both_negative": {
+			input: `
+				(0 - 7) // (0 - 2)
+				`,
+			expected: float64(3),
+		},
+		"integer_division_exact": {
+			input: `
+				6 // 3
+				`,
+			expected: float64(2),
+		},
+		"integer_division_fractional": {
+			input: `
+				7.5 // 2
+				`,
+			expected: float64(3),
+		},
+		"integer_division_zero_divisor": {
+			input: `
+				tostring(7 // 0)
+				`,
+			expected: "inf",
+		},
+		"integer_division_negative_zero_divisor": {
+			input: `
+				tostring((0 - 7) // 0)
+				`,
+			expected: "-inf",
+		},
+		"integer_division_zero_by_zero": {
+			input: `
+				tostring(0 // 0)
+				`,
+			expected: "nan",
+		},
+		"integer_division_left_to_right": {
+			input: `
+				2 + 7 // 2
+				`,
+			expected: float64(4),
+		},
+		"integer_division_pairs_with_modulo": {
+			input: `
+				((0 - 7) // 2) * 2 + ((0 - 7) %% 2)
+				`,
+			expected: float64(-7),
+		},
 		"tonumber_number": {
 			input: `
 				tonumber("3.5"):match [
@@ -9624,6 +9696,18 @@ func Test_Run_Error(t *testing.T) {
 		"modulo_string_operand": {
 			input: `
 				7 %% "a"
+				`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"integer_division_string_operand": {
+			input: `
+				"a" // 2
+				`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"integer_division_bool_operand": {
+			input: `
+				2 // true
 				`,
 			expected: shared.ErrOperatorKindMismatch,
 		},

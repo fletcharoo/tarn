@@ -53,7 +53,7 @@ import (
 // simpleType = "function" "<" ( LABEL type ( "," LABEL type )* )? "->" type ( "," type )* ">"
 //            | typeName ( "<" type ( "," type )* ">" )?
 // typeName   = LABEL ( "." LABEL )?
-// operator   = "+" | "-" | "*" | "/" | ".." | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
+// operator   = "+" | "-" | "*" | "/" | "//" | ".." | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
 //
 // NEWLINE is one or more consecutive line breaks.
 // NUMBER may start with "-" directly followed by a digit. Directly after an operand, a "-" NUMBER is the "-" operator then the positive NUMBER, so "x -1" subtracts.

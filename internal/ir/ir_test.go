@@ -3145,6 +3145,186 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: "inf",
 		},
+		"idiv_positive": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 7
+					  local 2
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  add %4 %0 %2
+					  idiv %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "3",
+		},
+		"idiv_negative_dividend": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 7
+					  local 2
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %3 %0 %1
+					  add %4 %0 %2
+					  idiv %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "-4",
+		},
+		"idiv_negative_divisor": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 7
+					  local 2
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  sub %4 %0 %2
+					  idiv %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "-4",
+		},
+		"idiv_both_negative": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 7
+					  local 2
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %3 %0 %1
+					  sub %4 %0 %2
+					  idiv %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "3",
+		},
+		"idiv_fractional": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 7.5
+					  local 2
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  add %4 %0 %2
+					  idiv %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "3",
+		},
+		"idiv_zero_divisor": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 7
+					  local 0
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  add %4 %0 %2
+					  idiv %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "inf",
+		},
+		"idiv_negative_dividend_zero_divisor": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 7
+					  local 0
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %3 %0 %1
+					  add %4 %0 %2
+					  idiv %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "-inf",
+		},
+		"idiv_zero_by_zero": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 0
+					  local 0
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  add %4 %0 %2
+					  idiv %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "nan",
+		},
+		"idiv_negative_zero_result": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 0
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  sub %4 %0 %2
+					  idiv %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "-0",
+		},
 		"to_num_valid": {
 			input: `
 					start @0
@@ -5218,6 +5398,17 @@ func Test_ir_ParseError(t *testing.T) {
 				`,
 			expected: shared.ErrUnexpectedToken,
 		},
+		"idiv_missing_register": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  idiv %0 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
 		"to_num_missing_error_id": {
 			input: `
 					start @0
@@ -5914,6 +6105,18 @@ func Test_ir_ValidateError(t *testing.T) {
 					  local 1
 					  local "a"
 					  mod %0 %1 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"idiv_string_operand": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  local "a"
+					  idiv %0 %1 %0
 					  exit %0
 					end
 				`,

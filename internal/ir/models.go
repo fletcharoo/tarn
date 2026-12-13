@@ -14,6 +14,7 @@ const (
 	Opcode_Divide
 	Opcode_Remainder
 	Opcode_Modulo
+	Opcode_IntegerDivide
 	Opcode_Concat
 	Opcode_Copy
 	Opcode_ListNew
@@ -105,6 +106,10 @@ func MakeInstructionRemainder(param1, param2, param3 int) Instruction {
 
 func MakeInstructionModulo(param1, param2, param3 int) Instruction {
 	return makeInstruction(Opcode_Modulo, param1, param2, param3)
+}
+
+func MakeInstructionIntegerDivide(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_IntegerDivide, param1, param2, param3)
 }
 
 func MakeInstructionConcat(param1, param2, param3 int) Instruction {

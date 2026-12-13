@@ -281,21 +281,22 @@ type RecordWithField struct {
 }
 
 var validOperationSymbols map[tokenType]struct{} = map[tokenType]struct{}{
-	TokenType_Plus:             {},
-	TokenType_Hyphen:           {},
-	TokenType_Asterisk:         {},
-	TokenType_ForwardSlash:     {},
-	TokenType_Percent:          {},
-	TokenType_DoublePercent:    {},
-	TokenType_Concat:           {},
-	TokenType_DoubleEqual:      {},
-	TokenType_NotEqual:         {},
-	TokenType_LessThan:         {},
-	TokenType_LessThanEqual:    {},
-	TokenType_GreaterThan:      {},
-	TokenType_GreaterThanEqual: {},
-	TokenType_And:              {},
-	TokenType_Or:               {},
+	TokenType_Plus:               {},
+	TokenType_Hyphen:             {},
+	TokenType_Asterisk:           {},
+	TokenType_ForwardSlash:       {},
+	TokenType_DoubleForwardSlash: {},
+	TokenType_Percent:            {},
+	TokenType_DoublePercent:      {},
+	TokenType_Concat:             {},
+	TokenType_DoubleEqual:        {},
+	TokenType_NotEqual:           {},
+	TokenType_LessThan:           {},
+	TokenType_LessThanEqual:      {},
+	TokenType_GreaterThan:        {},
+	TokenType_GreaterThanEqual:   {},
+	TokenType_And:                {},
+	TokenType_Or:                 {},
 }
 
 type Operation struct {

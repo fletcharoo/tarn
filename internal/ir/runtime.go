@@ -81,6 +81,10 @@ blockLoop:
 				num1 := b.Registers[instr.Param2].Value.(float64)
 				num2 := b.Registers[instr.Param3].Value.(float64)
 				b.Registers[instr.Param1].Value = flooredModulo(num1, num2)
+			case Opcode_IntegerDivide:
+				num1 := b.Registers[instr.Param2].Value.(float64)
+				num2 := b.Registers[instr.Param3].Value.(float64)
+				b.Registers[instr.Param1].Value = math.Floor(num1 / num2)
 			case Opcode_Concat:
 				str1 := b.Registers[instr.Param2].Value.(string)
 				str2 := b.Registers[instr.Param3].Value.(string)

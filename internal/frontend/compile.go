@@ -2989,22 +2989,23 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 }
 
 var operatorSymbols = map[tokenType]string{
-	TokenType_Plus:             "+",
-	TokenType_Hyphen:           "-",
-	TokenType_Asterisk:         "*",
-	TokenType_ForwardSlash:     "/",
-	TokenType_Percent:          "%",
-	TokenType_DoublePercent:    "%%",
-	TokenType_DoubleEqual:      "==",
-	TokenType_NotEqual:         "!=",
-	TokenType_GreaterThan:      ">",
-	TokenType_GreaterThanEqual: ">=",
-	TokenType_LessThan:         "<",
-	TokenType_LessThanEqual:    "<=",
-	TokenType_Concat:           "..",
-	TokenType_And:              "and",
-	TokenType_Or:               "or",
-	TokenType_Not:              "not",
+	TokenType_Plus:               "+",
+	TokenType_Hyphen:             "-",
+	TokenType_Asterisk:           "*",
+	TokenType_ForwardSlash:       "/",
+	TokenType_DoubleForwardSlash: "//",
+	TokenType_Percent:            "%",
+	TokenType_DoublePercent:      "%%",
+	TokenType_DoubleEqual:        "==",
+	TokenType_NotEqual:           "!=",
+	TokenType_GreaterThan:        ">",
+	TokenType_GreaterThanEqual:   ">=",
+	TokenType_LessThan:           "<",
+	TokenType_LessThanEqual:      "<=",
+	TokenType_Concat:             "..",
+	TokenType_And:                "and",
+	TokenType_Or:                 "or",
+	TokenType_Not:                "not",
 }
 
 func kindTypeName(kind ir.KindInfo) string {
@@ -3146,6 +3147,9 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	case TokenType_ForwardSlash:
 		param1 := b.declareRegister(ir.MakeValueNumber(0))
 		instr = ir.MakeInstructionDivide(param1, left, right)
+	case TokenType_DoubleForwardSlash:
+		param1 := b.declareRegister(ir.MakeValueNumber(0))
+		instr = ir.MakeInstructionIntegerDivide(param1, left, right)
 	case TokenType_Percent:
 		param1 := b.declareRegister(ir.MakeValueNumber(0))
 		instr = ir.MakeInstructionRemainder(param1, left, right)
