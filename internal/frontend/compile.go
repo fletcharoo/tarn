@@ -613,31 +613,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		}
 		return converted, nil
 	case ListLiteral:
-		if len(e.Values) == 0 {
-			return 0, shared.ErrEmptyListLiteral
-		}
-
-		regNums := make([]int, len(e.Values))
-		for i, value := range e.Values {
-			reg, err := c.compileExpr(b, value)
-			if err != nil {
-				return 0, err
-			}
-			regNums[i] = reg
-		}
-
-		subKind, err := b.unifyKinds(regNums, shared.ErrListMixedKinds)
-		if err != nil {
-			return 0, err
-		}
-
-		listReg := b.declareRegister(ir.MakeValueList(subKind, nil))
-		b.addInstruction(ir.MakeInstructionListNew(listReg))
-		for _, reg := range regNums {
-			b.addInstruction(ir.MakeInstructionListAdd(listReg, reg))
-		}
-
-		return listReg, nil
+		return c.compileListLiteral(b, e)
 	case TupleLiteral:
 		return c.compileTupleLiteral(b, e)
 	case MapLiteral:
@@ -1264,6 +1240,14 @@ func (c *Compiler) compileExprFor(b *blockBuilder, expr Expr, kind ir.KindInfo) 
 
 	if literal, ok := expr.(MapLiteral); ok && kind.KindType == ir.Kind_Map {
 		return c.compileTypedMapLiteral(b, literal, kind)
+	}
+
+	if literal, ok := expr.(ListLiteral); ok && kind.KindType == ir.Kind_List {
+		return c.compileTypedListLiteral(b, literal, kind)
+	}
+
+	if literal, ok := expr.(TupleLiteral); ok && kind.KindType == ir.Kind_Tuple {
+		return c.compileTypedTupleLiteral(b, literal, kind)
 	}
 
 	return c.compileExpr(b, expr)
@@ -2039,6 +2023,51 @@ func (b *blockBuilder) widenUnion(kind ir.KindInfo, valueReg int) int {
 	return widenedReg
 }
 
+func (c *Compiler) compileListLiteral(b *blockBuilder, literal ListLiteral) (int, error) {
+	if len(literal.Values) == 0 {
+		return 0, shared.ErrEmptyListLiteral
+	}
+
+	regNums, err := c.compileListLiteralValues(b, literal)
+	if err != nil {
+		return 0, err
+	}
+
+	subKind, err := b.unifyKinds(regNums, shared.ErrListMixedKinds)
+	if err != nil {
+		return 0, err
+	}
+
+	return b.emitList(ir.MakeKindList(subKind), regNums), nil
+}
+
+func (c *Compiler) compileTypedListLiteral(b *blockBuilder, literal ListLiteral, kind ir.KindInfo) (int, error) {
+	if len(literal.Values) == 0 {
+		return 0, shared.ErrEmptyListLiteral
+	}
+
+	regNums := make([]int, len(literal.Values))
+	for i, value := range literal.Values {
+		reg, err := c.compileValueAs(b, value, kind.Params[0])
+		if err != nil {
+			return 0, err
+		}
+		regNums[i] = reg
+	}
+
+	return b.emitList(kind, regNums), nil
+}
+
+func (b *blockBuilder) emitList(kind ir.KindInfo, regNums []int) int {
+	listReg := b.declareRegister(ir.Value{Kind: kind})
+	b.addInstruction(ir.MakeInstructionListNew(listReg))
+	for _, reg := range regNums {
+		b.addInstruction(ir.MakeInstructionListAdd(listReg, reg))
+	}
+
+	return listReg
+}
+
 func (c *Compiler) compileTupleLiteral(b *blockBuilder, tuple TupleLiteral) (int, error) {
 	if len(tuple.Values) == 0 {
 		return 0, shared.ErrEmptyTupleLiteral
@@ -2055,14 +2084,35 @@ func (c *Compiler) compileTupleLiteral(b *blockBuilder, tuple TupleLiteral) (int
 		subKinds[i] = b.getRegisterKind(reg)
 	}
 
-	tupleReg := b.declareRegister(ir.MakeValueTuple(subKinds, nil))
+	return b.emitTuple(ir.MakeKindTuple(subKinds), regNums), nil
+}
+
+func (c *Compiler) compileTypedTupleLiteral(b *blockBuilder, tuple TupleLiteral, kind ir.KindInfo) (int, error) {
+	if len(tuple.Values) != len(kind.Params) {
+		return 0, shared.ErrTypeMismatch
+	}
+
+	regNums := make([]int, len(tuple.Values))
+	for i, value := range tuple.Values {
+		reg, err := c.compileValueAs(b, value, kind.Params[i])
+		if err != nil {
+			return 0, err
+		}
+		regNums[i] = reg
+	}
+
+	return b.emitTuple(kind, regNums), nil
+}
+
+func (b *blockBuilder) emitTuple(kind ir.KindInfo, regNums []int) int {
+	tupleReg := b.declareRegister(ir.Value{Kind: kind})
 	b.addInstruction(ir.MakeInstructionTupleNew(tupleReg))
 	for i, reg := range regNums {
 		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
 		b.addInstruction(ir.MakeInstructionTupleSet(tupleReg, indexReg, reg))
 	}
 
-	return tupleReg, nil
+	return tupleReg
 }
 
 func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
@@ -2853,6 +2903,12 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 		return c.compileLogicalOperation(b, operation)
 	}
 
+	_, isLeftListLiteral := operation.Left.(ListLiteral)
+	_, isRightListLiteral := operation.Right.(ListLiteral)
+	if operation.OperatorType == TokenType_Concat && isLeftListLiteral != isRightListLiteral {
+		return c.compileListLiteralConcat(b, operation)
+	}
+
 	left, err := c.compileExpr(b, operation.Left)
 	if err != nil {
 		return 0, err
@@ -2966,6 +3022,68 @@ func (c *Compiler) compileErrorIs(b *blockBuilder, leftReg int, rightReg int) in
 	resultReg := b.declareRegister(ir.MakeValueBool(false))
 	b.addInstruction(ir.MakeInstructionErrorIs(resultReg, leftReg, rightReg))
 	return resultReg
+}
+
+func (c *Compiler) compileListLiteralConcat(b *blockBuilder, operation Operation) (int, error) {
+	leftLiteral, isLeftListLiteral := operation.Left.(ListLiteral)
+	var literalRegs []int
+	var otherReg int
+	var err error
+	if isLeftListLiteral {
+		if literalRegs, err = c.compileListLiteralValues(b, leftLiteral); err != nil {
+			return 0, err
+		}
+		if otherReg, err = c.compileExpr(b, operation.Right); err != nil {
+			return 0, err
+		}
+	} else {
+		if otherReg, err = c.compileExpr(b, operation.Left); err != nil {
+			return 0, err
+		}
+		if literalRegs, err = c.compileListLiteralValues(b, operation.Right.(ListLiteral)); err != nil {
+			return 0, err
+		}
+	}
+
+	if b.isNever(otherReg) {
+		elementKind, err := b.unifyKinds(literalRegs, shared.ErrListMixedKinds)
+		if err != nil {
+			return 0, err
+		}
+		otherReg = b.declareNever(ir.MakeKindList(elementKind))
+	}
+
+	listKind := b.getRegisterKind(otherReg)
+	if listKind.KindType != ir.Kind_List {
+		return 0, shared.ErrConcatKindMismatch
+	}
+
+	for i, reg := range literalRegs {
+		converted, err := b.convertToKind(listKind.Params[0], reg)
+		if err != nil {
+			return 0, shared.ErrConcatKindMismatch
+		}
+		literalRegs[i] = converted
+	}
+
+	literalReg := b.emitList(listKind, literalRegs)
+	if isLeftListLiteral {
+		return c.compileListConcat(b, literalReg, otherReg)
+	}
+	return c.compileListConcat(b, otherReg, literalReg)
+}
+
+func (c *Compiler) compileListLiteralValues(b *blockBuilder, literal ListLiteral) ([]int, error) {
+	regNums := make([]int, len(literal.Values))
+	for i, value := range literal.Values {
+		reg, err := c.compileExpr(b, value)
+		if err != nil {
+			return nil, err
+		}
+		regNums[i] = reg
+	}
+
+	return regNums, nil
 }
 
 func (c *Compiler) compileListConcat(b *blockBuilder, leftReg int, rightReg int) (int, error) {

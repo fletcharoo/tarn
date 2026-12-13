@@ -669,6 +669,105 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: shared.UnionValue{Tag: 1, Value: float64(3)},
 		},
+		"record_literal_in_typed_list": {
+			input: `
+				point record = [x number]
+				ps list<point> = {{x=1}}
+				ps.(0).x
+				`,
+			expected: float64(1),
+		},
+		"record_literal_in_typed_tuple": {
+			input: `
+				point record = [x number]
+				t tuple<point, number> = ({x=1}, 2)
+				t.(0).x
+				`,
+			expected: float64(1),
+		},
+		"union_widen_list_literal_member": {
+			input: `
+				l list<string or number> = {"a", 1}
+				l
+				`,
+			expected: []any{shared.UnionValue{Tag: 0, Value: "a"}, shared.UnionValue{Tag: 1, Value: float64(1)}},
+		},
+		"union_widen_list_literal_superset": {
+			input: `
+				x number or string = 3
+				l list<number or string or bool> = {x, true}
+				l
+				`,
+			expected: []any{shared.UnionValue{Tag: 1, Value: float64(3)}, shared.UnionValue{Tag: 2, Value: true}},
+		},
+		"union_widen_nested_list_literal": {
+			input: `
+				l list<list<number or string>> = {{1}, {"a"}}
+				l.(1)
+				`,
+			expected: []any{shared.UnionValue{Tag: 0, Value: "a"}},
+		},
+		"union_widen_tuple_literal": {
+			input: `
+				x number or string = "a"
+				t tuple<number, number or string or bool> = (1, x)
+				t
+				`,
+			expected: []any{float64(1), shared.UnionValue{Tag: 0, Value: "a"}},
+		},
+		"union_widen_tuple_literal_return": {
+			input: `
+				f function<-> tuple<number, number or string>> = [(1, 2)]
+				f()
+				`,
+			expected: []any{float64(1), shared.UnionValue{Tag: 1, Value: float64(2)}},
+		},
+		"union_widen_list_literal_argument": {
+			input: `
+				f function<l list<number or string> -> number> = [length(l)]
+				f({1, "a", 2})
+				`,
+			expected: float64(3),
+		},
+		"union_widen_list_literal_map_value": {
+			input: `
+				m map<string, list<number or string>> = {"k" = {1, "a"}}
+				length(m)
+				`,
+			expected: float64(1),
+		},
+		"union_widen_list_literal_record_field": {
+			input: `
+				item record = [values list<number or string>]
+				i item = {values={1, "a"}}
+				i.values
+				`,
+			expected: []any{shared.UnionValue{Tag: 1, Value: float64(1)}, shared.UnionValue{Tag: 0, Value: "a"}},
+		},
+		"union_widen_list_set_tuple_literal": {
+			input: `
+				crew mutable list<tuple<string, number or string>> = {("Picard", 55)}
+				crew.(0) = ("Kirk", "unknown")
+				crew.(0)
+				`,
+			expected: []any{"Kirk", shared.UnionValue{Tag: 0, Value: "unknown"}},
+		},
+		"union_widen_concat_right_list_literal": {
+			input: `
+				x number or string = 3
+				l list<number or string or bool> = {true}
+				l .. {x}
+				`,
+			expected: []any{shared.UnionValue{Tag: 2, Value: true}, shared.UnionValue{Tag: 1, Value: float64(3)}},
+		},
+		"union_widen_concat_left_list_literal": {
+			input: `
+				x number or string = 3
+				l list<number or string or bool> = {true}
+				{x} .. l
+				`,
+			expected: []any{shared.UnionValue{Tag: 1, Value: float64(3)}, shared.UnionValue{Tag: 2, Value: true}},
+		},
 		"each_result_last_value": {
 			input: `
 				each i in 1 to 3 [
@@ -6839,7 +6938,7 @@ func Test_Run_Error(t *testing.T) {
 				crew mutable = {("Picard", 55)}
 				crew.(0) = (55, "Picard")
 				`,
-			expected: shared.ErrRegisterNotListKind,
+			expected: shared.ErrTypeMismatch,
 		},
 		"list_mixed_tuple_kinds": {
 			input: `
@@ -7004,7 +7103,7 @@ func Test_Run_Error(t *testing.T) {
 				crew mutable = (("Picard", 55), ("Kirk", 34))
 				crew.(0) = (55, "Picard")
 				`,
-			expected: shared.ErrRegisterNotTupleKind,
+			expected: shared.ErrTypeMismatch,
 		},
 		"tuple_set_nested_wrong_kind": {
 			input: `
@@ -7738,19 +7837,32 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrRecordLiteralNoType,
 		},
-		"record_literal_in_list": {
-			input: `
-				point record = [x number]
-				ps list<point> = {{x=1}}
-				`,
-			expected: shared.ErrRecordLiteralNoType,
+		"union_widen_list_literal_wrong_member": {
+			input:    `l list<string> = {1, "a"}`,
+			expected: shared.ErrTypeMismatch,
 		},
-		"record_literal_in_tuple": {
+		"union_widen_list_literal_not_member": {
+			input:    `l list<string or number> = {true}`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"union_widen_tuple_literal_length": {
+			input:    `t tuple<string> = ("a", 1)`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"union_widen_untyped_mixed_list": {
+			input:    `l = {1, "a"}`,
+			expected: shared.ErrListMixedKinds,
+		},
+		"union_widen_concat_list_literal_not_member": {
 			input: `
-				point record = [x number]
-				t tuple<point, number> = ({x=1}, 2)
+				l list<number or string> = {1}
+				l .. {true}
 				`,
-			expected: shared.ErrRecordLiteralNoType,
+			expected: shared.ErrConcatKindMismatch,
+		},
+		"union_widen_concat_list_literal_not_list": {
+			input:    `"a" .. {1}`,
+			expected: shared.ErrConcatKindMismatch,
 		},
 		"record_literal_non_record_field": {
 			input: `
