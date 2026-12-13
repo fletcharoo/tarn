@@ -448,6 +448,16 @@ func Test_Execute_Error(t *testing.T) {
 		expected error
 		contains string
 	}{
+		"operator_kind_mismatch": {
+			files: map[string]string{
+				"main.tarn": `
+					"a" < "b"
+					0
+					`,
+			},
+			expected: shared.ErrOperatorKindMismatch,
+			contains: "main.tarn: operator kind mismatch: < got string and string, expects number and number",
+		},
 		"private_enum_case": {
 			files: map[string]string{
 				"main.tarn": `

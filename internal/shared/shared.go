@@ -170,6 +170,7 @@ var (
 	ErrEnumMutable              = errors.New("enum type can't be mutable; mutability is set when declaring a variable")
 	ErrMatchRedundantArm        = errors.New("match arm can never match; its case is already covered")
 	ErrInvalidEscape            = errors.New("invalid escape sequence in string literal; valid escapes are \\n, \\r, \\t, \\\", and \\\\")
+	ErrOperatorKindMismatch     = errors.New("operator kind mismatch")
 )
 
 var escapeDecodings = map[rune]rune{

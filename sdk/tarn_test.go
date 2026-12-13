@@ -6631,14 +6631,14 @@ func Test_Run_Error(t *testing.T) {
 				colors enum = [ red green ]
 				colors.red < colors.green
 				`,
-			expected: shared.ErrRegisterNotNumber,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"enum_add": {
 			input: `
 				colors enum = [ red green ]
 				colors.red + colors.green
 				`,
-			expected: shared.ErrRegisterNotNumber,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"enum_length": {
 			input: `
@@ -8856,14 +8856,14 @@ func Test_Run_Error(t *testing.T) {
 		},
 		"equal_different_kinds": {
 			input:    `1 == "a"`,
-			expected: shared.ErrRegistersNotSameKind,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"equal_union_and_member": {
 			input: `
 				x number or string = 5
 				x == 5
 				`,
-			expected: shared.ErrRegistersNotSameKind,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"equal_function": {
 			input: `
@@ -8879,17 +8879,84 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrFunctionNotComparable,
 		},
+		"add_string_operand": {
+			input:    `"a" + 1`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"subtract_bool_operand": {
+			input:    `1 - true`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"multiply_none_operand": {
+			input:    `2 * none`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"divide_list_operand": {
+			input:    `{1} / 2`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"less_than_equal_string": {
+			input:    `"a" <= "b"`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"greater_than_list": {
+			input:    `{1} > {2}`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"less_than_number_string": {
+			input:    `1 < "a"`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"not_equal_different_kinds": {
+			input:    `1 != "a"`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"equal_bool_number": {
+			input:    `true == 1`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"not_number": {
+			input:    `not 1`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"not_string": {
+			input:    `not "a"`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"and_right_not_bool": {
+			input:    `true and 1`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"or_left_not_bool": {
+			input:    `"a" or true`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"concat_string_number": {
+			input:    `"a"..1`,
+			expected: shared.ErrConcatKindMismatch,
+		},
+		"concat_number_string": {
+			input: `
+				n = 1
+				n.."a"
+				`,
+			expected: shared.ErrConcatKindMismatch,
+		},
+		"concat_bool_bool": {
+			input:    `true..false`,
+			expected: shared.ErrConcatKindMismatch,
+		},
 		"less_than_not_number": {
 			input:    `"a" < "b"`,
-			expected: shared.ErrRegisterNotNumber,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"greater_than_equal_not_number": {
 			input:    `true >= false`,
-			expected: shared.ErrRegisterNotNumber,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"comparison_chain": {
 			input:    `1 < 2 < 3`,
-			expected: shared.ErrRegisterNotNumber,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"comparison_missing_right": {
 			input:    `1 <`,
@@ -8897,15 +8964,15 @@ func Test_Run_Error(t *testing.T) {
 		},
 		"and_left_not_bool": {
 			input:    `1 and true`,
-			expected: shared.ErrRegisterNotBool,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"or_right_not_bool": {
 			input:    `true or 1`,
-			expected: shared.ErrRegisterNotBool,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"not_not_bool": {
 			input:    `not 1`,
-			expected: shared.ErrRegisterNotBool,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"not_missing_value": {
 			input:    `not`,
@@ -9157,7 +9224,7 @@ func Test_Run_Error(t *testing.T) {
 			input: `
 				tonumber("1") + 1
 				`,
-			expected: shared.ErrRegisterNotNumber,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"tonumber_result_declared_number": {
 			input: `
@@ -9169,13 +9236,13 @@ func Test_Run_Error(t *testing.T) {
 			input: `
 				"a" % 2
 				`,
-			expected: shared.ErrRegisterNotNumber,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"modulo_string_operand": {
 			input: `
 				7 %% "a"
 				`,
-			expected: shared.ErrRegisterNotNumber,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"builtin_reserved_variable": {
 			input:    `length = 3`,
@@ -9341,7 +9408,7 @@ func Test_Run_Error(t *testing.T) {
 				errA error = "a"
 				errA == "a"
 				`,
-			expected: shared.ErrRegistersNotSameKind,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"error_type_params": {
 			input:    `e error<number> = "a"`,
@@ -9612,7 +9679,7 @@ func Test_Run_Error(t *testing.T) {
 			input: `
 				none + 1
 				`,
-			expected: shared.ErrRegisterNotNumber,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"each_tail_needs_none": {
 			input: `
@@ -9633,7 +9700,7 @@ func Test_Run_Error(t *testing.T) {
 				m = {"a" = 1}
 				m.("a") + 1
 				`,
-			expected: shared.ErrRegisterNotNumber,
+			expected: shared.ErrOperatorKindMismatch,
 		},
 		"recursive_record_no_base_tuple": {
 			input: `

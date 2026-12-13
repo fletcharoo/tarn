@@ -2898,6 +2898,82 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 	return b.compileEachResult(ranReg, lastReg)
 }
 
+var operatorSymbols = map[tokenType]string{
+	TokenType_Plus:             "+",
+	TokenType_Hyphen:           "-",
+	TokenType_Asterisk:         "*",
+	TokenType_ForwardSlash:     "/",
+	TokenType_Percent:          "%",
+	TokenType_DoublePercent:    "%%",
+	TokenType_DoubleEqual:      "==",
+	TokenType_NotEqual:         "!=",
+	TokenType_GreaterThan:      ">",
+	TokenType_GreaterThanEqual: ">=",
+	TokenType_LessThan:         "<",
+	TokenType_LessThanEqual:    "<=",
+	TokenType_Concat:           "..",
+	TokenType_And:              "and",
+	TokenType_Or:               "or",
+	TokenType_Not:              "not",
+}
+
+func kindTypeName(kind ir.KindInfo) string {
+	switch kind.KindType {
+	case ir.Kind_String:
+		return "string"
+	case ir.Kind_Number:
+		return "number"
+	case ir.Kind_Bool:
+		return "bool"
+	case ir.Kind_List:
+		return "list"
+	case ir.Kind_Tuple:
+		return "tuple"
+	case ir.Kind_Union:
+		return "union"
+	case ir.Kind_Record:
+		return "record"
+	case ir.Kind_Function:
+		return "function"
+	case ir.Kind_Error:
+		return "error"
+	case ir.Kind_Map:
+		return "map"
+	case ir.Kind_Enum:
+		return "enum"
+	case ir.Kind_None:
+		return "none"
+	default:
+		return "unknown"
+	}
+}
+
+func operatorKindError(operator tokenType, expected string, kinds ...ir.KindInfo) error {
+	kindNames := make([]string, len(kinds))
+	for i, kind := range kinds {
+		kindNames[i] = kindTypeName(kind)
+	}
+	return fmt.Errorf("%w: %s got %s, expects %s", shared.ErrOperatorKindMismatch, operatorSymbols[operator], strings.Join(kindNames, " and "), expected)
+}
+
+func checkOperatorKinds(operator tokenType, leftKind ir.KindInfo, rightKind ir.KindInfo) error {
+	switch operator {
+	case TokenType_DoubleEqual, TokenType_NotEqual:
+		if !ir.IsSameKind(leftKind, rightKind) {
+			return operatorKindError(operator, "matching kinds", leftKind, rightKind)
+		}
+	case TokenType_Concat:
+		if leftKind.KindType != ir.Kind_String || rightKind.KindType != ir.Kind_String {
+			return shared.ErrConcatKindMismatch
+		}
+	default:
+		if leftKind.KindType != ir.Kind_Number || rightKind.KindType != ir.Kind_Number {
+			return operatorKindError(operator, "number and number", leftKind, rightKind)
+		}
+	}
+	return nil
+}
+
 func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, error) {
 	if operation.OperatorType == TokenType_And || operation.OperatorType == TokenType_Or {
 		return c.compileLogicalOperation(b, operation)
@@ -2953,6 +3029,10 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	isEquality := operation.OperatorType == TokenType_DoubleEqual || operation.OperatorType == TokenType_NotEqual
 	if isEquality && containsFunctionKind(b.getRegisterKind(left)) {
 		return 0, shared.ErrFunctionNotComparable
+	}
+
+	if err := checkOperatorKinds(operation.OperatorType, b.getRegisterKind(left), b.getRegisterKind(right)); err != nil {
+		return 0, err
 	}
 
 	var instr ir.Instruction
@@ -3131,7 +3211,7 @@ func (c *Compiler) compileLogicalOperation(b *blockBuilder, operation Operation)
 	}
 
 	if b.getRegisterKind(left).KindType != ir.Kind_Bool {
-		return 0, shared.ErrRegisterNotBool
+		return 0, operatorKindError(operation.OperatorType, "bool and bool", b.getRegisterKind(left))
 	}
 
 	resultReg := b.declareRegister(ir.MakeValueBool(false))
@@ -3155,7 +3235,7 @@ func (c *Compiler) compileLogicalOperation(b *blockBuilder, operation Operation)
 	}
 
 	if b.getRegisterKind(right).KindType != ir.Kind_Bool {
-		return 0, shared.ErrRegisterNotBool
+		return 0, operatorKindError(operation.OperatorType, "bool and bool", b.getRegisterKind(left), b.getRegisterKind(right))
 	}
 
 	b.addInstruction(ir.MakeInstructionCopy(resultReg, right))
@@ -3171,6 +3251,10 @@ func (c *Compiler) compileNot(b *blockBuilder, not Not) (int, error) {
 
 	if b.isNever(valueReg) {
 		valueReg = b.declareNever(ir.MakeValueBool(false).Kind)
+	}
+
+	if b.getRegisterKind(valueReg).KindType != ir.Kind_Bool {
+		return 0, operatorKindError(TokenType_Not, "bool", b.getRegisterKind(valueReg))
 	}
 
 	resultReg := b.declareRegister(ir.MakeValueBool(false))
