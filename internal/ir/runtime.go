@@ -310,7 +310,7 @@ func formatValue(kind KindInfo, value any, nested bool) string {
 	switch kind.KindType {
 	case Kind_String:
 		if nested {
-			return `"` + value.(string) + `"`
+			return `"` + shared.EscapeString(value.(string)) + `"`
 		}
 		return value.(string)
 	case Kind_Number:

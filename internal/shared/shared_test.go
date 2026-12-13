@@ -299,3 +299,53 @@ func Test_DeepEqual_Map(t *testing.T) {
 func Test_BuiltinErrorIDs(t *testing.T) {
 	assert.Less(t, FirstExternErrorID, InvalidNumberErrorID)
 }
+
+func Test_DecodeEscape(t *testing.T) {
+	testCases := map[string]struct {
+		input    rune
+		expected rune
+	}{
+		"newline":         {input: 'n', expected: '\n'},
+		"carriage_return": {input: 'r', expected: '\r'},
+		"tab":             {input: 't', expected: '\t'},
+		"quote":           {input: '"', expected: '"'},
+		"backslash":       {input: '\\', expected: '\\'},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			decoded, ok := DecodeEscape(tc.input)
+			require.True(t, ok)
+			assert.Equal(t, tc.expected, decoded)
+		})
+	}
+}
+
+func Test_DecodeEscape_Invalid(t *testing.T) {
+	for _, r := range []rune{'q', '0', 'u', '\'', ' ', '\n'} {
+		_, ok := DecodeEscape(r)
+		assert.False(t, ok, string(r))
+	}
+}
+
+func Test_EscapeString(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected string
+	}{
+		"plain":           {input: "hello", expected: `hello`},
+		"newline":         {input: "a\nb", expected: `a\nb`},
+		"carriage_return": {input: "a\rb", expected: `a\rb`},
+		"tab":             {input: "a\tb", expected: `a\tb`},
+		"quote":           {input: `a"b`, expected: `a\"b`},
+		"backslash":       {input: `a\b`, expected: `a\\b`},
+		"backslash_n":     {input: `\n`, expected: `\\n`},
+		"multibyte":       {input: "é\n", expected: `é\n`},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, EscapeString(tc.input))
+		})
+	}
+}

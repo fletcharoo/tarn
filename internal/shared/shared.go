@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -167,7 +168,27 @@ var (
 	ErrEnumNoCase               = errors.New("enum does not have this case")
 	ErrEnumMutable              = errors.New("enum type can't be mutable; mutability is set when declaring a variable")
 	ErrMatchRedundantArm        = errors.New("match arm can never match; its case is already covered")
+	ErrInvalidEscape            = errors.New("invalid escape sequence in string literal; valid escapes are \\n, \\r, \\t, \\\", and \\\\")
 )
+
+var escapeDecodings = map[rune]rune{
+	'n':  '\n',
+	'r':  '\r',
+	't':  '\t',
+	'"':  '"',
+	'\\': '\\',
+}
+
+var stringEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
+
+func DecodeEscape(r rune) (rune, bool) {
+	decoded, ok := escapeDecodings[r]
+	return decoded, ok
+}
+
+func EscapeString(s string) string {
+	return stringEscaper.Replace(s)
+}
 
 type ParseError struct {
 	Err error

@@ -5819,6 +5819,63 @@ func Test_Run(t *testing.T) {
 			input:    `length({"a" = 1, "b" = 2, "c" = 3})`,
 			expected: float64(3),
 		},
+		"string_escape_newline": {
+			input:    `"a\nb"`,
+			expected: "a\nb",
+		},
+		"string_escape_carriage_return": {
+			input:    `"a\rb"`,
+			expected: "a\rb",
+		},
+		"string_escape_tab": {
+			input:    `"a\tb"`,
+			expected: "a\tb",
+		},
+		"string_escape_quote": {
+			input:    `"say \"hi\""`,
+			expected: `say "hi"`,
+		},
+		"string_escape_backslash": {
+			input:    `"C:\\new"`,
+			expected: `C:\new`,
+		},
+		"string_escape_length": {
+			input:    `length("\t\"\\")`,
+			expected: float64(3),
+		},
+		"string_escape_equal": {
+			input:    `"\"" == ("" .. "\"")`,
+			expected: true,
+		},
+		"string_raw_newline": {
+			input: `"a
+b"`,
+			expected: "a\nb",
+		},
+		"string_escape_tostring_top_level_raw": {
+			input:    `tostring("a\"b")`,
+			expected: `a"b`,
+		},
+		"string_escape_tostring_list": {
+			input:    `tostring({"a\"b", "c\\d", "e\nf\tg\rh"})`,
+			expected: `{"a\"b", "c\\d", "e\nf\tg\rh"}`,
+		},
+		"string_escape_tostring_tuple": {
+			input:    `tostring((1, "x\ny"))`,
+			expected: `(1, "x\ny")`,
+		},
+		"string_escape_tostring_record": {
+			input: `
+				note record = [text string]
+				n note = {text="say \"hi\""}
+				tostring(n)
+				`,
+			expected: `note{text="say \"hi\""}`,
+		},
+		"string_escape_tostring_map": {
+			input:    `tostring({"k\"" = "v\t"})`,
+			expected: `{"k\"" = "v\t"}`,
+		},
 		"map_tostring_nested": {
 			input:    `tostring({"a" = {1, 2}, "b" = {3}})`,
 			expected: `{"a" = {1, 2}, "b" = {3}}`,
@@ -6172,6 +6229,14 @@ func Test_Run_Error(t *testing.T) {
 		input    string
 		expected error
 	}{
+		"string_invalid_escape": {
+			input:    `"\q"`,
+			expected: shared.ErrInvalidEscape,
+		},
+		"string_escape_at_eof": {
+			input:    `"abc\`,
+			expected: shared.ErrUnexpectedEOF,
+		},
 		"enum_no_cases": {
 			input: `
 				colors enum = [ ]

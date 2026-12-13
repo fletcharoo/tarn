@@ -399,10 +399,35 @@ func (l *Lexer) getTokenString() (Token, error) {
 			break
 		}
 
+		if r == '\\' {
+			r, err = l.getEscapedRune()
+			if err != nil {
+				return Token{}, err
+			}
+		}
+
 		tok.Value += string(r)
 	}
 
 	return tok, nil
+}
+
+func (l *Lexer) getEscapedRune() (rune, error) {
+	r, err := l.getRune()
+	if err == io.EOF {
+		return 0, shared.ErrUnexpectedEOF
+	}
+
+	if err != nil {
+		return 0, err
+	}
+
+	decoded, ok := shared.DecodeEscape(r)
+	if !ok {
+		return 0, shared.ErrInvalidEscape
+	}
+
+	return decoded, nil
 }
 
 func (l *Lexer) getSymbol() (Token, bool) {

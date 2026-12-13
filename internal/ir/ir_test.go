@@ -4468,6 +4468,157 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: true,
 		},
+		"str_escape_newline": {
+			input: `
+					start @0
+					  result str
+					  local "a\nb"
+					  exit %0
+					end
+				`,
+			expected: "a\nb",
+		},
+		"str_escape_carriage_return": {
+			input: `
+					start @0
+					  result str
+					  local "a\rb"
+					  exit %0
+					end
+				`,
+			expected: "a\rb",
+		},
+		"str_escape_tab": {
+			input: `
+					start @0
+					  result str
+					  local "a\tb"
+					  exit %0
+					end
+				`,
+			expected: "a\tb",
+		},
+		"str_escape_quote": {
+			input: `
+					start @0
+					  result str
+					  local "say \"hi\""
+					  exit %0
+					end
+				`,
+			expected: `say "hi"`,
+		},
+		"str_escape_backslash": {
+			input: `
+					start @0
+					  result str
+					  local "C:\\new"
+					  exit %0
+					end
+				`,
+			expected: `C:\new`,
+		},
+		"str_escape_all": {
+			input: `
+					start @0
+					  result str
+					  local "\t\"x\"\\\r\n"
+					  exit %0
+					end
+				`,
+			expected: "\t\"x\"\\\r\n",
+		},
+		"str_escape_len": {
+			input: `
+					start @0
+					  result num
+					  local "\n"
+					  local num
+					  len %1 %0
+					  exit %1
+					end
+				`,
+			expected: float64(1),
+		},
+		"str_escape_to_str_top_level_raw": {
+			input: `
+					start @0
+					  result str
+					  local "a\"b\n"
+					  local str
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "a\"b\n",
+		},
+		"str_escape_to_str_list": {
+			input: `
+					start @0
+					  result str
+					  local list<str>
+					  local "a\"b"
+					  local "c\\d"
+					  local "e\nf\tg\rh"
+					  local str
+					  list_new %0
+					  list_add %0 %1
+					  list_add %0 %2
+					  list_add %0 %3
+					  to_str %4 %0
+					  exit %4
+					end
+				`,
+			expected: `{"a\"b", "c\\d", "e\nf\tg\rh"}`,
+		},
+		"str_escape_to_str_tuple": {
+			input: `
+					start @0
+					  result str
+					  local tuple<str, num>
+					  local "a\"b"
+					  local 1
+					  local 0
+					  local str
+					  tuple_new %0
+					  tuple_set %0 %3 %1
+					  tuple_set %0 %2 %2
+					  to_str %4 %0
+					  exit %4
+					end
+				`,
+			expected: `("a\"b", 1)`,
+		},
+		"str_escape_to_str_record": {
+			input: `
+					start @0
+					  result str
+					  local record<note = .text str>
+					  local "line\n"
+					  local str
+					  record_set %0 .text %1
+					  to_str %2 %0
+					  exit %2
+					end
+				`,
+			expected: `note{text="line\n"}`,
+		},
+		"str_escape_to_str_map": {
+			input: `
+					start @0
+					  result str
+					  local map<str, str>
+					  local "k\""
+					  local "v\t"
+					  local str
+					  map_new %0
+					  map_set %0 %1 %2
+					  to_str %3 %0
+					  exit %3
+					end
+				`,
+			expected: `{"k\"" = "v\t"}`,
+		},
 		"enum_tostring": {
 			input: `
 					start @0
@@ -4918,6 +5069,20 @@ func Test_ir_ParseError(t *testing.T) {
 		input    string
 		expected error
 	}{
+		"str_invalid_escape": {
+			input: `
+					start @0
+					  result str
+					  local "\q"
+					  exit %0
+					end
+				`,
+			expected: shared.ErrInvalidEscape,
+		},
+		"str_escape_at_eof": {
+			input:    "start @0\n  result str\n  local \"abc\\",
+			expected: shared.ErrUnexpectedEOF,
+		},
 		"extern_duplicate": {
 			input: `
 					start @1
