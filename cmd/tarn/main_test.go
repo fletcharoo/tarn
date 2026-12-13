@@ -1015,12 +1015,16 @@ func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 	stringsSource, err := os.ReadFile(filepath.Join("..", "..", "core", "strings", "strings.tarn"))
 	require.NoError(t, err)
 
+	mapsSource, err := os.ReadFile(filepath.Join("..", "..", "core", "maps", "maps.tarn"))
+	require.NoError(t, err)
+
 	return fileSystem(map[string]string{
 		"app/main.tarn":             entrySource,
 		"core/sys/sys.tarn":         string(sysSource),
 		"core/math/math.tarn":       string(mathSource),
 		"core/lists/lists.tarn":     string(listsSource),
 		"core/strings/strings.tarn": string(stringsSource),
+		"core/maps/maps.tarn":       string(mapsSource),
 	})
 }
 
@@ -1084,6 +1088,29 @@ func Test_Execute_Lists(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			source := "sys = use \"../core/sys\"\nlists = use \"../core/lists\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, 0, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_Execute_Maps(t *testing.T) {
+	testCases := map[string]struct {
+		expression string
+		stdout     string
+	}{
+		"delete_present":     {expression: "maps.delete({\"a\" = 1, \"b\" = 2, \"c\" = 3}, \"b\")", stdout: "{\"a\" = 1, \"c\" = 3}\n"},
+		"delete_missing":     {expression: "maps.delete({\"a\" = 1}, \"z\")", stdout: "{\"a\" = 1}\n"},
+		"delete_only":        {expression: "maps.delete({\"a\" = 1}, \"a\")", stdout: "{}\n"},
+		"delete_number_keys": {expression: "maps.delete({1 = \"x\", 2 = \"y\"}, 1)", stdout: "{2 = \"y\"}\n"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			source := "sys = use \"../core/sys\"\nmaps = use \"../core/maps\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
 			var stdout bytes.Buffer
 			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
 			require.NoError(t, err)

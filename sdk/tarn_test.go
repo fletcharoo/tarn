@@ -148,6 +148,20 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: []any{"1!", "2!"},
 		},
+		"generic_map_key": {
+			input: `
+				keyed function<k *T -> map<*T, number>> = [
+					m mutable map<*T, number>
+					m.(k) = 1
+					m
+				]
+				match keyed("a").("a") [
+					n number n
+					missing none 0
+				]
+				`,
+			expected: float64(1),
+		},
 		"generic_infer_from_declaration": {
 			input: `
 				empty function<-> list<*T>> = [
@@ -7105,12 +7119,18 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrTypeVarOperation,
 		},
-		"generic_map_key": {
+		"generic_map_key_invalid_kind": {
 			input: `
-				keyed function<k *T -> map<*T, number>> = [{k = 1}]
+				keyed function<k *T -> map<*T, number>> = [
+					m mutable map<*T, number>
+					m.(k) = 1
+					m
+				]
+				double function<n number -> number> = [n * 2]
+				keyed(double)
 				1
 				`,
-			expected: shared.ErrTypeVarOperation,
+			expected: shared.ErrMapKeyKind,
 		},
 		"generic_as_value": {
 			input: `

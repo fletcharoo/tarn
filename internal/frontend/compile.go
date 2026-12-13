@@ -1664,9 +1664,6 @@ func (b *blockBuilder) resolveType(t TypeAnnotation) (ir.KindInfo, error) {
 		if len(params) != 2 {
 			return ir.KindInfo{}, fmt.Errorf("%w: %s takes exactly 2 type parameters", shared.ErrInvalidTypeParams, t)
 		}
-		if containsTypeVarKind(params[0]) {
-			return ir.KindInfo{}, fmt.Errorf("%w: map key %s", shared.ErrTypeVarOperation, t)
-		}
 		if !ir.IsValidMapKeyKind(params[0]) {
 			return ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrMapKeyKind, t)
 		}

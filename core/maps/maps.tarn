@@ -1,0 +1,12 @@
+delete public function<m map<*K, *V>, key *K -> map<*K, *V>> = [
+	deletedKeys mutable map<*K, bool>
+	deletedKeys.(key) = true
+	kept mutable map<*K, *V>
+	each k, v in m [
+		match deletedKeys.(k) [
+			deleted bool kept
+			missing none (kept.(k) = v)
+		]
+	]
+	kept
+]
