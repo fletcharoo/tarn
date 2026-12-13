@@ -1220,6 +1220,99 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: []any{"world"},
 		},
+		"list_slice_middle": {
+			input: `
+					start @0
+					  result list<num>
+					  local list<num>
+					  local 1
+					  local 2
+					  local 3
+					  local 1
+					  local 2
+					  list_new %0
+					  list_add %0 %1
+					  list_add %0 %2
+					  list_add %0 %3
+					  list_slice %0 %4 %5
+					  exit %0
+					end
+				`,
+			expected: []any{float64(2), float64(3)},
+		},
+		"list_slice_full": {
+			input: `
+					start @0
+					  result list<num>
+					  local list<num>
+					  local 1
+					  local 2
+					  local 0
+					  local 1
+					  list_new %0
+					  list_add %0 %1
+					  list_add %0 %2
+					  list_slice %0 %3 %4
+					  exit %0
+					end
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"list_slice_empty": {
+			input: `
+					start @0
+					  result list<num>
+					  local list<num>
+					  local 1
+					  local 1
+					  local 0
+					  list_new %0
+					  list_add %0 %1
+					  list_slice %0 %2 %3
+					  exit %0
+					end
+				`,
+			expected: []any{},
+		},
+		"str_slice_middle": {
+			input: `
+					start @0
+					  result str
+					  local "hello"
+					  local 1
+					  local 3
+					  str_slice %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: "ell",
+		},
+		"str_slice_code_points": {
+			input: `
+					start @0
+					  result str
+					  local "a👍é🎉"
+					  local 1
+					  local 2
+					  str_slice %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: "👍é",
+		},
+		"str_slice_empty": {
+			input: `
+					start @0
+					  result str
+					  local "abc"
+					  local 3
+					  local 2
+					  str_slice %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: "",
+		},
 		"none_exit": {
 			input: `
 					start @0
@@ -7503,6 +7596,86 @@ func Test_ir_ValidateError(t *testing.T) {
 				`,
 			expected: shared.ErrRegisterNotList,
 		},
+		"list_slice_err": {
+			input: `
+					start @0
+					  result err
+					  local "failed"
+					  local err
+					  local 0
+					  err_new %1 %0 0
+					  list_slice %1 %2 %2
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRegisterNotList,
+		},
+		"list_slice_from_not_number": {
+			input: `
+					start @0
+					  result list<num>
+					  local list<num>
+					  local "a"
+					  local 0
+					  list_new %0
+					  list_slice %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"list_slice_to_not_number": {
+			input: `
+					start @0
+					  result list<num>
+					  local list<num>
+					  local 0
+					  local "a"
+					  list_new %0
+					  list_slice %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"str_slice_target_not_string": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  local 0
+					  str_slice %0 %1 %1
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotString,
+		},
+		"str_slice_from_not_number": {
+			input: `
+					start @0
+					  result str
+					  local "abc"
+					  local "a"
+					  local 0
+					  str_slice %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"str_slice_to_not_number": {
+			input: `
+					start @0
+					  result str
+					  local "abc"
+					  local 0
+					  local "a"
+					  str_slice %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
 		"list_add_err": {
 			input: `
 					start @0
@@ -7917,6 +8090,85 @@ func Test_ir_Panic(t *testing.T) {
 					end
 				`,
 			expected: shared.ProgramPanic{Message: shared.MapKeyNaN},
+		},
+		"list_slice_from_negative": {
+			input: `
+					start @0
+					  result list<num>
+					  local list<num>
+					  local 1
+					  local 0
+					  local 0
+					  sub %2 %2 %1
+					  list_new %0
+					  list_add %0 %1
+					  list_slice %0 %2 %3
+					  exit %0
+					end
+				`,
+			expected: shared.ProgramPanic{Message: shared.SliceOutOfRange},
+		},
+		"list_slice_to_past_end": {
+			input: `
+					start @0
+					  result list<num>
+					  local list<num>
+					  local 1
+					  local 0
+					  local 1
+					  list_new %0
+					  list_add %0 %1
+					  list_slice %0 %2 %3
+					  exit %0
+					end
+				`,
+			expected: shared.ProgramPanic{Message: shared.SliceOutOfRange},
+		},
+		"list_slice_from_after_to": {
+			input: `
+					start @0
+					  result list<num>
+					  local list<num>
+					  local 1
+					  local 2
+					  local 0
+					  list_new %0
+					  list_add %0 %1
+					  list_add %0 %1
+					  list_add %0 %1
+					  list_slice %0 %2 %3
+					  exit %0
+					end
+				`,
+			expected: shared.ProgramPanic{Message: shared.SliceOutOfRange},
+		},
+		"str_slice_to_past_end": {
+			input: `
+					start @0
+					  result str
+					  local "ab"
+					  local 0
+					  local 2
+					  str_slice %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ProgramPanic{Message: shared.SliceOutOfRange},
+		},
+		"str_slice_from_negative": {
+			input: `
+					start @0
+					  result str
+					  local "ab"
+					  local 0
+					  local 0
+					  local 1
+					  sub %1 %1 %3
+					  str_slice %0 %1 %2
+					  exit %0
+					end
+				`,
+			expected: shared.ProgramPanic{Message: shared.SliceOutOfRange},
 		},
 	}
 

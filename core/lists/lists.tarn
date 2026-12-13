@@ -1,0 +1,15 @@
+errOutOfRange public error = "index out of range"
+
+delete public function<xs list<*T>, index number -> list<*T> or error> = [
+	match [
+		(index < 0) or (index >= length(xs)) errOutOfRange
+		_ xs.(0 to index - 1)..xs.(index + 1 to length(xs) - 1)
+	]
+]
+
+insert public function<xs list<*T>, index number, x *T -> list<*T> or error> = [
+	match [
+		(index < 0) or (index > length(xs)) errOutOfRange
+		_ xs.(0 to index - 1)..{x}..xs.(index to length(xs) - 1)
+	]
+]

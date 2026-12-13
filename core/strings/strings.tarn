@@ -1,13 +1,3 @@
-errOutOfRange public error = "index out of range"
-
-slice function<s string, start number, end number -> string> = [
-	result mutable = ""
-	each i in start to end - 1 [
-		result = result..s.(i)
-	]
-	result
-]
-
 matchesAt function<s string, target string, offset number, index number -> bool> = [
 	match [
 		index == length(target) true
@@ -26,8 +16,8 @@ findFrom function<s string, target string, position number -> number or none> = 
 
 splitFrom function<s string, separator string, pieceStart number, position number, parts list<string> -> list<string>> = [
 	match [
-		position + length(separator) > length(s) parts..{slice(s, pieceStart, length(s))}
-		matchesAt(s, separator, position, 0) splitFrom(s, separator, position + length(separator), position + length(separator), parts..{slice(s, pieceStart, position)})
+		position + length(separator) > length(s) parts..{s.(pieceStart to length(s) - 1)}
+		matchesAt(s, separator, position, 0) splitFrom(s, separator, position + length(separator), position + length(separator), parts..{s.(pieceStart to position - 1)})
 		_ splitFrom(s, separator, pieceStart, position + 1, parts)
 	]
 ]
@@ -38,13 +28,6 @@ codePoints function<s string -> list<string>> = [
 		parts = parts..{c}
 	]
 	parts
-]
-
-substring public function<s string, start number, end number -> string or error> = [
-	match [
-		(start < 0) or (end > length(s)) or (start > end) errOutOfRange
-		_ slice(s, start, end)
-	]
 ]
 
 find public function<s string, target string -> number or none> = [

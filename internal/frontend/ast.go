@@ -17,6 +17,7 @@ const (
 	ExprType_TupleLiteral
 	ExprType_Index
 	ExprType_IndexSet
+	ExprType_Slice
 	ExprType_Match
 	ExprType_EachList
 	ExprType_EachRange
@@ -55,6 +56,7 @@ func (ListLiteral) Type() int       { return ExprType_ListLiteral }
 func (TupleLiteral) Type() int      { return ExprType_TupleLiteral }
 func (Index) Type() int             { return ExprType_Index }
 func (IndexSet) Type() int          { return ExprType_IndexSet }
+func (Slice) Type() int             { return ExprType_Slice }
 func (Match) Type() int             { return ExprType_Match }
 func (EachList) Type() int          { return ExprType_EachList }
 func (EachRange) Type() int         { return ExprType_EachRange }
@@ -198,6 +200,12 @@ type TupleLiteral struct {
 type Index struct {
 	Target Expr
 	Index  Expr
+}
+
+type Slice struct {
+	Target Expr
+	From   Expr
+	To     Expr
 }
 
 type IndexSet struct {

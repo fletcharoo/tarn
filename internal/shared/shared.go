@@ -14,6 +14,7 @@ const (
 	StrSetNotOneCodePoint     = "string index value must be exactly one code point"
 	MapKeyNaN                 = "map key can't be nan"
 	MapKeyNotFound            = "map key not found"
+	SliceOutOfRange           = "slice bounds out of range"
 )
 
 var (
@@ -49,6 +50,8 @@ var (
 	ErrTupleIndexNotLiteral   = errors.New("tuple index must be a whole number literal")
 	ErrTupleIndexOutOfBounds  = errors.New("tuple index is out of bounds")
 	ErrNotIndexable           = errors.New("expression is not indexable; only lists, tuples, strings, and maps can be indexed")
+	ErrNotSliceable           = errors.New("expression is not sliceable; only lists and strings can be sliced")
+	ErrSliceBoundNotNumber    = errors.New("slice bounds are not of kind number")
 	ErrUnsupportedKind        = errors.New("unsupported kind")
 	ErrInvalidRune            = errors.New("invalid rune")
 	ErrNumberHasDecimal       = errors.New("number already has a decimal")

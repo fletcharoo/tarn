@@ -164,11 +164,23 @@ blockLoop:
 				target := []rune(b.Registers[instr.Param1].Value.(string))
 				target[index] = []rune(value)[0]
 				b.Registers[instr.Param1].Value = string(target)
+			case Opcode_StrSlice:
+				from := int(b.Registers[instr.Param2].Value.(float64))
+				to := int(b.Registers[instr.Param3].Value.(float64))
+				target := []rune(b.Registers[instr.Param1].Value.(string))
+				checkSliceBounds(from, to, len(target))
+				b.Registers[instr.Param1].Value = string(target[from : to+1])
 			case Opcode_ListDel:
 				index := int(b.Registers[instr.Param2].Value.(float64))
 				target := b.Registers[instr.Param1].Value.([]any)
 				target = slices.Delete(target, index, index+1)
 				b.Registers[instr.Param1].Value = target
+			case Opcode_ListSlice:
+				from := int(b.Registers[instr.Param2].Value.(float64))
+				to := int(b.Registers[instr.Param3].Value.(float64))
+				target := b.Registers[instr.Param1].Value.([]any)
+				checkSliceBounds(from, to, len(target))
+				b.Registers[instr.Param1].Value = slices.Clone(target[from : to+1])
 			case Opcode_TupleNew:
 				b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
 			case Opcode_TupleSet:
@@ -644,5 +656,11 @@ func isInhabited(k KindInfo, building map[*KindInfo]bool) bool {
 		return false
 	default:
 		return true
+	}
+}
+
+func checkSliceBounds(from, to, length int) {
+	if from < 0 || from > to+1 || to >= length {
+		panic(shared.ProgramPanic{Message: shared.SliceOutOfRange})
 	}
 }

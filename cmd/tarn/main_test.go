@@ -1009,10 +1009,18 @@ func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 	mathSource, err := os.ReadFile(filepath.Join("..", "..", "core", "math", "math.tarn"))
 	require.NoError(t, err)
 
+	listsSource, err := os.ReadFile(filepath.Join("..", "..", "core", "lists", "lists.tarn"))
+	require.NoError(t, err)
+
+	stringsSource, err := os.ReadFile(filepath.Join("..", "..", "core", "strings", "strings.tarn"))
+	require.NoError(t, err)
+
 	return fileSystem(map[string]string{
-		"app/main.tarn":       entrySource,
-		"core/sys/sys.tarn":   string(sysSource),
-		"core/math/math.tarn": string(mathSource),
+		"app/main.tarn":             entrySource,
+		"core/sys/sys.tarn":         string(sysSource),
+		"core/math/math.tarn":       string(mathSource),
+		"core/lists/lists.tarn":     string(listsSource),
+		"core/strings/strings.tarn": string(stringsSource),
 	})
 }
 
@@ -1044,6 +1052,64 @@ func Test_Execute_Math(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			source := "sys = use \"../core/sys\"\nmath = use \"../core/math\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, 0, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_Execute_Lists(t *testing.T) {
+	testCases := map[string]struct {
+		expression string
+		stdout     string
+	}{
+		"delete_first":    {expression: "lists.delete({10, 20, 30}, 0)", stdout: "{20, 30}\n"},
+		"delete_middle":   {expression: "lists.delete({10, 20, 30}, 1)", stdout: "{10, 30}\n"},
+		"delete_last":     {expression: "lists.delete({10, 20, 30}, 2)", stdout: "{10, 20}\n"},
+		"delete_only":     {expression: "lists.delete({10}, 0)", stdout: "{}\n"},
+		"delete_negative": {expression: "lists.delete({10, 20}, -1)", stdout: "index out of range\n"},
+		"delete_past_end": {expression: "lists.delete({10, 20}, 2)", stdout: "index out of range\n"},
+		"delete_strings":  {expression: "lists.delete({\"a\", \"b\"}, 0)", stdout: "{\"b\"}\n"},
+		"insert_first":    {expression: "lists.insert({10, 20}, 0, 5)", stdout: "{5, 10, 20}\n"},
+		"insert_middle":   {expression: "lists.insert({10, 20}, 1, 15)", stdout: "{10, 15, 20}\n"},
+		"insert_end":      {expression: "lists.insert({10, 20}, 2, 25)", stdout: "{10, 20, 25}\n"},
+		"insert_negative": {expression: "lists.insert({10, 20}, -1, 5)", stdout: "index out of range\n"},
+		"insert_past_end": {expression: "lists.insert({10, 20}, 3, 5)", stdout: "index out of range\n"},
+		"insert_strings":  {expression: "lists.insert({\"a\"}, 1, \"b\")", stdout: "{\"a\", \"b\"}\n"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			source := "sys = use \"../core/sys\"\nlists = use \"../core/lists\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, 0, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_Execute_Strings(t *testing.T) {
+	testCases := map[string]struct {
+		expression string
+		stdout     string
+	}{
+		"find_present":       {expression: "strings.find(\"hello\", \"ll\")", stdout: "2\n"},
+		"find_missing":       {expression: "strings.find(\"hello\", \"z\")", stdout: "none\n"},
+		"split_basic":        {expression: "strings.split(\"a,b,c\", \",\")", stdout: "{\"a\", \"b\", \"c\"}\n"},
+		"split_empty_pieces": {expression: "strings.split(\",a,,b,\", \",\")", stdout: "{\"\", \"a\", \"\", \"b\", \"\"}\n"},
+		"split_multi_char":   {expression: "strings.split(\"a::b\", \"::\")", stdout: "{\"a\", \"b\"}\n"},
+		"split_no_separator": {expression: "strings.split(\"abc\", \",\")", stdout: "{\"abc\"}\n"},
+		"split_code_points":  {expression: "strings.split(\"é👍\", \"\")", stdout: "{\"é\", \"👍\"}\n"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			source := "sys = use \"../core/sys\"\nstrings = use \"../core/strings\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
 			var stdout bytes.Buffer
 			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
 			require.NoError(t, err)

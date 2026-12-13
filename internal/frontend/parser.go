@@ -694,6 +694,10 @@ func pipeIntoLastCall(subject Expr, target Expr) (Expr, bool) {
 		inner, ok := pipeIntoLastCall(subject, t.Target)
 		t.Target = inner
 		return t, ok
+	case Slice:
+		inner, ok := pipeIntoLastCall(subject, t.Target)
+		t.Target = inner
+		return t, ok
 	}
 
 	return target, false
@@ -702,6 +706,16 @@ func pipeIntoLastCall(subject Expr, target Expr) (Expr, bool) {
 func (p *Parser) parseAccessOrCall(expr Expr) (Expr, bool) {
 	if p.match(TokenType_OpenListIndex) {
 		index := p.parseExpression()
+		if p.match(TokenType_To) {
+			to := p.parseExpression()
+			p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
+			return Slice{
+				Target: expr,
+				From:   index,
+				To:     to,
+			}, true
+		}
+
 		p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
 		return Index{
 			Target: expr,

@@ -15,6 +15,89 @@ func Test_Run(t *testing.T) {
 		input    string
 		expected any
 	}{
+		"slice_list_middle": {
+			input: `
+				xs = {10, 20, 30, 40}
+				xs.(1 to 2)
+				`,
+			expected: []any{float64(20), float64(30)},
+		},
+		"slice_list_full": {
+			input: `
+				xs = {10, 20, 30}
+				xs.(0 to length(xs) - 1)
+				`,
+			expected: []any{float64(10), float64(20), float64(30)},
+		},
+		"slice_list_empty": {
+			input: `
+				xs = {10, 20}
+				xs.(2 to 1)
+				`,
+			expected: []any{},
+		},
+		"slice_list_single": {
+			input: `
+				{10, 20, 30}.(2 to 2)
+				`,
+			expected: []any{float64(30)},
+		},
+		"slice_string": {
+			input: `
+				"hello".(1 to 3)
+				`,
+			expected: "ell",
+		},
+		"slice_string_code_points": {
+			input: `
+				"héllo👍".(1 to 5)
+				`,
+			expected: "éllo👍",
+		},
+		"slice_string_empty": {
+			input: `
+				"abc".(0 to -1)
+				`,
+			expected: "",
+		},
+		"slice_variable_bounds": {
+			input: `
+				xs = {1, 2, 3, 4}
+				from = 1
+				last = 3
+				xs.(from to last - 1)
+				`,
+			expected: []any{float64(2), float64(3)},
+		},
+		"slice_leaves_source_unchanged": {
+			input: `
+				xs mutable = {1, 2, 3}
+				ys mutable = xs.(0 to 1)
+				ys.(0) = 9
+				xs .. ys
+				`,
+			expected: []any{float64(1), float64(2), float64(3), float64(9), float64(2)},
+		},
+		"slice_piped": {
+			input: `
+				twice function<xs list<number> -> list<number>> = [xs..xs]
+				{1, 2}:twice().(1 to 2)
+				`,
+			expected: []any{float64(2), float64(1)},
+		},
+		"slice_generic": {
+			input: `
+				firstTwo function<xs list<*T> -> list<*T>> = [xs.(0 to 1)]
+				firstTwo({"a", "b", "c"})
+				`,
+			expected: []any{"a", "b"},
+		},
+		"slice_nested": {
+			input: `
+				{{1, 2}, {3, 4}}.(1 to 1).(0).(0 to 0)
+				`,
+			expected: []any{float64(3)},
+		},
 		"generic_identity": {
 			input: `
 				identity function<v *T -> *T> = [v]
@@ -6939,6 +7022,54 @@ func Test_Run_Error(t *testing.T) {
 		input    string
 		expected error
 	}{
+		"slice_tuple": {
+			input: `
+				t = (1, 2)
+				t.(0 to 1)
+				`,
+			expected: shared.ErrNotSliceable,
+		},
+		"slice_map": {
+			input: `
+				m = {"a" = 1}
+				m.(0 to 0)
+				`,
+			expected: shared.ErrNotSliceable,
+		},
+		"slice_error": {
+			input: `
+				e error = "failed"
+				e.(0 to 0)
+				`,
+			expected: shared.ErrNotSliceable,
+		},
+		"slice_number": {
+			input: `
+				n = 5
+				n.(0 to 0)
+				`,
+			expected: shared.ErrNotSliceable,
+		},
+		"slice_from_not_number": {
+			input: `
+				{1, 2}.("a" to 1)
+				`,
+			expected: shared.ErrSliceBoundNotNumber,
+		},
+		"slice_to_not_number": {
+			input: `
+				{1, 2}.(0 to "b")
+				`,
+			expected: shared.ErrSliceBoundNotNumber,
+		},
+		"slice_assign": {
+			input: `
+				xs mutable = {1, 2}
+				xs.(0 to 0) = {3}
+				xs
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
 		"generic_unknown_type_var": {
 			input: `
 				x list<*T>
@@ -10314,6 +10445,30 @@ func Test_Run_Panic(t *testing.T) {
 		input    string
 		expected string
 	}{
+		"slice_list_to_past_end": {
+			input: `
+				{1, 2}.(0 to 2)
+				`,
+			expected: shared.SliceOutOfRange,
+		},
+		"slice_list_from_negative": {
+			input: `
+				{1, 2}.(-1 to 0)
+				`,
+			expected: shared.SliceOutOfRange,
+		},
+		"slice_list_from_after_to": {
+			input: `
+				{1, 2, 3}.(2 to 0)
+				`,
+			expected: shared.SliceOutOfRange,
+		},
+		"slice_string_to_past_end": {
+			input: `
+				"ab".(1 to 2)
+				`,
+			expected: shared.SliceOutOfRange,
+		},
 		"string_index_set_multiple_code_points": {
 			input: `
 				s mutable = "cat"
@@ -11742,6 +11897,14 @@ func Test_Run_RoutineError(t *testing.T) {
 				double function<n number -> number> = [n * 2]
 				hs = {spawn double(1)}
 				wait(hs.(0))
+				`,
+			expected: shared.ErrRoutineOperation,
+		},
+		"slice": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				hs = {spawn double(1)}
+				wait(hs.(0 to 0))
 				`,
 			expected: shared.ErrRoutineOperation,
 		},

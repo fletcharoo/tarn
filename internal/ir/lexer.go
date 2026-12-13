@@ -54,8 +54,10 @@ const (
 	TokenType_ListSet
 	TokenType_ListGet
 	TokenType_ListDel
+	TokenType_ListSlice
 	TokenType_StrGet
 	TokenType_StrSet
+	TokenType_StrSlice
 	TokenType_TupleType
 	TokenType_TupleNew
 	TokenType_TupleSet
@@ -148,8 +150,10 @@ var (
 		TokenType_ListSet:          "ListSet",
 		TokenType_ListGet:          "ListGet",
 		TokenType_ListDel:          "ListDel",
+		TokenType_ListSlice:        "ListSlice",
 		TokenType_StrGet:           "StrGet",
 		TokenType_StrSet:           "StrSet",
+		TokenType_StrSlice:         "StrSlice",
 		TokenType_TupleType:        "TupleType",
 		TokenType_TupleNew:         "TupleNew",
 		TokenType_TupleSet:         "TupleSet",
@@ -234,8 +238,10 @@ var (
 		"list_set":    {Type: TokenType_ListSet},
 		"list_get":    {Type: TokenType_ListGet},
 		"list_del":    {Type: TokenType_ListDel},
+		"list_slice":  {Type: TokenType_ListSlice},
 		"str_get":     {Type: TokenType_StrGet},
 		"str_set":     {Type: TokenType_StrSet},
+		"str_slice":   {Type: TokenType_StrSlice},
 		"tuple":       {Type: TokenType_TupleType},
 		"tuple_new":   {Type: TokenType_TupleNew},
 		"tuple_set":   {Type: TokenType_TupleSet},

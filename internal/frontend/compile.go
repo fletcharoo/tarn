@@ -705,6 +705,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 		return c.compileMapLiteral(b, e)
 	case Index:
 		return c.compileIndex(b, e)
+	case Slice:
+		return c.compileSlice(b, e)
 	case IndexSet:
 		return c.compileAssignSet(b, Index{Target: e.Target, Index: e.Index}, e.Value)
 	case FieldSet:
@@ -2366,6 +2368,45 @@ func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
 	}
 
 	return 0, fmt.Errorf("%w: %T", shared.ErrNotIndexable, index.Target)
+}
+
+func (c *Compiler) compileSlice(b *blockBuilder, slice Slice) (int, error) {
+	targetReg, err := c.compileExpr(b, slice.Target)
+	if err != nil {
+		return 0, err
+	}
+
+	targetKind := b.getRegisterKind(targetReg)
+	if isLinearKind(targetKind) {
+		return 0, fmt.Errorf("%w: slice", shared.ErrRoutineOperation)
+	}
+
+	if targetKind.KindType != ir.Kind_List && targetKind.KindType != ir.Kind_String {
+		return 0, fmt.Errorf("%w: %T", shared.ErrNotSliceable, slice.Target)
+	}
+
+	fromReg, err := c.compileExpr(b, slice.From)
+	if err != nil {
+		return 0, err
+	}
+
+	toReg, err := c.compileExpr(b, slice.To)
+	if err != nil {
+		return 0, err
+	}
+
+	if b.getRegisterKind(fromReg).KindType != ir.Kind_Number || b.getRegisterKind(toReg).KindType != ir.Kind_Number {
+		return 0, shared.ErrSliceBoundNotNumber
+	}
+
+	resultReg := b.declareRegister(ir.Value{Kind: targetKind})
+	b.addInstruction(ir.MakeInstructionCopy(resultReg, targetReg))
+	if targetKind.KindType == ir.Kind_String {
+		b.addInstruction(ir.MakeInstructionStrSlice(resultReg, fromReg, toReg))
+	} else {
+		b.addInstruction(ir.MakeInstructionListSlice(resultReg, fromReg, toReg))
+	}
+	return resultReg, nil
 }
 
 func elementKind(kind ir.KindInfo) ir.KindInfo {

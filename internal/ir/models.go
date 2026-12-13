@@ -28,8 +28,10 @@ const (
 	Opcode_ListSet
 	Opcode_ListGet
 	Opcode_ListDel
+	Opcode_ListSlice
 	Opcode_StrGet
 	Opcode_StrSet
+	Opcode_StrSlice
 	Opcode_TupleNew
 	Opcode_TupleSet
 	Opcode_TupleGet
@@ -156,8 +158,16 @@ func MakeInstructionStrSet(param1, param2, param3 int) Instruction {
 	return makeInstruction(Opcode_StrSet, param1, param2, param3)
 }
 
+func MakeInstructionStrSlice(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_StrSlice, param1, param2, param3)
+}
+
 func MakeInstructionListDel(param1, param2 int) Instruction {
 	return makeInstruction(Opcode_ListDel, param1, param2, 0)
+}
+
+func MakeInstructionListSlice(param1, param2, param3 int) Instruction {
+	return makeInstruction(Opcode_ListSlice, param1, param2, param3)
 }
 
 func MakeInstructionTupleNew(param1 int) Instruction {

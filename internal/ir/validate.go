@@ -300,6 +300,15 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 
 			index := b.getDeclaration(instr.Param2)
 			b.expectKind(index.Kind.KindType, Kind_Number, shared.ErrRegisterNotNumber, instr.Param2)
+		case Opcode_ListSlice:
+			target := b.getDeclaration(instr.Param1)
+			b.expectKind(target.Kind.KindType, Kind_List, shared.ErrRegisterNotList, instr.Param1)
+			if len(target.Kind.Params) != 1 {
+				b.fail(shared.ErrListNoSubKind, instr.Param1)
+			}
+
+			b.checkDeclarationNumber(instr.Param2)
+			b.checkDeclarationNumber(instr.Param3)
 		case Opcode_StrGet:
 			b.checkDeclarationString(instr.Param1)
 			b.checkDeclarationString(instr.Param2)
@@ -308,6 +317,10 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			b.checkDeclarationString(instr.Param1)
 			b.checkDeclarationNumber(instr.Param2)
 			b.checkDeclarationString(instr.Param3)
+		case Opcode_StrSlice:
+			b.checkDeclarationString(instr.Param1)
+			b.checkDeclarationNumber(instr.Param2)
+			b.checkDeclarationNumber(instr.Param3)
 		case Opcode_TupleNew:
 			target := b.getDeclaration(instr.Param1)
 			if len(target.Kind.Params) < 1 {
