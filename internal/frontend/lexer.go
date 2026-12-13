@@ -34,6 +34,7 @@ const (
 	TokenType_DoubleForwardSlash
 	TokenType_Percent
 	TokenType_DoublePercent
+	TokenType_Caret
 	TokenType_OpenParan
 	TokenType_CloseParan
 	TokenType_OpenBracket
@@ -98,6 +99,7 @@ var (
 		TokenType_DoubleForwardSlash: "DoubleForwardSlash",
 		TokenType_Percent:            "Percent",
 		TokenType_DoublePercent:      "DoublePercent",
+		TokenType_Caret:              "Caret",
 		TokenType_OpenParan:          "OpenParan",
 		TokenType_CloseParan:         "CloseParan",
 		TokenType_OpenBracket:        "OpenBracket",
@@ -144,6 +146,7 @@ var (
 		"//": {Type: TokenType_DoubleForwardSlash},
 		"%":  {Type: TokenType_Percent},
 		"%%": {Type: TokenType_DoublePercent},
+		"^":  {Type: TokenType_Caret},
 		"(":  {Type: TokenType_OpenParan},
 		")":  {Type: TokenType_CloseParan},
 		"[":  {Type: TokenType_OpenBracket},

@@ -3325,6 +3325,186 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: "-0",
 		},
+		"pow_integer": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 2
+					  local 10
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  add %4 %0 %2
+					  pow %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "1024",
+		},
+		"pow_negative_exponent": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 2
+					  local 1
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  sub %4 %0 %2
+					  pow %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "0.5",
+		},
+		"pow_half": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 9
+					  local 0.5
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  add %4 %0 %2
+					  pow %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "3",
+		},
+		"pow_fractional": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 2
+					  local 1.5
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  add %4 %0 %2
+					  pow %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "2.82842712474619",
+		},
+		"pow_negative_base_odd": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 2
+					  local 3
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %3 %0 %1
+					  add %4 %0 %2
+					  pow %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "-8",
+		},
+		"pow_negative_base_fractional": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 8
+					  local 1.5
+					  local num
+					  local num
+					  local num
+					  local str
+					  sub %3 %0 %1
+					  add %4 %0 %2
+					  pow %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "nan",
+		},
+		"pow_zero_negative_exponent": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 0
+					  local 1
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  sub %4 %0 %2
+					  pow %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "inf",
+		},
+		"pow_overflow": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 10
+					  local 400
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  add %4 %0 %2
+					  pow %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "inf",
+		},
+		"pow_underflow": {
+			input: `
+					start @0
+					  result str
+					  local 0
+					  local 10
+					  local 400
+					  local num
+					  local num
+					  local num
+					  local str
+					  add %3 %0 %1
+					  sub %4 %0 %2
+					  pow %5 %3 %4
+					  to_str %6 %5
+					  exit %6
+					end
+				`,
+			expected: "0",
+		},
 		"to_num_valid": {
 			input: `
 					start @0
@@ -5409,6 +5589,17 @@ func Test_ir_ParseError(t *testing.T) {
 				`,
 			expected: shared.ErrUnexpectedToken,
 		},
+		"pow_missing_register": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  pow %0 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
 		"to_num_missing_error_id": {
 			input: `
 					start @0
@@ -6117,6 +6308,18 @@ func Test_ir_ValidateError(t *testing.T) {
 					  local 1
 					  local "a"
 					  idiv %0 %1 %0
+					  exit %0
+					end
+				`,
+			expected: shared.ErrRegisterNotNumber,
+		},
+		"pow_string_operand": {
+			input: `
+					start @0
+					  result num
+					  local 1
+					  local "a"
+					  pow %0 %1 %0
 					  exit %0
 					end
 				`,

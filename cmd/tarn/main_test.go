@@ -1006,10 +1006,51 @@ func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 	sysSource, err := os.ReadFile(filepath.Join("..", "..", "core", "sys", "sys.tarn"))
 	require.NoError(t, err)
 
+	mathSource, err := os.ReadFile(filepath.Join("..", "..", "core", "math", "math.tarn"))
+	require.NoError(t, err)
+
 	return fileSystem(map[string]string{
-		"app/main.tarn":     entrySource,
-		"core/sys/sys.tarn": string(sysSource),
+		"app/main.tarn":       entrySource,
+		"core/sys/sys.tarn":   string(sysSource),
+		"core/math/math.tarn": string(mathSource),
 	})
+}
+
+func Test_Execute_Math(t *testing.T) {
+	testCases := map[string]struct {
+		expression string
+		stdout     string
+	}{
+		"floor_positive":      {expression: "math.floor(2.7)", stdout: "2\n"},
+		"floor_negative":      {expression: "math.floor(-2.3)", stdout: "-3\n"},
+		"floor_integer":       {expression: "math.floor(4)", stdout: "4\n"},
+		"ceil_positive":       {expression: "math.ceil(2.1)", stdout: "3\n"},
+		"ceil_negative":       {expression: "math.ceil(-2.7)", stdout: "-2\n"},
+		"ceil_integer":        {expression: "math.ceil(4)", stdout: "4\n"},
+		"round_down":          {expression: "math.round(2.4)", stdout: "2\n"},
+		"round_half_up":       {expression: "math.round(2.5)", stdout: "3\n"},
+		"round_negative_half": {expression: "math.round(-2.5)", stdout: "-3\n"},
+		"round_negative_down": {expression: "math.round(-2.4)", stdout: "-2\n"},
+		"round_below_half":    {expression: "math.round(0.49999999999999994)", stdout: "0\n"},
+		"sqrt_perfect_square": {expression: "math.sqrt(16)", stdout: "4\n"},
+		"sqrt_irrational":     {expression: "math.sqrt(2)", stdout: "1.4142135623730951\n"},
+		"sqrt_zero":           {expression: "math.sqrt(0)", stdout: "0\n"},
+		"sqrt_negative_zero":  {expression: "math.sqrt(0 * -1)", stdout: "-0\n"},
+		"sqrt_negative":       {expression: "math.sqrt(-4)", stdout: "nan\n"},
+		"sqrt_negative_inf":   {expression: "math.sqrt(-1 / 0)", stdout: "nan\n"},
+		"sqrt_inf":            {expression: "math.sqrt(1 / 0)", stdout: "inf\n"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			source := "sys = use \"../core/sys\"\nmath = use \"../core/math\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, 0, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
 }
 
 func Test_Execute_Stdout(t *testing.T) {

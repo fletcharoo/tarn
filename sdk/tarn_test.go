@@ -5794,6 +5794,78 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(-7),
 		},
+		"power": {
+			input: `
+				2 ^ 10
+				`,
+			expected: float64(1024),
+		},
+		"power_no_spaces": {
+			input: `
+				2^10
+				`,
+			expected: float64(1024),
+		},
+		"power_negative_literal_exponent": {
+			input: `
+				2 ^ -1
+				`,
+			expected: float64(0.5),
+		},
+		"power_negative_literal_base": {
+			input: `
+				-2 ^ 2
+				`,
+			expected: float64(4),
+		},
+		"power_negative_base_odd": {
+			input: `
+				(0 - 2) ^ 3
+				`,
+			expected: float64(-8),
+		},
+		"power_half": {
+			input: `
+				9 ^ 0.5
+				`,
+			expected: float64(3),
+		},
+		"power_fractional": {
+			input: `
+				2 ^ 1.5
+				`,
+			expected: float64(2.82842712474619),
+		},
+		"power_zero_exponent": {
+			input: `
+				0 ^ 0
+				`,
+			expected: float64(1),
+		},
+		"power_left_to_right": {
+			input: `
+				2 ^ 3 ^ 2
+				`,
+			expected: float64(64),
+		},
+		"power_after_addition": {
+			input: `
+				2 + 3 ^ 2
+				`,
+			expected: float64(25),
+		},
+		"power_zero_negative_exponent": {
+			input: `
+				tostring(0 ^ -1)
+				`,
+			expected: "inf",
+		},
+		"power_negative_base_fractional": {
+			input: `
+				tostring((0 - 8) ^ 1.5)
+				`,
+			expected: "nan",
+		},
 		"tonumber_number": {
 			input: `
 				tonumber("3.5"):match [
@@ -9708,6 +9780,18 @@ func Test_Run_Error(t *testing.T) {
 		"integer_division_bool_operand": {
 			input: `
 				2 // true
+				`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"power_string_operand": {
+			input: `
+				"a" ^ 2
+				`,
+			expected: shared.ErrOperatorKindMismatch,
+		},
+		"power_bool_operand": {
+			input: `
+				2 ^ true
 				`,
 			expected: shared.ErrOperatorKindMismatch,
 		},

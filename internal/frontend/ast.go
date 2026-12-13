@@ -288,6 +288,7 @@ var validOperationSymbols map[tokenType]struct{} = map[tokenType]struct{}{
 	TokenType_DoubleForwardSlash: {},
 	TokenType_Percent:            {},
 	TokenType_DoublePercent:      {},
+	TokenType_Caret:              {},
 	TokenType_Concat:             {},
 	TokenType_DoubleEqual:        {},
 	TokenType_NotEqual:           {},

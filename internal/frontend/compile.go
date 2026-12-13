@@ -2996,6 +2996,7 @@ var operatorSymbols = map[tokenType]string{
 	TokenType_DoubleForwardSlash: "//",
 	TokenType_Percent:            "%",
 	TokenType_DoublePercent:      "%%",
+	TokenType_Caret:              "^",
 	TokenType_DoubleEqual:        "==",
 	TokenType_NotEqual:           "!=",
 	TokenType_GreaterThan:        ">",
@@ -3153,6 +3154,9 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	case TokenType_Percent:
 		param1 := b.declareRegister(ir.MakeValueNumber(0))
 		instr = ir.MakeInstructionRemainder(param1, left, right)
+	case TokenType_Caret:
+		param1 := b.declareRegister(ir.MakeValueNumber(0))
+		instr = ir.MakeInstructionPower(param1, left, right)
 	case TokenType_DoublePercent:
 		param1 := b.declareRegister(ir.MakeValueNumber(0))
 		instr = ir.MakeInstructionModulo(param1, left, right)

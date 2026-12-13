@@ -1,0 +1,30 @@
+floor public function<x number -> number> = [
+	x // 1
+]
+
+ceil public function<x number -> number> = [
+	0 - floor(0 - x)
+]
+
+roundNonNegative function<x number -> number> = [
+	whole = floor(x)
+	match [
+		x - whole >= 0.5 whole + 1
+		_ whole
+	]
+]
+
+round public function<x number -> number> = [
+	match [
+		x < 0 0 - roundNonNegative(0 - x)
+		_ roundNonNegative(x)
+	]
+]
+
+sqrt public function<x number -> number> = [
+	match [
+		x == 0 x
+		x < 0 0 / 0
+		_ x ^ 0.5
+	]
+]

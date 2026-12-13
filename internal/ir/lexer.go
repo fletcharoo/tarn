@@ -35,6 +35,7 @@ const (
 	TokenType_Rem
 	TokenType_Mod
 	TokenType_IntegerDiv
+	TokenType_Power
 	TokenType_Concat
 	TokenType_Comma
 	TokenType_Copy
@@ -127,6 +128,7 @@ var (
 		TokenType_Rem:              "Rem",
 		TokenType_Mod:              "Mod",
 		TokenType_IntegerDiv:       "IntegerDiv",
+		TokenType_Power:            "Power",
 		TokenType_Concat:           "Concat",
 		TokenType_Comma:            "Comma",
 		TokenType_Copy:             "Copy",
@@ -212,6 +214,7 @@ var (
 		"rem":         {Type: TokenType_Rem},
 		"mod":         {Type: TokenType_Mod},
 		"idiv":        {Type: TokenType_IntegerDiv},
+		"pow":         {Type: TokenType_Power},
 		"concat":      {Type: TokenType_Concat},
 		"copy":        {Type: TokenType_Copy},
 		"str":         {Type: TokenType_StringType},
