@@ -4669,6 +4669,233 @@ func Test_ir(t *testing.T) {
 				`,
 			expected: "green",
 		},
+		"recursive_record_linked_list_sum": {
+			input: `
+					start @0
+					  result num
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local union<record<node = .value num, .next union<record<node>, none>>, none>
+					  local none
+					  local 1
+					  local 2
+					  local 3
+					  local 0
+					  local bool
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local num
+					  record_new %0
+					  record_set %0 .value %7
+					  union_set %3 %4
+					  record_set %0 .next %3
+					  record_new %1
+					  record_set %1 .value %6
+					  union_set %3 %0
+					  record_set %1 .next %3
+					  record_new %2
+					  record_set %2 .value %5
+					  union_set %3 %1
+					  record_set %2 .next %3
+					  copy %10 %2
+					  :loop
+					  record_get %10 %11 .value
+					  add %8 %8 %11
+					  record_get %10 %3 .next
+					  union_is %9 %3 %0
+					  jif %9 :more :end
+					  :more
+					  union_get %3 %10
+					  jmp :loop
+					  :end
+					  exit %8
+					end
+				`,
+			expected: float64(6),
+		},
+		"recursive_record_tree_list_children": {
+			input: `
+					start @0
+					  result str
+					  local record<tree = .value num, .children list<record<tree>>>
+					  local record<tree = .value num, .children list<record<tree>>>
+					  local list<record<tree = .value num, .children list<record<tree>>>>
+					  local 1
+					  local 2
+					  local str
+					  record_new %1
+					  record_set %1 .value %4
+					  list_new %2
+					  list_add %2 %1
+					  list_add %2 %1
+					  record_new %0
+					  record_set %0 .value %3
+					  record_set %0 .children %2
+					  to_str %5 %0
+					  exit %5
+					end
+				`,
+			expected: "tree{value=1, children={tree{value=2, children={}}, tree{value=2, children={}}}}",
+		},
+		"recursive_record_mutual_zero_value": {
+			input: `
+					start @0
+					  result str
+					  local record<a = .x num, .b union<record<b = .a record<a>>, none>>
+					  local str
+					  record_new %0
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "a{x=0, b=none}",
+		},
+		"recursive_record_zero_value": {
+			input: `
+					start @0
+					  result str
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local str
+					  record_new %0
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "node{value=0, next=none}",
+		},
+		"recursive_record_union_zero_value": {
+			input: `
+					start @0
+					  result str
+					  local union<record<node = .value num, .next union<record<node>, none>>, none>
+					  local str
+					  to_str %1 %0
+					  exit %1
+					end
+				`,
+			expected: "node{value=0, next=none}",
+		},
+		"recursive_record_to_str": {
+			input: `
+					start @0
+					  result str
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local union<record<node = .value num, .next union<record<node>, none>>, none>
+					  local 1
+					  local 2
+					  local str
+					  record_new %0
+					  record_set %0 .value %4
+					  record_new %1
+					  record_set %1 .value %3
+					  union_set %2 %0
+					  record_set %1 .next %2
+					  to_str %5 %1
+					  exit %5
+					end
+				`,
+			expected: "node{value=1, next=node{value=2, next=none}}",
+		},
+		"recursive_record_eq_true": {
+			input: `
+					start @0
+					  result bool
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local union<record<node = .value num, .next union<record<node>, none>>, none>
+					  local 1
+					  local 1
+					  local bool
+					  record_new %0
+					  record_set %0 .value %5
+					  record_new %1
+					  record_set %1 .value %4
+					  union_set %3 %0
+					  record_set %1 .next %3
+					  record_new %0
+					  record_set %0 .value %4
+					  record_new %2
+					  record_set %2 .value %4
+					  union_set %3 %0
+					  record_set %2 .next %3
+					  eq %6 %1 %2
+					  exit %6
+					end
+				`,
+			expected: true,
+		},
+		"recursive_record_eq_false": {
+			input: `
+					start @0
+					  result bool
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local union<record<node = .value num, .next union<record<node>, none>>, none>
+					  local 1
+					  local 2
+					  local bool
+					  record_new %0
+					  record_set %0 .value %5
+					  record_new %1
+					  record_set %1 .value %4
+					  union_set %3 %0
+					  record_set %1 .next %3
+					  record_new %0
+					  record_set %0 .value %4
+					  record_new %2
+					  record_set %2 .value %4
+					  union_set %3 %0
+					  record_set %2 .next %3
+					  eq %6 %1 %2
+					  exit %6
+					end
+				`,
+			expected: false,
+		},
+		"recursive_record_function": {
+			input: `
+					start @0
+					  result num
+					  local func<record<node = .value num, .next union<record<node>, none>>, record<node = .value num, .next union<record<node>, none>>>
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local 7
+					  local num
+					  record_new %1
+					  record_set %1 .value %2
+					  func_new %0 @1
+					  call %1 %0 %1
+					  record_get %1 %3 .value
+					  exit %3
+					end
+					
+					start @1
+					  result record<node = .value num, .next union<record<node>, none>>
+					  param record<node = .value num, .next union<record<node>, none>>
+					  parent @0
+					  exit %0
+					end
+				`,
+			expected: float64(7),
+		},
+		"recursive_record_map_key": {
+			input: `
+					start @0
+					  result num
+					  local map<record<node = .value num, .next union<record<node>, none>>, num>
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local 5
+					  local num
+					  record_new %1
+					  map_set %0 %1 %2
+					  map_get %0 %3 %1
+					  exit %3
+					end
+				`,
+			expected: float64(5),
+		},
 	}
 
 	for name, tc := range testCases {
@@ -5308,6 +5535,94 @@ func Test_ir_ParseError(t *testing.T) {
 					end
 				`,
 			expected: shared.ErrUnionDuplicateKind,
+		},
+		"recursive_record_no_base_direct": {
+			input: `
+					start @0
+					  result num
+					  local record<bad = .next record<bad>>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRecordNoBaseCase,
+		},
+		"recursive_record_no_base_tuple": {
+			input: `
+					start @0
+					  result num
+					  local record<bad = .pair tuple<record<bad>, num>>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRecordNoBaseCase,
+		},
+		"recursive_record_no_base_union": {
+			input: `
+					start @0
+					  result num
+					  local record<bad = .next union<record<bad>, tuple<record<bad>, num>>>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRecordNoBaseCase,
+		},
+		"recursive_record_no_base_inner": {
+			input: `
+					start @0
+					  result num
+					  local record<a = .b union<record<b = .n record<b>>, none>>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRecordNoBaseCase,
+		},
+		"recursive_record_no_base_mutual": {
+			input: `
+					start @0
+					  result num
+					  local record<a = .b record<b = .a record<a>>>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRecordNoBaseCase,
+		},
+		"recursive_record_unknown_reference": {
+			input: `
+					start @0
+					  result num
+					  local record<node>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRecordUnknownReference,
+		},
+		"recursive_record_unknown_reference_field": {
+			input: `
+					start @0
+					  result num
+					  local record<a = .x record<b>>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRecordUnknownReference,
+		},
+		"recursive_record_reference_after_close": {
+			input: `
+					start @0
+					  result num
+					  local tuple<record<a = .x num>, record<a>>
+					  local 0
+					  exit %1
+					end
+				`,
+			expected: shared.ErrRecordUnknownReference,
 		},
 	}
 
@@ -6854,6 +7169,19 @@ func Test_ir_ValidateError(t *testing.T) {
 					end
 				`,
 			expected: shared.ErrRegistersNotSameKind,
+		},
+		"recursive_record_set_wrong_union": {
+			input: `
+					start @0
+					  result num
+					  local record<node = .value num, .next union<record<node>, none>>
+					  local union<record<node = .value str, .next union<record<node>, none>>, none>
+					  local 0
+					  record_set %0 .next %1
+					  exit %2
+					end
+				`,
+			expected: shared.ErrRegisterNotRecordKind,
 		},
 	}
 

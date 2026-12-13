@@ -13,6 +13,7 @@ type Parser struct {
 	buffer            *Token
 	lineLabelsCounter int
 	lineLabels        map[string]int
+	enclosingRecords  []string
 }
 
 func (p *Parser) fail(err error, params ...any) {
@@ -174,8 +175,7 @@ func (p *Parser) parseBlock() BlockInfo {
 					}
 					b.Declarations = append(b.Declarations, MakeValueTuple(localKind.Params, nil))
 				case Kind_Union:
-					defaultValue := shared.UnionValue{Tag: 0, Value: ZeroValue(localKind.Params[0])}
-					b.Declarations = append(b.Declarations, MakeValueUnion(localKind.Params, defaultValue))
+					b.Declarations = append(b.Declarations, MakeValueUnion(localKind.Params, ZeroValue(localKind).(shared.UnionValue)))
 				case Kind_Record:
 					b.Declarations = append(b.Declarations, MakeValueRecord(localKind, ZeroValue(localKind).([]any)))
 				case Kind_Function:
@@ -534,7 +534,14 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 	case TokenType_RecordType:
 		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
 		kindName := p.expect(TokenType_Identifier, shared.ErrUnexpectedToken).Value
+		if p.match(TokenType_RightPointy) {
+			if !slices.Contains(p.enclosingRecords, kindName) {
+				p.fail(shared.ErrRecordUnknownReference, kindName)
+			}
+			return MakeKindRecord(kindName, nil)
+		}
 		p.expect(TokenType_EqualSign, shared.ErrUnexpectedToken)
+		p.enclosingRecords = append(p.enclosingRecords, kindName)
 		recordKind := MakeKindRecord(kindName, make([]KindInfo, 0))
 		for !p.match(TokenType_RightPointy) {
 			fieldName := p.expect(TokenType_FieldLabel, shared.ErrUnexpectedToken).Value
@@ -546,8 +553,13 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 			recordKind.Params = append(recordKind.Params, field)
 			p.match(TokenType_Comma)
 		}
+		p.enclosingRecords = p.enclosingRecords[:len(p.enclosingRecords)-1]
 		if len(recordKind.Params) < 1 {
 			p.fail(shared.ErrRecordNoFields)
+		}
+		LinkRecordReferences(recordKind.Params, kindName, recordKind.Params, make(map[*KindInfo]bool))
+		if len(p.enclosingRecords) == 0 {
+			p.checkRecordsInhabited(recordKind, make(map[*KindInfo]bool))
 		}
 		return recordKind
 	case TokenType_EnumType:
@@ -583,6 +595,42 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 		p.fail(shared.ErrUnexpectedToken, typ.String())
 	}
 	return KindInfo{}
+}
+
+func LinkRecordReferences(kinds []KindInfo, recordName string, recordFields []KindInfo, linked map[*KindInfo]bool) {
+	for i := range kinds {
+		kind := &kinds[i]
+		if kind.KindType == Kind_Record && kind.KindName == recordName && len(kind.Params) == 0 {
+			kind.Params = recordFields
+			continue
+		}
+
+		if identity := recordIdentity(*kind); identity != nil {
+			if linked[identity] {
+				continue
+			}
+			linked[identity] = true
+		}
+
+		LinkRecordReferences(kind.Params, recordName, recordFields, linked)
+	}
+}
+
+func (p *Parser) checkRecordsInhabited(kind KindInfo, checked map[*KindInfo]bool) {
+	if identity := recordIdentity(kind); identity != nil {
+		if checked[identity] {
+			return
+		}
+		checked[identity] = true
+
+		if !isInhabited(kind, make(map[*KindInfo]bool)) {
+			p.fail(shared.ErrRecordNoBaseCase, kind.KindName)
+		}
+	}
+
+	for _, param := range kind.Params {
+		p.checkRecordsInhabited(param, checked)
+	}
 }
 
 func (p *Parser) parseLabel(typ tokenType) int {

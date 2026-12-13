@@ -5829,6 +5829,189 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(2),
 		},
+		"recursive_record_linked_list": {
+			input: `
+				node record = [
+					value number
+					next node or none
+				]
+				second node = {value=2}
+				n node = {value=1, next=second}
+				tostring(n)
+				`,
+			expected: "node{value=1, next=node{value=2, next=none}}",
+		},
+		"recursive_record_sum": {
+			input: `
+				node record = [
+					value number
+					next node or none
+				]
+				sum function<n node -> number> = [
+					match n.next [
+						rest node n.value + sum(rest)
+						end none n.value
+					]
+				]
+				third node = {value=3}
+				second node = {value=2, next=third}
+				l node = {value=1, next=second}
+				sum(l)
+				`,
+			expected: float64(6),
+		},
+		"recursive_record_tree_list_children": {
+			input: `
+				tree record = [
+					value number
+					children list<tree>
+				]
+				leaf tree = {value=2}
+				t tree = {value=1, children={leaf, leaf}}
+				length(t.children)
+				`,
+			expected: float64(2),
+		},
+		"recursive_record_mutual": {
+			input: `
+				expr record = [value number or add]
+				add record = [
+					left expr
+					right expr
+				]
+				eval function<e expr -> number> = [
+					match e.value [
+						n number n
+						a add eval(a.left) + eval(a.right)
+					]
+				]
+				one expr = {value=1}
+				two expr = {value=2}
+				three expr = {value=3}
+				inner add = {left=two, right=three}
+				innerExpr expr = {value=inner}
+				outer add = {left=one, right=innerExpr}
+				e expr = {value=outer}
+				eval(e)
+				`,
+			expected: float64(6),
+		},
+		"recursive_record_forward_enum": {
+			input: `
+				shape record = [
+					kind kinds
+					next shape or none
+				]
+				kinds enum = [circle square]
+				s shape = {kind=kinds.square}
+				tostring(s)
+				`,
+			expected: "shape{kind=kinds.square, next=none}",
+		},
+		"recursive_record_missing_field_none": {
+			input: `
+				node record = [
+					value number
+					next node or none
+				]
+				n node = {value=1}
+				tostring(n)
+				`,
+			expected: "node{value=1, next=none}",
+		},
+		"recursive_record_missing_field_empty_list": {
+			input: `
+				tree record = [
+					value number
+					children list<tree>
+				]
+				t tree = {value=1}
+				length(t.children)
+				`,
+			expected: float64(0),
+		},
+		"recursive_record_explicit_default": {
+			input: `
+				node record = [
+					value number
+					next node or none = none
+				]
+				n node = {value=1}
+				tostring(n)
+				`,
+			expected: "node{value=1, next=none}",
+		},
+		"recursive_record_equal": {
+			input: `
+				node record = [
+					value number
+					next node or none
+				]
+				second node = {value=2}
+				a node = {value=1, next=second}
+				b node = {value=1, next=second}
+				a == b
+				`,
+			expected: true,
+		},
+		"recursive_record_not_equal": {
+			input: `
+				node record = [
+					value number
+					next node or none
+				]
+				second node = {value=2}
+				third node = {value=3}
+				a node = {value=1, next=second}
+				b node = {value=1, next=third}
+				a == b
+				`,
+			expected: false,
+		},
+		"recursive_record_map_key": {
+			input: `
+				node record = [
+					value number
+					next node or none
+				]
+				second node = {value=2}
+				k node = {value=1, next=second}
+				m = {(k) = "found"}
+				tostring(m.(k))
+				`,
+			expected: "found",
+		},
+		"recursive_record_in_function_block": {
+			input: `
+				f function<-> number> = [
+					node record = [
+						value number
+						next node or none
+					]
+					second node = {value=5}
+					n node = {value=4, next=second}
+					match n.next [
+						rest node rest.value
+						end none 0
+					]
+				]
+				f()
+				`,
+			expected: float64(5),
+		},
+		"recursive_record_embed_earlier": {
+			input: `
+				base record = [value number]
+				node record = [
+					embed base
+					next node or none
+				]
+				second node = {value=2}
+				n node = {value=1, next=second}
+				tostring(n)
+				`,
+			expected: "node{value=1, next=node{value=2, next=none}}",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -7095,7 +7278,7 @@ func Test_Run_Error(t *testing.T) {
 				node record = [next node]
 				1
 				`,
-			expected: shared.ErrUnknownType,
+			expected: shared.ErrRecordNoBaseCase,
 		},
 		"record_field_invalid_type_params": {
 			input: `
@@ -7756,7 +7939,7 @@ func Test_Run_Error(t *testing.T) {
 		},
 		"record_embed_self": {
 			input:    `a record = [x number embed a]; 1`,
-			expected: shared.ErrUnknownType,
+			expected: shared.ErrRecordEmbedNotDefined,
 		},
 		"record_embed_builtin_type": {
 			input:    `b record = [embed number]; 1`,
@@ -8926,6 +9109,52 @@ func Test_Run_Error(t *testing.T) {
 				m.("a") + 1
 				`,
 			expected: shared.ErrRegisterNotNumber,
+		},
+		"recursive_record_no_base_tuple": {
+			input: `
+				pair record = [p tuple<pair, number>]
+				1
+				`,
+			expected: shared.ErrRecordNoBaseCase,
+		},
+		"recursive_record_no_base_union": {
+			input: `
+				bad record = [next bad or tuple<bad, number>]
+				1
+				`,
+			expected: shared.ErrRecordNoBaseCase,
+		},
+		"recursive_record_no_base_mutual": {
+			input: `
+				a record = [b b]
+				b record = [a a]
+				1
+				`,
+			expected: shared.ErrRecordNoBaseCase,
+		},
+		"recursive_record_embed_later": {
+			input: `
+				a record = [embed b]
+				b record = [x number]
+				1
+				`,
+			expected: shared.ErrRecordEmbedNotDefined,
+		},
+		"recursive_record_annotation_before_definition": {
+			input: `
+				n node = {value=1}
+				node record = [value number]
+				1
+				`,
+			expected: shared.ErrUnknownType,
+		},
+		"recursive_record_duplicate_in_block": {
+			input: `
+				a record = [x number]
+				a record = [y number]
+				1
+				`,
+			expected: shared.ErrTypeAlreadyDefined,
 		},
 	}
 

@@ -44,7 +44,7 @@ func CompileProgram(loaded LoadedProgram, externErrors map[string]shared.ExternE
 		}
 	}
 
-	b.scopes, b.typeScopes = nil, nil
+	b.scopes, b.typeScopes, b.hoistedRecords = nil, nil, nil
 	b.pushScope()
 	result, err := c.compileFile(b, loaded.Entry, nil)
 	if err != nil {
@@ -64,7 +64,7 @@ func isUseModule(expr Expr) bool {
 
 func (c *Compiler) compileModule(b *blockBuilder, module Module) error {
 	info := &moduleInfo{public: map[string]bool{}}
-	b.scopes, b.typeScopes = nil, nil
+	b.scopes, b.typeScopes, b.hoistedRecords = nil, nil, nil
 	b.pushScope()
 	for _, file := range module.Files {
 		if _, err := c.compileFile(b, file, info); err != nil {
@@ -96,6 +96,10 @@ func (c *Compiler) compileFile(b *blockBuilder, file File, module *moduleInfo) (
 	if module == nil {
 		result, err := c.compileExprs(b, statements)
 		return result, fileError(file, err)
+	}
+
+	if err := b.hoistTypeKinds(statements); err != nil {
+		return 0, fileError(file, err)
 	}
 
 	for _, statement := range statements {
@@ -186,13 +190,14 @@ type typeInfo struct {
 }
 
 type blockBuilder struct {
-	compiler   *Compiler
-	block      ir.BlockInfo
-	parent     *blockBuilder
-	scopes     []map[string]variableInfo
-	typeScopes []map[string]typeInfo
-	labels     int
-	never      map[int]bool
+	compiler       *Compiler
+	block          ir.BlockInfo
+	parent         *blockBuilder
+	scopes         []map[string]variableInfo
+	typeScopes     []map[string]typeInfo
+	hoistedRecords []map[string]ir.KindInfo
+	labels         int
+	never          map[int]bool
 }
 
 func (b *blockBuilder) newLabel() int {
@@ -203,11 +208,13 @@ func (b *blockBuilder) newLabel() int {
 func (b *blockBuilder) pushScope() {
 	b.scopes = append(b.scopes, map[string]variableInfo{})
 	b.typeScopes = append(b.typeScopes, map[string]typeInfo{})
+	b.hoistedRecords = append(b.hoistedRecords, map[string]ir.KindInfo{})
 }
 
 func (b *blockBuilder) popScope() {
 	b.scopes = b.scopes[:len(b.scopes)-1]
 	b.typeScopes = b.typeScopes[:len(b.typeScopes)-1]
+	b.hoistedRecords = b.hoistedRecords[:len(b.hoistedRecords)-1]
 }
 
 func (b *blockBuilder) lookupType(label string) (ir.KindInfo, bool) {
@@ -437,7 +444,24 @@ func (b *blockBuilder) convertToKind(kind ir.KindInfo, valueReg int) (int, error
 }
 
 func containsFunctionKind(kind ir.KindInfo) bool {
-	return kind.KindType == ir.Kind_Function || slices.ContainsFunc(kind.Params, containsFunctionKind)
+	return kindContainsFunction(kind, make(map[*ir.KindInfo]bool))
+}
+
+func kindContainsFunction(kind ir.KindInfo, checked map[*ir.KindInfo]bool) bool {
+	if kind.KindType == ir.Kind_Function {
+		return true
+	}
+
+	if kind.KindType == ir.Kind_Record && len(kind.Params) != 0 {
+		if checked[&kind.Params[0]] {
+			return false
+		}
+		checked[&kind.Params[0]] = true
+	}
+
+	return slices.ContainsFunc(kind.Params, func(param ir.KindInfo) bool {
+		return kindContainsFunction(param, checked)
+	})
 }
 
 func isUnionMember(unionKind, kind ir.KindInfo) bool {
@@ -459,6 +483,10 @@ type variableInfo struct {
 func (c *Compiler) compileExprs(b *blockBuilder, exprs []Expr) (int, error) {
 	if len(exprs) == 0 {
 		return 0, shared.ErrEmptyBlock
+	}
+
+	if err := b.hoistTypeKinds(exprs); err != nil {
+		return 0, err
 	}
 
 	result := 0
@@ -891,6 +919,10 @@ func (c *Compiler) compileTailExprs(b *blockBuilder, exprs []Expr) (ir.KindInfo,
 	last := exprs[len(exprs)-1]
 	if isTypeDefinition(last) {
 		return ir.KindInfo{}, 0, shared.ErrBlockEndsWithType
+	}
+
+	if err := b.hoistTypeKinds(exprs); err != nil {
+		return ir.KindInfo{}, 0, err
 	}
 
 	for _, e := range exprs[:len(exprs)-1] {
@@ -1543,39 +1575,123 @@ func packKinds(kinds []ir.KindInfo) ir.KindInfo {
 	return ir.MakeKindTuple(kinds)
 }
 
-func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) error {
-	if isBuiltinName(definition.Label) {
-		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, definition.Label)
+func (b *blockBuilder) checkTypeLabel(label string) error {
+	if isBuiltinName(label) {
+		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, label)
 	}
 
-	if _, ok := b.importedModule(definition.Label); ok {
-		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, definition.Label)
+	if _, ok := b.importedModule(label); ok {
+		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, label)
 	}
 
-	if _, ok := b.lookupVariable(definition.Label); ok {
-		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, definition.Label)
+	if _, ok := b.lookupVariable(label); ok {
+		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, label)
 	}
 
-	if _, ok := b.lookupType(definition.Label); ok || slices.Contains(builtinTypeNames, definition.Label) {
-		return fmt.Errorf("%w: %s", shared.ErrTypeAlreadyDefined, definition.Label)
+	if _, ok := b.lookupType(label); ok || slices.Contains(builtinTypeNames, label) {
+		return fmt.Errorf("%w: %s", shared.ErrTypeAlreadyDefined, label)
 	}
 
+	return nil
+}
+
+func (b *blockBuilder) resolveRecordFields(definition RecordDefinition) ([]ir.KindInfo, error) {
 	var fields []ir.KindInfo
 	for _, field := range definition.Fields {
 		fieldKinds, err := b.resolveRecordFieldKinds(field)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		for _, kind := range fieldKinds {
 			if slices.ContainsFunc(fields, func(existing ir.KindInfo) bool { return existing.FieldName == kind.FieldName }) {
-				return fmt.Errorf("%w: %s", shared.ErrRecordDuplicateField, kind.FieldName)
+				return nil, fmt.Errorf("%w: %s", shared.ErrRecordDuplicateField, kind.FieldName)
 			}
 			fields = append(fields, kind)
 		}
 	}
 
-	recordKind := ir.MakeKindRecord(definition.Label, fields)
+	return fields, nil
+}
+
+func (b *blockBuilder) hoistTypeKinds(exprs []Expr) error {
+	var records []RecordDefinition
+	var labels []string
+	pendingTypes := b.typeScopes[len(b.typeScopes)-1]
+	defer func() {
+		for _, label := range labels {
+			delete(pendingTypes, label)
+		}
+	}()
+
+	for _, expr := range exprs {
+		var label string
+		var kind ir.KindInfo
+		switch definition := expr.(type) {
+		case RecordDefinition:
+			label, kind = definition.Label, ir.MakeKindRecord(definition.Label, nil)
+			records = append(records, definition)
+		case EnumDefinition:
+			label, kind = definition.Label, ir.MakeKindEnum(definition.Label, definition.Cases)
+		default:
+			continue
+		}
+
+		if slices.Contains(labels, label) {
+			return fmt.Errorf("%w: %s", shared.ErrTypeAlreadyDefined, label)
+		}
+
+		if err := b.checkTypeLabel(label); err != nil {
+			return err
+		}
+
+		labels = append(labels, label)
+		b.declareType(label, typeInfo{kind: kind})
+	}
+
+	recordFields := make([][]ir.KindInfo, len(records))
+	for i, definition := range records {
+		fields, err := b.resolveRecordFields(definition)
+		if err != nil {
+			return err
+		}
+		recordFields[i] = fields
+		b.declareType(definition.Label, typeInfo{kind: ir.MakeKindRecord(definition.Label, fields)})
+	}
+
+	for i, definition := range records {
+		for _, fields := range recordFields {
+			ir.LinkRecordReferences(fields, definition.Label, recordFields[i], make(map[*ir.KindInfo]bool))
+		}
+	}
+
+	for i, definition := range records {
+		recordKind := ir.MakeKindRecord(definition.Label, recordFields[i])
+		if !ir.IsInhabited(recordKind) {
+			return fmt.Errorf("%w: %s", shared.ErrRecordNoBaseCase, definition.Label)
+		}
+		b.hoistedRecords[len(b.hoistedRecords)-1][definition.Label] = recordKind
+	}
+
+	return nil
+}
+
+func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) error {
+	if err := b.checkTypeLabel(definition.Label); err != nil {
+		return err
+	}
+
+	recordKind, ok := b.hoistedRecords[len(b.hoistedRecords)-1][definition.Label]
+	if ok {
+		delete(b.hoistedRecords[len(b.hoistedRecords)-1], definition.Label)
+	} else {
+		fields, err := b.resolveRecordFields(definition)
+		if err != nil {
+			return err
+		}
+		recordKind = ir.MakeKindRecord(definition.Label, fields)
+	}
+
 	defaultReg := b.declareRegister(ir.Value{Kind: recordKind})
 	b.addInstruction(ir.MakeInstructionRecordNew(defaultReg))
 	for _, field := range definition.Fields {
@@ -1614,20 +1730,8 @@ func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) er
 }
 
 func (b *blockBuilder) defineEnum(definition EnumDefinition) error {
-	if isBuiltinName(definition.Label) {
-		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, definition.Label)
-	}
-
-	if _, ok := b.importedModule(definition.Label); ok {
-		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, definition.Label)
-	}
-
-	if _, ok := b.lookupVariable(definition.Label); ok {
-		return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, definition.Label)
-	}
-
-	if _, ok := b.lookupType(definition.Label); ok || slices.Contains(builtinTypeNames, definition.Label) {
-		return fmt.Errorf("%w: %s", shared.ErrTypeAlreadyDefined, definition.Label)
+	if err := b.checkTypeLabel(definition.Label); err != nil {
+		return err
 	}
 
 	b.declareType(definition.Label, typeInfo{kind: ir.MakeKindEnum(definition.Label, definition.Cases)})
@@ -1672,6 +1776,10 @@ func (b *blockBuilder) resolveRecordFieldKinds(field RecordField) ([]ir.KindInfo
 
 	if kind.KindType != ir.Kind_Record {
 		return nil, fmt.Errorf("%w: embed %s", shared.ErrNotRecord, field.Type)
+	}
+
+	if len(kind.Params) == 0 {
+		return nil, fmt.Errorf("%w: embed %s", shared.ErrRecordEmbedNotDefined, field.Type)
 	}
 
 	return kind.Params, nil
@@ -1809,9 +1917,22 @@ func (b *blockBuilder) emitMap(kind ir.KindInfo, keyRegs []int, valueRegs []int)
 }
 
 func sortUnionMembers(members []ir.KindInfo) {
-	slices.SortFunc(members, func(a, b ir.KindInfo) int {
-		return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
+	slices.SortStableFunc(members, func(a, b ir.KindInfo) int {
+		return strings.Compare(kindSortKey(a), kindSortKey(b))
 	})
+}
+
+func kindSortKey(kind ir.KindInfo) string {
+	if kind.KindType == ir.Kind_Record {
+		return fmt.Sprintf("{%d %s}", kind.KindType, kind.KindName)
+	}
+
+	paramKeys := make([]string, len(kind.Params))
+	for i, param := range kind.Params {
+		paramKeys[i] = kindSortKey(param)
+	}
+
+	return fmt.Sprintf("{%d %s %s [%s]}", kind.KindType, kind.KindName, kind.FieldName, strings.Join(paramKeys, " "))
 }
 
 func withUnionMember(kind ir.KindInfo, memberKind ir.KindInfo) ir.KindInfo {

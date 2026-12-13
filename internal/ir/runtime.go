@@ -427,6 +427,10 @@ func formatNumber(number float64) string {
 }
 
 func ZeroValue(k KindInfo) any {
+	return zeroValue(k, make(map[*KindInfo]bool))
+}
+
+func zeroValue(k KindInfo, building map[*KindInfo]bool) any {
 	switch k.KindType {
 	case Kind_String:
 		return ""
@@ -437,13 +441,23 @@ func ZeroValue(k KindInfo) any {
 	case Kind_List, Kind_Error:
 		return make([]any, 0)
 	case Kind_Tuple, Kind_Record:
+		identity := recordIdentity(k)
+		if identity != nil {
+			building[identity] = true
+			defer delete(building, identity)
+		}
 		tuple := make([]any, len(k.Params))
 		for i, subKind := range k.Params {
-			tuple[i] = ZeroValue(subKind)
+			tuple[i] = zeroValue(subKind, building)
 		}
 		return tuple
 	case Kind_Union:
-		return shared.UnionValue{Tag: 0, Value: ZeroValue(k.Params[0])}
+		for i, memberKind := range k.Params {
+			if isInhabited(memberKind, building) {
+				return shared.UnionValue{Tag: i, Value: zeroValue(memberKind, building)}
+			}
+		}
+		return nil
 	case Kind_Map:
 		return shared.NewMapValue()
 	case Kind_Enum:
@@ -452,5 +466,38 @@ func ZeroValue(k KindInfo) any {
 		return shared.NoneValue{}
 	default:
 		return nil
+	}
+}
+
+func IsInhabited(k KindInfo) bool {
+	return isInhabited(k, make(map[*KindInfo]bool))
+}
+
+func isInhabited(k KindInfo, building map[*KindInfo]bool) bool {
+	switch k.KindType {
+	case Kind_Tuple, Kind_Record:
+		identity := recordIdentity(k)
+		if identity != nil {
+			if building[identity] {
+				return false
+			}
+			building[identity] = true
+			defer delete(building, identity)
+		}
+		for _, subKind := range k.Params {
+			if !isInhabited(subKind, building) {
+				return false
+			}
+		}
+		return true
+	case Kind_Union:
+		for _, memberKind := range k.Params {
+			if isInhabited(memberKind, building) {
+				return true
+			}
+		}
+		return false
+	default:
+		return true
 	}
 }

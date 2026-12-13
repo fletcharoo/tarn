@@ -321,7 +321,21 @@ type KindInfo struct {
 	Params    []KindInfo
 }
 
+type recordPair [2]*KindInfo
+
+func recordIdentity(kind KindInfo) *KindInfo {
+	if kind.KindType != Kind_Record || len(kind.Params) == 0 {
+		return nil
+	}
+
+	return &kind.Params[0]
+}
+
 func IsSameKind(k1, k2 KindInfo) bool {
+	return isSameKind(k1, k2, make(map[recordPair]bool))
+}
+
+func isSameKind(k1, k2 KindInfo, comparing map[recordPair]bool) bool {
 	if k1.KindType != k2.KindType {
 		return false
 	}
@@ -334,12 +348,20 @@ func IsSameKind(k1, k2 KindInfo) bool {
 		return false
 	}
 
+	pair := recordPair{recordIdentity(k1), recordIdentity(k2)}
+	if pair[0] != nil {
+		if comparing[pair] {
+			return true
+		}
+		comparing[pair] = true
+	}
+
 	for i := range len(k1.Params) {
 		if k1.Params[i].FieldName != k2.Params[i].FieldName {
 			return false
 		}
 
-		if !IsSameKind(k1.Params[i], k2.Params[i]) {
+		if !isSameKind(k1.Params[i], k2.Params[i], comparing) {
 			return false
 		}
 	}
@@ -434,13 +456,24 @@ func MakeKindEnum(kindName string, caseNames []string) KindInfo {
 }
 
 func IsValidMapKeyKind(kind KindInfo) bool {
+	return isValidMapKeyKind(kind, make(map[*KindInfo]bool))
+}
+
+func isValidMapKeyKind(kind KindInfo, checking map[*KindInfo]bool) bool {
 	switch kind.KindType {
 	case Kind_Function, Kind_Error, Kind_Map:
 		return false
 	}
 
+	if identity := recordIdentity(kind); identity != nil {
+		if checking[identity] {
+			return true
+		}
+		checking[identity] = true
+	}
+
 	for _, param := range kind.Params {
-		if !IsValidMapKeyKind(param) {
+		if !isValidMapKeyKind(param, checking) {
 			return false
 		}
 	}
