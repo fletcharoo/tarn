@@ -126,7 +126,7 @@ func Test_Link_missingExternFails(t *testing.T) {
 		end
 	`)
 
-	externs, err := core.Externs(io.Discard, io.Discard)
+	externs, err := core.Externs(io.Discard, io.Discard, nil)
 	require.NoError(t, err)
 	assert.ErrorIs(t, program.Link(externs), shared.ErrExternNotFound)
 }
@@ -466,16 +466,16 @@ func Test_Compile_matchesInterpreter(t *testing.T) {
 	for name, body := range testCases {
 		t.Run(name, func(t *testing.T) {
 			source := "sys = use \"../core/sys\"\n" + body + "\n"
-			program := compileSource(t, source, io.Discard, io.Discard)
+			program := compileSource(t, source, nil, io.Discard, io.Discard)
 			_, err := generateIL(program)
 			require.NoError(t, err)
-			expected := interpret(t, source)
+			expected := interpret(t, source, nil)
 
 			if !toolsAvailable() {
 				t.Skip("qbe or cc not on PATH")
 			}
 
-			assert.Equal(t, expected, runCompiled(t, source))
+			assert.Equal(t, expected, runCompiled(t, source, nil))
 		})
 	}
 }
@@ -530,11 +530,11 @@ not found
 
 	dir := t.TempDir()
 	dirSource := strings.ReplaceAll(source, "DIR", dir)
-	program := compileSource(t, dirSource, io.Discard, io.Discard)
+	program := compileSource(t, dirSource, nil, io.Discard, io.Discard)
 	_, err := generateIL(program)
 	require.NoError(t, err)
 
-	interpreted := interpret(t, dirSource)
+	interpreted := interpret(t, dirSource, nil)
 	assert.Equal(t, runResult{stdout: strings.ReplaceAll(expected, "DIR", dir)}, interpreted)
 
 	if !toolsAvailable() {
@@ -543,7 +543,52 @@ not found
 
 	require.NoError(t, os.RemoveAll(dir))
 	require.NoError(t, os.Mkdir(dir, 0o755))
-	assert.Equal(t, interpreted, runCompiled(t, dirSource))
+	assert.Equal(t, interpreted, runCompiled(t, dirSource, nil))
+}
+
+func Test_Compile_envMatchesInterpreter(t *testing.T) {
+	source := `
+		sys = use "../core/sys"
+		env = use "../core/env"
+		tostring(env.args()):sys.println()
+		tostring(env.get("TARN_TEST_SET")):sys.println()
+		tostring(env.get("TARN_TEST_EMPTY")):sys.println()
+		tostring(env.get("TARN_TEST_UNSET")):sys.println()
+		tostring(env.get("")):sys.println()
+		tostring(env.get("TARN_TEST_SET=value")):sys.println()
+		tostring(env.get("TARN_TEST_SET` + "\x00" + `")):sys.println()
+		match env.get("TARN_TEST_SET") [
+			value string value
+			missing none "unset"
+		]:sys.println()
+		0
+	`
+	expected := runResult{stdout: `{"a", "b c", "é"}
+value
+
+none
+none
+none
+none
+value
+`}
+	args := []string{"a", "b c", "é"}
+	t.Setenv("TARN_TEST_SET", "value")
+	t.Setenv("TARN_TEST_EMPTY", "")
+	require.NoError(t, os.Unsetenv("TARN_TEST_UNSET"))
+
+	program := compileSource(t, source, args, io.Discard, io.Discard)
+	_, err := generateIL(program)
+	require.NoError(t, err)
+
+	interpreted := interpret(t, source, args)
+	assert.Equal(t, expected, interpreted)
+
+	if !toolsAvailable() {
+		t.Skip("qbe or cc not on PATH")
+	}
+
+	assert.Equal(t, interpreted, runCompiled(t, source, args))
 }
 
 type runResult struct {
@@ -568,7 +613,7 @@ func parseIR(t *testing.T, input string) ir.Program {
 
 func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 	fsys := fstest.MapFS{"app/main.tarn": &fstest.MapFile{Data: []byte(entrySource)}}
-	for _, module := range []string{"sys", "math", "lists", "strings", "maps", "file"} {
+	for _, module := range []string{"sys", "math", "lists", "strings", "maps", "file", "env"} {
 		source, err := os.ReadFile(filepath.Join("..", "..", "core", module+".tarn"))
 		require.NoError(t, err)
 		fsys["core/"+module+".tarn"] = &fstest.MapFile{Data: source}
@@ -576,7 +621,7 @@ func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 	return fsys
 }
 
-func compileSource(t *testing.T, source string, stdout, stderr io.Writer) ir.Program {
+func compileSource(t *testing.T, source string, args []string, stdout, stderr io.Writer) ir.Program {
 	loaded, err := frontend.Load(coreFileSystem(t, source), "app/main.tarn")
 	require.NoError(t, err)
 
@@ -587,15 +632,15 @@ func compileSource(t *testing.T, source string, stdout, stderr io.Writer) ir.Pro
 	program.Preprocess()
 	require.NoError(t, program.Validate())
 
-	externs, err := core.Externs(stdout, stderr)
+	externs, err := core.Externs(stdout, stderr, args)
 	require.NoError(t, err)
 	require.NoError(t, program.Link(externs))
 	return program
 }
 
-func interpret(t *testing.T, source string) runResult {
+func interpret(t *testing.T, source string, args []string) runResult {
 	var stdout, stderr bytes.Buffer
-	program := compileSource(t, source, &stdout, &stderr)
+	program := compileSource(t, source, args, &stdout, &stderr)
 	exitCode := runInterpreter(program, &stderr)
 	return runResult{exitCode: exitCode, stdout: stdout.String(), stderr: stderr.String()}
 }
@@ -620,13 +665,13 @@ func runInterpreter(program ir.Program, stderr io.Writer) (exitCode int) {
 	return int(result)
 }
 
-func runCompiled(t *testing.T, source string) runResult {
-	program := compileSource(t, source, io.Discard, io.Discard)
+func runCompiled(t *testing.T, source string, args []string) runResult {
+	program := compileSource(t, source, args, io.Discard, io.Discard)
 	binaryPath := filepath.Join(t.TempDir(), "program")
 	require.NoError(t, Compile(program, core.Errors(), binaryPath))
 
 	var stdout, stderr bytes.Buffer
-	command := exec.Command(binaryPath)
+	command := exec.Command(binaryPath, args...)
 	command.Stdout = &stdout
 	command.Stderr = &stderr
 	err := command.Run()

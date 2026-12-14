@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -42,7 +43,7 @@ func Errors() map[string]shared.ExternError {
 	return errors
 }
 
-func Externs(stdout, stderr io.Writer) (map[string]ir.ExternFunction, error) {
+func Externs(stdout, stderr io.Writer, args []string) (map[string]ir.ExternFunction, error) {
 	externs := map[string]ir.ExternFunction{}
 	externDefinitions := []struct {
 		name       string
@@ -55,6 +56,8 @@ func Externs(stdout, stderr io.Writer) (map[string]ir.ExternFunction, error) {
 		{"file.append", "function<path string, data string -> number or error>", fileAppendCall},
 		{"file.exists", "function<path string -> bool or error>", fileExistsCall},
 		{"file.delete", "function<path string -> none or error>", fileDeleteCall},
+		{"env.args", "function<-> list<string>>", envArgsCall(args)},
+		{"env.get", "function<name string -> string or none>", envGetCall},
 	}
 
 	for _, definition := range externDefinitions {
@@ -160,6 +163,29 @@ func fileDeleteCall(arg any) any {
 		return fileError(err, path)
 	}
 	return shared.UnionValue{Tag: 0, Value: shared.NoneValue{}}
+}
+
+func envArgsCall(args []string) func(arg any) any {
+	return func(arg any) any {
+		values := make([]any, len(args))
+		for index, value := range args {
+			values[index] = value
+		}
+		return values
+	}
+}
+
+func envGetCall(arg any) any {
+	name := arg.(string)
+	if name == "" || strings.ContainsAny(name, "=\x00") {
+		return shared.UnionValue{Tag: 1, Value: shared.NoneValue{}}
+	}
+
+	value, ok := os.LookupEnv(name)
+	if !ok {
+		return shared.UnionValue{Tag: 1, Value: shared.NoneValue{}}
+	}
+	return shared.UnionValue{Tag: 0, Value: value}
 }
 
 func newError(name string, part string) shared.UnionValue {

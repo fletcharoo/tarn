@@ -40,7 +40,7 @@ func Test_Errors(t *testing.T) {
 }
 
 func Test_Externs_WriteKind(t *testing.T) {
-	externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{})
+	externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{}, nil)
 	require.NoError(t, err)
 
 	expected := ir.MakeKindFunction([]ir.KindInfo{
@@ -91,7 +91,7 @@ func Test_Externs_Write(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			externs, err := Externs(&stdout, &stderr)
+			externs, err := Externs(&stdout, &stderr, nil)
 			require.NoError(t, err)
 
 			actual := externs["io.write"].Call([]any{tc.fileDescriptor, tc.data})
@@ -103,7 +103,7 @@ func Test_Externs_Write(t *testing.T) {
 }
 
 func Test_Externs_WriteFails(t *testing.T) {
-	externs, err := Externs(failingWriter{}, failingWriter{})
+	externs, err := Externs(failingWriter{}, failingWriter{}, nil)
 	require.NoError(t, err)
 
 	actual := externs["io.write"].Call([]any{float64(1), "x"})
@@ -111,7 +111,7 @@ func Test_Externs_WriteFails(t *testing.T) {
 }
 
 func Test_Externs_FileKinds(t *testing.T) {
-	externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{})
+	externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{}, nil)
 	require.NoError(t, err)
 
 	pathAndData := ir.MakeKindTuple([]ir.KindInfo{ir.MakeKindString(), ir.MakeKindString()})
@@ -292,7 +292,7 @@ func Test_Externs_File(t *testing.T) {
 				require.NoError(t, os.WriteFile(filePath, []byte(tc.existingFile), 0o644))
 			}
 
-			externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{})
+			externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{}, nil)
 			require.NoError(t, err)
 
 			actual := externs[tc.extern].Call(tc.arg(dir))
@@ -318,11 +318,74 @@ func Test_Externs_FilePermissionDenied(t *testing.T) {
 	filePath := filepath.Join(dir, "a.txt")
 	require.NoError(t, os.WriteFile(filePath, []byte("x"), 0o000))
 
-	externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{})
+	externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{}, nil)
 	require.NoError(t, err)
 
 	expected := externErrorValue(FilePermissionDeniedErrorName, filePath)
 	assert.Equal(t, expected, externs["file.read"].Call(filePath))
 	assert.Equal(t, expected, externs["file.write"].Call([]any{filePath, "y"}))
 	assert.Equal(t, expected, externs["file.append"].Call([]any{filePath, "y"}))
+}
+
+func Test_Externs_EnvKinds(t *testing.T) {
+	externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{}, nil)
+	require.NoError(t, err)
+
+	testCases := map[string]ir.KindInfo{
+		"env.args": ir.MakeKindFunction([]ir.KindInfo{ir.MakeKindList(ir.MakeKindString())}),
+		"env.get":  ir.MakeKindFunction([]ir.KindInfo{ir.MakeKindString(), ir.MakeKindUnion([]ir.KindInfo{ir.MakeKindString(), ir.MakeKindNone()})}),
+	}
+
+	for name, expected := range testCases {
+		t.Run(name, func(t *testing.T) {
+			assert.True(t, ir.IsSameKind(expected, externs[name].Kind))
+		})
+	}
+}
+
+func Test_Externs_EnvArgs(t *testing.T) {
+	testCases := map[string]struct {
+		args     []string
+		expected any
+	}{
+		"none":     {args: nil, expected: []any{}},
+		"multiple": {args: []string{"a", "b"}, expected: []any{"a", "b"}},
+		"space":    {args: []string{"b c"}, expected: []any{"b c"}},
+		"unicode":  {args: []string{"é"}, expected: []any{"é"}},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{}, tc.args)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, externs["env.args"].Call(nil))
+		})
+	}
+}
+
+func Test_Externs_EnvGet(t *testing.T) {
+	t.Setenv("TARN_TEST_SET", "value")
+	t.Setenv("TARN_TEST_EMPTY", "")
+	require.NoError(t, os.Unsetenv("TARN_TEST_UNSET"))
+
+	none := shared.UnionValue{Tag: 1, Value: shared.NoneValue{}}
+	testCases := map[string]struct {
+		name     string
+		expected any
+	}{
+		"set":          {name: "TARN_TEST_SET", expected: shared.UnionValue{Tag: 0, Value: "value"}},
+		"empty_value":  {name: "TARN_TEST_EMPTY", expected: shared.UnionValue{Tag: 0, Value: ""}},
+		"unset":        {name: "TARN_TEST_UNSET", expected: none},
+		"empty_name":   {name: "", expected: none},
+		"contains_eq":  {name: "TARN_TEST_SET=value", expected: none},
+		"contains_nul": {name: "TARN_TEST_SET\x00", expected: none},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{}, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, externs["env.get"].Call(tc.name))
+		})
+	}
 }

@@ -11,6 +11,8 @@ slot tarn_entry(void);
 
 static Closure *pending_closure;
 static slot pending_arg;
+static int program_argc;
+static char **program_argv;
 
 void *tarn_alloc(int64_t size) {
 	void *memory = calloc(1, size > 0 ? (size_t)size : 1);
@@ -324,6 +326,34 @@ slot tarn_file_delete(slot arg) {
 	return file_error(rmdir_error != ENOTDIR ? rmdir_error : unlink_error, path);
 }
 
+slot tarn_env_args(void) TARN_SYMBOL("tarn.env.args");
+slot tarn_env_get(slot arg) TARN_SYMBOL("tarn.env.get");
+
+slot tarn_env_args(void) {
+	List *args = list_with_capacity(program_argc > 1 ? program_argc - 1 : 0);
+	for (int i = 1; i < program_argc; i++) {
+		list_push(args, (slot)str_from_cstring(program_argv[i]));
+	}
+	return (slot)args;
+}
+
+slot tarn_env_get(slot arg) {
+	const Str *name = (const Str *)arg;
+	const char *terminated = path_to_cstring(name);
+	Union *result = tarn_alloc(sizeof(Union));
+	result->tag = 1;
+	if (!terminated || name->len == 0 || memchr(name->data, '=', (size_t)name->len)) {
+		return (slot)result;
+	}
+
+	const char *value = getenv(terminated);
+	if (value) {
+		result->tag = 0;
+		result->value = (slot)str_from_cstring(value);
+	}
+	return (slot)result;
+}
+
 slot tarn_routine_new(slot closure, slot arg) {
 	if (!closure) {
 		tarn_fault(MESSAGE_FUNCTION_NOT_SET);
@@ -441,7 +471,9 @@ slot tarn_wait(const Kind *waitedKind, const Kind *kind, slot value) {
 	return wait_value(waitedKind, kind, value);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+	program_argc = argc;
+	program_argv = argv;
 	double result = slot_to_number(tarn_entry());
 	if (result != trunc(result) || result < 0 || result > 255) {
 		Buffer message = {0};

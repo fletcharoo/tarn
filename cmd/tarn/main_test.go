@@ -481,7 +481,7 @@ func Test_Execute(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			actual, err := execute(fileSystem(tc.files), "main.tarn", io.Discard, io.Discard)
+			actual, err := execute(fileSystem(tc.files), "main.tarn", nil, io.Discard, io.Discard)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, actual)
 		})
@@ -879,7 +879,7 @@ func Test_Execute_Error(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			_, err := execute(fileSystem(tc.files), "main.tarn", io.Discard, io.Discard)
+			_, err := execute(fileSystem(tc.files), "main.tarn", nil, io.Discard, io.Discard)
 			require.ErrorIs(t, err, tc.expected)
 			assert.ErrorContains(t, err, tc.contains)
 		})
@@ -895,7 +895,7 @@ func Test_Execute_Panic(t *testing.T) {
 		"g.tarn": `fail public function<-> number> = [panic("boom")]`,
 	})
 
-	_, err := execute(fsys, "main.tarn", io.Discard, io.Discard)
+	_, err := execute(fsys, "main.tarn", nil, io.Discard, io.Discard)
 	assert.Equal(t, shared.ProgramPanic{Message: "boom"}, err)
 }
 
@@ -1048,6 +1048,9 @@ func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 	fileSource, err := os.ReadFile(filepath.Join("..", "..", "core", "file.tarn"))
 	require.NoError(t, err)
 
+	envSource, err := os.ReadFile(filepath.Join("..", "..", "core", "env.tarn"))
+	require.NoError(t, err)
+
 	return fileSystem(map[string]string{
 		"app/main.tarn":     entrySource,
 		"core/sys.tarn":     string(sysSource),
@@ -1056,6 +1059,7 @@ func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 		"core/strings.tarn": string(stringsSource),
 		"core/maps.tarn":    string(mapsSource),
 		"core/file.tarn":    string(fileSource),
+		"core/env.tarn":     string(envSource),
 	})
 }
 
@@ -1088,7 +1092,7 @@ func Test_Execute_Math(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			source := "sys = use \"../core/sys\"\nmath = use \"../core/math\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
 			var stdout bytes.Buffer
-			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
 			require.NoError(t, err)
 			assert.Equal(t, 0, actual)
 			assert.Equal(t, tc.stdout, stdout.String())
@@ -1120,7 +1124,7 @@ func Test_Execute_Lists(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			source := "sys = use \"../core/sys\"\nlists = use \"../core/lists\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
 			var stdout bytes.Buffer
-			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
 			require.NoError(t, err)
 			assert.Equal(t, 0, actual)
 			assert.Equal(t, tc.stdout, stdout.String())
@@ -1143,7 +1147,7 @@ func Test_Execute_Maps(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			source := "sys = use \"../core/sys\"\nmaps = use \"../core/maps\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
 			var stdout bytes.Buffer
-			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
 			require.NoError(t, err)
 			assert.Equal(t, 0, actual)
 			assert.Equal(t, tc.stdout, stdout.String())
@@ -1169,7 +1173,7 @@ func Test_Execute_Strings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			source := "sys = use \"../core/sys\"\nstrings = use \"../core/strings\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
 			var stdout bytes.Buffer
-			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
 			require.NoError(t, err)
 			assert.Equal(t, 0, actual)
 			assert.Equal(t, tc.stdout, stdout.String())
@@ -1196,7 +1200,7 @@ func Test_Execute_File(t *testing.T) {
 	`, "PATH", path)
 
 	var stdout bytes.Buffer
-	actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
+	actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
 	require.NoError(t, err)
 	assert.Equal(t, 0, actual)
 	assert.Equal(t, "hello world\n", stdout.String())
@@ -1261,7 +1265,7 @@ func Test_Execute_Stdout(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			var stdout bytes.Buffer
-			actual, err := execute(coreFileSystem(t, tc.source), "app/main.tarn", &stdout, io.Discard)
+			actual, err := execute(coreFileSystem(t, tc.source), "app/main.tarn", nil, &stdout, io.Discard)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, actual)
 			assert.Equal(t, tc.stdout, stdout.String())
@@ -1272,8 +1276,53 @@ func Test_Execute_Stdout(t *testing.T) {
 func Test_Execute_StdoutFails(t *testing.T) {
 	fsys := coreFileSystem(t, "sys = use \"../core/sys\"\nsys.println(\"hello\")\n0\n")
 
-	_, err := execute(fsys, "app/main.tarn", failingWriter{}, io.Discard)
+	_, err := execute(fsys, "app/main.tarn", nil, failingWriter{}, io.Discard)
 	assert.Equal(t, shared.ProgramPanic{Message: "failed to write: disk full"}, err)
+}
+
+func Test_Execute_Env(t *testing.T) {
+	t.Setenv("TARN_TEST_SET", "value")
+	require.NoError(t, os.Unsetenv("TARN_TEST_UNSET"))
+
+	testCases := map[string]struct {
+		expression string
+		args       []string
+		stdout     string
+	}{
+		"args_none":     {expression: "env.args()", stdout: "{}\n"},
+		"args_multiple": {expression: "env.args()", args: []string{"a", "b c"}, stdout: "{\"a\", \"b c\"}\n"},
+		"get_set":       {expression: "env.get(\"TARN_TEST_SET\")", stdout: "value\n"},
+		"get_unset":     {expression: "env.get(\"TARN_TEST_UNSET\")", stdout: "none\n"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			source := "sys = use \"../core/sys\"\nenv = use \"../core/env\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", tc.args, &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, 0, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_RunCommand_Args(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "core"), 0o755))
+	for _, module := range []string{"sys", "env"} {
+		source, err := os.ReadFile(filepath.Join("..", "..", "core", module+".tarn"))
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "core", module+".tarn"), source, 0o644))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("sys = use \"../core/sys\"\nenv = use \"../core/env\"\ntostring(env.args()):sys.println()\n0\n"), 0o644))
+
+	var stdout, stderr bytes.Buffer
+	assert.Equal(t, 0, runCommand([]string{"run", filepath.Join(folder, "app", "main.tarn"), "a", "b c"}, &stdout, &stderr))
+	assert.Equal(t, "{\"a\", \"b c\"}\n", stdout.String())
+	assert.Empty(t, stderr.String())
 }
 
 func Test_RunCommand_Stdout(t *testing.T) {

@@ -22,10 +22,10 @@ func main() {
 	os.Exit(runCommand(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-const usage = "usage: tarn run <file.tarn>\n       tarn build <file.tarn> -o <binary>"
+const usage = "usage: tarn run <file.tarn> [args...]\n       tarn build <file.tarn> -o <binary>"
 
 func runCommand(args []string, stdout, stderr io.Writer) int {
-	isRun := len(args) == 2 && args[0] == "run"
+	isRun := len(args) >= 2 && args[0] == "run"
 	isBuild := len(args) == 4 && args[0] == "build" && args[2] == "-o"
 	if !isRun && !isBuild {
 		fmt.Fprintln(stderr, usage)
@@ -49,7 +49,7 @@ func runCommand(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	exitCode, err := execute(os.DirFS(root), entryPath, stdout, stderr)
+	exitCode, err := execute(os.DirFS(root), entryPath, args[2:], stdout, stderr)
 	if err != nil {
 		printError(stderr, err)
 		return 1
@@ -68,7 +68,7 @@ func printError(stderr io.Writer, err error) {
 	fmt.Fprintln(stderr, "error:", err)
 }
 
-func compileProgram(fsys fs.FS, entryPath string, stdout, stderr io.Writer) (ir.Program, error) {
+func compileProgram(fsys fs.FS, entryPath string, programArgs []string, stdout, stderr io.Writer) (ir.Program, error) {
 	loaded, err := frontend.Load(fsys, entryPath)
 	if err != nil {
 		return ir.Program{}, err
@@ -88,7 +88,7 @@ func compileProgram(fsys fs.FS, entryPath string, stdout, stderr io.Writer) (ir.
 		return ir.Program{}, err
 	}
 
-	externs, err := core.Externs(stdout, stderr)
+	externs, err := core.Externs(stdout, stderr, programArgs)
 	if err != nil {
 		return ir.Program{}, err
 	}
@@ -101,7 +101,7 @@ func compileProgram(fsys fs.FS, entryPath string, stdout, stderr io.Writer) (ir.
 }
 
 func build(fsys fs.FS, entryPath, outputPath string) error {
-	program, err := compileProgram(fsys, entryPath, io.Discard, io.Discard)
+	program, err := compileProgram(fsys, entryPath, nil, io.Discard, io.Discard)
 	if err != nil {
 		return err
 	}
@@ -109,8 +109,8 @@ func build(fsys fs.FS, entryPath, outputPath string) error {
 	return qbe.Compile(program, core.Errors(), outputPath)
 }
 
-func execute(fsys fs.FS, entryPath string, stdout, stderr io.Writer) (exitCode int, err error) {
-	program, err := compileProgram(fsys, entryPath, stdout, stderr)
+func execute(fsys fs.FS, entryPath string, programArgs []string, stdout, stderr io.Writer) (exitCode int, err error) {
+	program, err := compileProgram(fsys, entryPath, programArgs, stdout, stderr)
 	if err != nil {
 		return 0, err
 	}
