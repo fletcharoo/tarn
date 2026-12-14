@@ -105,7 +105,7 @@ func (b BlockInfo) checkUnionMember(unionRegNum, memberRegNum int) {
 	b.expectKind(union.Kind.KindType, Kind_Union, shared.ErrRegisterNotUnion, unionRegNum)
 
 	member := b.getDeclaration(memberRegNum)
-	if unionMemberIndex(union.Kind, member.Kind) == -1 {
+	if UnionMemberIndex(union.Kind, member.Kind) == -1 {
 		b.fail(shared.ErrRegisterNotUnionMember, unionRegNum, memberRegNum)
 	}
 }
@@ -439,8 +439,8 @@ func (b BlockInfo) validateBlock(blocks []BlockInfo) {
 			destination := b.getDeclaration(instr.Param1)
 			isNumberOrError := destination.Kind.KindType == Kind_Union &&
 				len(destination.Kind.Params) == 2 &&
-				unionMemberIndex(destination.Kind, MakeKindNumber()) != -1 &&
-				unionMemberIndex(destination.Kind, MakeKindError()) != -1
+				UnionMemberIndex(destination.Kind, MakeKindNumber()) != -1 &&
+				UnionMemberIndex(destination.Kind, MakeKindError()) != -1
 			if !isNumberOrError {
 				b.fail(shared.ErrToNumberDestKind, instr.Param1)
 			}

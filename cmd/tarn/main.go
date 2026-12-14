@@ -14,6 +14,7 @@ import (
 	"github.com/fletcharoo/tarn/internal/core"
 	"github.com/fletcharoo/tarn/internal/frontend"
 	"github.com/fletcharoo/tarn/internal/ir"
+	"github.com/fletcharoo/tarn/internal/qbe"
 	"github.com/fletcharoo/tarn/internal/shared"
 )
 
@@ -21,9 +22,13 @@ func main() {
 	os.Exit(runCommand(os.Args[1:], os.Stdout, os.Stderr))
 }
 
+const usage = "usage: tarn run <file.tarn>\n       tarn build <file.tarn> -o <binary>"
+
 func runCommand(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 2 || args[0] != "run" {
-		fmt.Fprintln(stderr, "usage: tarn run <file.tarn>")
+	isRun := len(args) == 2 && args[0] == "run"
+	isBuild := len(args) == 4 && args[0] == "build" && args[2] == "-o"
+	if !isRun && !isBuild {
+		fmt.Fprintln(stderr, usage)
 		return 2
 	}
 
@@ -35,6 +40,15 @@ func runCommand(args []string, stdout, stderr io.Writer) int {
 
 	root := filepath.VolumeName(absolutePath) + string(filepath.Separator)
 	entryPath := filepath.ToSlash(strings.TrimPrefix(absolutePath, root))
+
+	if isBuild {
+		if err := build(os.DirFS(root), entryPath, args[3]); err != nil {
+			printError(stderr, err)
+			return 1
+		}
+		return 0
+	}
+
 	exitCode, err := execute(os.DirFS(root), entryPath, stdout, stderr)
 	if err != nil {
 		printError(stderr, err)
@@ -54,32 +68,50 @@ func printError(stderr io.Writer, err error) {
 	fmt.Fprintln(stderr, "error:", err)
 }
 
-func execute(fsys fs.FS, entryPath string, stdout, stderr io.Writer) (exitCode int, err error) {
+func compileProgram(fsys fs.FS, entryPath string, stdout, stderr io.Writer) (ir.Program, error) {
 	loaded, err := frontend.Load(fsys, entryPath)
 	if err != nil {
-		return 0, err
+		return ir.Program{}, err
 	}
 
 	program, err := frontend.CompileProgram(loaded, core.Errors())
 	if err != nil {
-		return 0, err
+		return ir.Program{}, err
 	}
 
 	if program.Blocks[0].ResultKind.KindType != ir.Kind_Number {
-		return 0, shared.ErrEntryResultNotNumber
+		return ir.Program{}, shared.ErrEntryResultNotNumber
 	}
 
 	program.Preprocess()
 	if err := program.Validate(); err != nil {
-		return 0, err
+		return ir.Program{}, err
 	}
 
 	externs, err := core.Externs(stdout, stderr)
 	if err != nil {
-		return 0, err
+		return ir.Program{}, err
 	}
 
 	if err := program.Link(externs); err != nil {
+		return ir.Program{}, err
+	}
+
+	return program, nil
+}
+
+func build(fsys fs.FS, entryPath, outputPath string) error {
+	program, err := compileProgram(fsys, entryPath, io.Discard, io.Discard)
+	if err != nil {
+		return err
+	}
+
+	return qbe.Compile(program, core.Errors(), outputPath)
+}
+
+func execute(fsys fs.FS, entryPath string, stdout, stderr io.Writer) (exitCode int, err error) {
+	program, err := compileProgram(fsys, entryPath, stdout, stderr)
+	if err != nil {
 		return 0, err
 	}
 

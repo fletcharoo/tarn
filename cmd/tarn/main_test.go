@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
@@ -962,17 +963,27 @@ func Test_RunCommand(t *testing.T) {
 		"no_args": {
 			args:     []string{},
 			expected: 2,
-			stderr:   "usage: tarn run <file.tarn>\n",
+			stderr:   usage + "\n",
 		},
 		"unknown_command": {
-			args:     []string{"build", "main.tarn"},
+			args:     []string{"compile", "main.tarn"},
 			expected: 2,
-			stderr:   "usage: tarn run <file.tarn>\n",
+			stderr:   usage + "\n",
 		},
 		"missing_file": {
 			args:     []string{"run"},
 			expected: 2,
-			stderr:   "usage: tarn run <file.tarn>\n",
+			stderr:   usage + "\n",
+		},
+		"build_missing_output": {
+			args:     []string{"build", "main.tarn"},
+			expected: 2,
+			stderr:   usage + "\n",
+		},
+		"build_wrong_flag": {
+			args:     []string{"build", "main.tarn", "-x", "out"},
+			expected: 2,
+			stderr:   usage + "\n",
 		},
 	}
 
@@ -994,6 +1005,56 @@ func Test_RunCommand_RelativePath(t *testing.T) {
 	var stderr bytes.Buffer
 	assert.Equal(t, 5, runCommand([]string{"run", "main.tarn"}, io.Discard, &stderr))
 	assert.Empty(t, stderr.String())
+}
+
+func Test_RunCommand_BuildToolsMissing(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "main.tarn"), []byte("5\n"), 0o644))
+	t.Setenv("PATH", "")
+
+	var stderr bytes.Buffer
+	assert.Equal(t, 1, runCommand([]string{"build", filepath.Join(folder, "main.tarn"), "-o", filepath.Join(folder, "main")}, io.Discard, &stderr))
+	assert.Equal(t, "error: "+shared.ErrQBENotFound.Error()+"\n", stderr.String())
+}
+
+func Test_RunCommand_BuildCompileError(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "main.tarn"), []byte("\"hello\"\n"), 0o644))
+
+	var stderr bytes.Buffer
+	assert.Equal(t, 1, runCommand([]string{"build", filepath.Join(folder, "main.tarn"), "-o", filepath.Join(folder, "main")}, io.Discard, &stderr))
+	assert.Equal(t, "error: "+shared.ErrEntryResultNotNumber.Error()+"\n", stderr.String())
+}
+
+func Test_RunCommand_Build(t *testing.T) {
+	if _, err := exec.LookPath("qbe"); err != nil {
+		t.Skip("qbe not on PATH")
+	}
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("cc not on PATH")
+	}
+
+	folder := t.TempDir()
+	sysSource, err := os.ReadFile(filepath.Join("..", "..", "core", "sys", "sys.tarn"))
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "core", "sys"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "core", "sys", "sys.tarn"), sysSource, 0o644))
+	source := "sys = use \"../core/sys\"\nsys.println(\"hello\")\n7\n"
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte(source), 0o644))
+	binaryPath := filepath.Join(folder, "main")
+
+	var stderr bytes.Buffer
+	require.Equal(t, 0, runCommand([]string{"build", filepath.Join(folder, "app", "main.tarn"), "-o", binaryPath}, io.Discard, &stderr), stderr.String())
+
+	var stdout bytes.Buffer
+	command := exec.Command(binaryPath)
+	command.Stdout = &stdout
+	err = command.Run()
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, 7, exitErr.ExitCode())
+	assert.Equal(t, "hello\n", stdout.String())
 }
 
 type failingWriter struct{}

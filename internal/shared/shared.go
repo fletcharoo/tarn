@@ -197,6 +197,9 @@ var (
 	ErrGenericExtern            = errors.New("extern function can't be generic")
 	ErrPolymorphicRecursion     = errors.New("generic function calls itself with different type variables")
 	ErrTypeVarOperation         = errors.New("operation is not supported on a type variable; pass a helper function instead")
+	ErrQBENotFound              = errors.New("qbe was not found on PATH; install qbe to build binaries")
+	ErrCCNotFound               = errors.New("cc was not found on PATH; install a C compiler to build binaries")
+	ErrBuildFailed              = errors.New("failed to build binary")
 )
 
 var escapeDecodings = map[rune]rune{

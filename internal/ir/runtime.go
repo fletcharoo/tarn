@@ -196,13 +196,13 @@ blockLoop:
 			case Opcode_UnionSet:
 				union := b.Registers[instr.Param1]
 				value := b.Registers[instr.Param2]
-				tag := unionMemberIndex(union.Kind, value.Kind)
+				tag := UnionMemberIndex(union.Kind, value.Kind)
 				b.Registers[instr.Param1].Value = shared.UnionValue{Tag: tag, Value: shared.DeepCopy(value.Value)}
 			case Opcode_UnionGet:
 				union := b.Registers[instr.Param1]
 				to := b.Registers[instr.Param2]
 				unionValue := union.Value.(shared.UnionValue)
-				if unionValue.Tag != unionMemberIndex(union.Kind, to.Kind) {
+				if unionValue.Tag != UnionMemberIndex(union.Kind, to.Kind) {
 					panic(shared.ErrUnionWrongMember)
 				}
 				b.Registers[instr.Param2].Value = shared.DeepCopy(unionValue.Value)
@@ -210,7 +210,7 @@ blockLoop:
 				union := b.Registers[instr.Param2]
 				witness := b.Registers[instr.Param3]
 				unionValue := union.Value.(shared.UnionValue)
-				b.Registers[instr.Param1].Value = unionValue.Tag == unionMemberIndex(union.Kind, witness.Kind)
+				b.Registers[instr.Param1].Value = unionValue.Tag == UnionMemberIndex(union.Kind, witness.Kind)
 			case Opcode_RecordNew:
 				b.Registers[instr.Param1].Value = ZeroValue(b.Registers[instr.Param1].Kind)
 			case Opcode_RecordSet:
@@ -550,12 +550,12 @@ func flooredModulo(dividend, divisor float64) float64 {
 func parseNumber(resultKind KindInfo, source string, errorID int) shared.UnionValue {
 	if numberFormat.MatchString(source) {
 		if number, err := strconv.ParseFloat(source, 64); err == nil {
-			return shared.UnionValue{Tag: unionMemberIndex(resultKind, MakeKindNumber()), Value: number}
+			return shared.UnionValue{Tag: UnionMemberIndex(resultKind, MakeKindNumber()), Value: number}
 		}
 	}
 
 	invalidNumber := []any{[]any{errorID, shared.InvalidNumberErrorMessage, []any{source}}}
-	return shared.UnionValue{Tag: unionMemberIndex(resultKind, MakeKindError()), Value: invalidNumber}
+	return shared.UnionValue{Tag: UnionMemberIndex(resultKind, MakeKindError()), Value: invalidNumber}
 }
 
 func errorsShareID(leftEntries, rightEntries []any) bool {

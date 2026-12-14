@@ -611,7 +611,7 @@ func EnumCaseIndex(enumKind KindInfo, caseName string) int {
 	return -1
 }
 
-func unionMemberIndex(unionKind, memberKind KindInfo) int {
+func UnionMemberIndex(unionKind, memberKind KindInfo) int {
 	for i, kind := range unionKind.Params {
 		if IsSameKind(kind, memberKind) {
 			return i

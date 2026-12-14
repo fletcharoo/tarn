@@ -560,7 +560,7 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 		unionKind := MakeKindUnion(make([]KindInfo, 0))
 		for !p.match(TokenType_RightPointy) {
 			memberKind := p.parseKind(p.next().Type)
-			if unionMemberIndex(unionKind, memberKind) != -1 {
+			if UnionMemberIndex(unionKind, memberKind) != -1 {
 				p.fail(shared.ErrUnionDuplicateKind)
 			}
 			unionKind.Params = append(unionKind.Params, memberKind)
