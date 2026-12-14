@@ -25,14 +25,6 @@ func modulePaths(loaded LoadedProgram) []string {
 	return paths
 }
 
-func filePaths(module Module) []string {
-	var paths []string
-	for _, file := range module.Files {
-		paths = append(paths, file.Path)
-	}
-	return paths
-}
-
 func Test_Load(t *testing.T) {
 	testCases := map[string]struct {
 		files    map[string]string
@@ -46,64 +38,73 @@ func Test_Load(t *testing.T) {
 		},
 		"relative_to_file": {
 			files: map[string]string{
-				"app/main.tarn":       `g = use "./geometry"; 1`,
-				"app/geometry/g.tarn": `x public = 1`,
+				"app/main.tarn":     `g = use "./geometry"; 1`,
+				"app/geometry.tarn": `x public = 1`,
 			},
 			entry:    "app/main.tarn",
-			expected: []string{"app/geometry"},
+			expected: []string{"app/geometry.tarn"},
 		},
 		"parent_folder": {
 			files: map[string]string{
-				"app/main.tarn":       `g = use "../lib/geometry"; 1`,
-				"lib/geometry/g.tarn": `x public = 1`,
+				"app/main.tarn":     `g = use "../lib/geometry"; 1`,
+				"lib/geometry.tarn": `x public = 1`,
 			},
 			entry:    "app/main.tarn",
-			expected: []string{"lib/geometry"},
+			expected: []string{"lib/geometry.tarn"},
 		},
 		"module_import_relative_to_module_file": {
 			files: map[string]string{
-				"main.tarn": `a = use "./a"; 1`,
-				"a/a.tarn":  `b = use "../b"; x public = 1`,
-				"b/b.tarn":  `y public = 1`,
+				"main.tarn":  `a = use "./lib/a"; 1`,
+				"lib/a.tarn": `b = use "../b"; x public = 1`,
+				"b.tarn":     `y public = 1`,
 			},
 			entry:    "main.tarn",
-			expected: []string{"b", "a"},
+			expected: []string{"b.tarn", "lib/a.tarn"},
+		},
+		"module_import_sibling_file": {
+			files: map[string]string{
+				"main.tarn":  `a = use "lib/a"; 1`,
+				"lib/a.tarn": `b = use "./b"; x public = 1`,
+				"lib/b.tarn": `y public = 1`,
+			},
+			entry:    "main.tarn",
+			expected: []string{"lib/b.tarn", "lib/a.tarn"},
 		},
 		"dependencies_first": {
 			files: map[string]string{
 				"main.tarn": `a = use "./a"; b = use "./b"; 1`,
-				"a/a.tarn":  `b = use "../b"; x public = 1`,
-				"b/b.tarn":  `y public = 1`,
+				"a.tarn":    `b = use "./b"; x public = 1`,
+				"b.tarn":    `y public = 1`,
 			},
 			entry:    "main.tarn",
-			expected: []string{"b", "a"},
+			expected: []string{"b.tarn", "a.tarn"},
 		},
 		"sorted_by_path": {
 			files: map[string]string{
 				"main.tarn": `z = use "./z"; y = use "./y"; 1`,
-				"z/z.tarn":  `x public = 1`,
-				"y/y.tarn":  `x public = 1`,
+				"z.tarn":    `x public = 1`,
+				"y.tarn":    `x public = 1`,
 			},
 			entry:    "main.tarn",
-			expected: []string{"y", "z"},
+			expected: []string{"y.tarn", "z.tarn"},
 		},
 		"loaded_once": {
 			files: map[string]string{
 				"main.tarn": `a = use "./a"; b = use "./b"; c = use "./c"; 1`,
-				"a/a.tarn":  `c = use "../c"; x public = 1`,
-				"b/b.tarn":  `c = use "../c"; x public = 1`,
-				"c/c.tarn":  `x public = 1`,
+				"a.tarn":    `c = use "./c"; x public = 1`,
+				"b.tarn":    `c = use "./c"; x public = 1`,
+				"c.tarn":    `x public = 1`,
 			},
 			entry:    "main.tarn",
-			expected: []string{"c", "a", "b"},
+			expected: []string{"c.tarn", "a.tarn", "b.tarn"},
 		},
-		"same_folder_two_labels": {
+		"same_file_two_labels": {
 			files: map[string]string{
-				"main.tarn": `a = use "./a"; b = use "./a/"; 1`,
-				"a/a.tarn":  `x public = 1`,
+				"main.tarn": `a = use "./a"; b = use "a"; 1`,
+				"a.tarn":    `x public = 1`,
 			},
 			entry:    "main.tarn",
-			expected: []string{"a"},
+			expected: []string{"a.tarn"},
 		},
 	}
 
@@ -117,37 +118,21 @@ func Test_Load(t *testing.T) {
 	}
 }
 
-func Test_Load_ModuleFiles(t *testing.T) {
-	fsys := fileSystem(map[string]string{
-		"main.tarn":         `m = use "./m"; 1`,
-		"m/b.tarn":          `y public = 1`,
-		"m/a.tarn":          `x public = 1`,
-		"m/notes.txt":       `not tarn`,
-		"m/sub/c.tarn":      `z public = 1`,
-		"m/sub.tarn/d.tarn": `w public = 1`,
-	})
-
-	loaded, err := Load(fsys, "main.tarn")
-	require.NoError(t, err)
-	require.Len(t, loaded.Modules, 1)
-	assert.Equal(t, []string{"m/a.tarn", "m/b.tarn"}, filePaths(loaded.Modules[0]))
-}
-
 func Test_Load_Imports(t *testing.T) {
 	fsys := fileSystem(map[string]string{
 		"main.tarn": `geometry = use "./lib/geometry"; 1`,
-		"lib/geometry/g.tarn": `
-			util = use "../util"
+		"lib/geometry.tarn": `
+			util = use "./util"
 			x public = 1
 			`,
-		"lib/util/u.tarn": `y public = 1`,
+		"lib/util.tarn": `y public = 1`,
 	})
 
 	loaded, err := Load(fsys, "main.tarn")
 	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"geometry": "lib/geometry"}, loaded.Entry.Imports)
+	assert.Equal(t, map[string]string{"geometry": "lib/geometry.tarn"}, loaded.Entry.Imports)
 	require.Len(t, loaded.Modules, 2)
-	assert.Equal(t, map[string]string{"util": "lib/util"}, loaded.Modules[1].Files[0].Imports)
+	assert.Equal(t, map[string]string{"util": "lib/util.tarn"}, loaded.Modules[1].Imports)
 }
 
 func Test_Load_Error(t *testing.T) {
@@ -159,55 +144,57 @@ func Test_Load_Error(t *testing.T) {
 		"cycle": {
 			files: map[string]string{
 				"main.tarn": `a = use "./a"; 1`,
-				"a/a.tarn":  `b = use "../b"; x public = 1`,
-				"b/b.tarn":  `a = use "../a"; y public = 1`,
+				"a.tarn":    `b = use "./b"; x public = 1`,
+				"b.tarn":    `a = use "./a"; y public = 1`,
 			},
 			expected: shared.ErrImportCycle,
-			contains: "main.tarn → a → b → a",
+			contains: "main.tarn → a.tarn → b.tarn → a.tarn",
 		},
 		"self_import": {
 			files: map[string]string{
 				"main.tarn": `a = use "./a"; 1`,
-				"a/a.tarn":  `a = use "."; x public = 1`,
+				"a.tarn":    `a = use "./a"; x public = 1`,
 			},
 			expected: shared.ErrImportCycle,
-			contains: "main.tarn → a → a",
+			contains: "main.tarn → a.tarn → a.tarn",
 		},
-		"entry_folder": {
+		"entry_import": {
 			files: map[string]string{
-				"main.tarn":  `m = use "."; 1`,
-				"other.tarn": `x public = 1`,
+				"main.tarn": `m = use "./main"; 1`,
 			},
-			expected: shared.ErrModuleIsEntryFolder,
+			expected: shared.ErrImportCycle,
+			contains: "main.tarn → main.tarn",
 		},
-		"entry_folder_from_module": {
+		"entry_import_from_module": {
 			files: map[string]string{
-				"app/main.tarn": `a = use "./a"; 1`,
-				"app/a/a.tarn":  `app = use ".."; x public = 1`,
+				"app/main.tarn":  `a = use "./lib/a"; 1`,
+				"app/lib/a.tarn": `app = use "../main"; x public = 1`,
 			},
-			expected: shared.ErrModuleIsEntryFolder,
+			expected: shared.ErrImportCycle,
+			contains: "app/main.tarn → app/lib/a.tarn → app/main.tarn",
 		},
 		"not_found": {
 			files: map[string]string{
 				"main.tarn": `m = use "./missing"; 1`,
 			},
 			expected: shared.ErrModuleNotFound,
-			contains: "missing",
+			contains: "missing.tarn",
 		},
-		"not_folder": {
+		"extension_written": {
 			files: map[string]string{
 				"main.tarn": `m = use "./m.tarn"; 1`,
 				"m.tarn":    `x public = 1`,
 			},
-			expected: shared.ErrModuleNotFolder,
+			expected: shared.ErrModuleNotFound,
+			contains: "m.tarn.tarn",
 		},
-		"empty": {
+		"folder": {
 			files: map[string]string{
-				"main.tarn":    `m = use "./m"; 1`,
-				"m/readme.txt": `nothing`,
-				"m/sub/s.tarn": `x public = 1`,
+				"main.tarn": `m = use "./m"; 1`,
+				"m/m.tarn":  `x public = 1`,
 			},
-			expected: shared.ErrModuleEmpty,
+			expected: shared.ErrModuleNotFound,
+			contains: "m.tarn",
 		},
 		"outside_root": {
 			files: map[string]string{
@@ -224,16 +211,16 @@ func Test_Load_Error(t *testing.T) {
 		},
 		"module_parse_error": {
 			files: map[string]string{
-				"main.tarn":  `m = use "./m"; 1`,
-				"m/bad.tarn": `x public = )`,
+				"main.tarn": `m = use "./m"; 1`,
+				"m.tarn":    `x public = )`,
 			},
 			expected: shared.ErrUnexpectedToken,
-			contains: "m/bad.tarn: ",
+			contains: "m.tarn: ",
 		},
 		"nested_module_error": {
 			files: map[string]string{
 				"main.tarn": `a = use "./a"; 1`,
-				"a/a.tarn":  `b = use "../b"; x public = 1`,
+				"a.tarn":    `b = use "./b"; x public = 1`,
 			},
 			expected: shared.ErrModuleNotFound,
 		},

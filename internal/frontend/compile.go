@@ -72,14 +72,12 @@ func isUseModule(expr Expr) bool {
 	return ok
 }
 
-func (c *Compiler) compileModule(b *blockBuilder, module Module) error {
+func (c *Compiler) compileModule(b *blockBuilder, module File) error {
 	info := &moduleInfo{public: map[string]bool{}}
 	b.scopes, b.typeScopes, b.hoistedRecords = nil, nil, nil
 	b.pushScope()
-	for _, file := range module.Files {
-		if _, err := c.compileFile(b, file, info); err != nil {
-			return err
-		}
+	if _, err := c.compileFile(b, module, info); err != nil {
+		return err
 	}
 
 	if err := b.checkScopeRoutines(); err != nil {

@@ -497,9 +497,9 @@ func parseIR(t *testing.T, input string) ir.Program {
 func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 	fsys := fstest.MapFS{"app/main.tarn": &fstest.MapFile{Data: []byte(entrySource)}}
 	for _, module := range []string{"sys", "math", "lists", "strings", "maps"} {
-		source, err := os.ReadFile(filepath.Join("..", "..", "core", module, module+".tarn"))
+		source, err := os.ReadFile(filepath.Join("..", "..", "core", module+".tarn"))
 		require.NoError(t, err)
-		fsys["core/"+module+"/"+module+".tarn"] = &fstest.MapFile{Data: source}
+		fsys["core/"+module+".tarn"] = &fstest.MapFile{Data: source}
 	}
 	return fsys
 }

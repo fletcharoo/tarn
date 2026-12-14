@@ -14,12 +14,7 @@ import (
 
 type LoadedProgram struct {
 	Entry   File
-	Modules []Module
-}
-
-type Module struct {
-	Path  string
-	Files []File
+	Modules []File
 }
 
 type File struct {
@@ -29,19 +24,17 @@ type File struct {
 }
 
 type loader struct {
-	fsys        fs.FS
-	entryFolder string
-	modules     []Module
-	loaded      map[string]bool
-	loading     map[string]bool
+	fsys    fs.FS
+	modules []File
+	loaded  map[string]bool
+	loading map[string]bool
 }
 
 func Load(fsys fs.FS, entryPath string) (LoadedProgram, error) {
 	l := &loader{
-		fsys:        fsys,
-		entryFolder: path.Dir(entryPath),
-		loaded:      map[string]bool{},
-		loading:     map[string]bool{},
+		fsys:    fsys,
+		loaded:  map[string]bool{},
+		loading: map[string]bool{entryPath: true},
 	}
 
 	entry, err := l.loadFile(entryPath)
@@ -79,7 +72,7 @@ func (l *loader) loadFile(filePath string) (File, error) {
 			return File{}, fmt.Errorf("%s: %w: %s", filePath, shared.ErrModuleOutsideRoot, use.Path)
 		}
 
-		file.Imports[use.Label] = modulePath
+		file.Imports[use.Label] = modulePath + ".tarn"
 	}
 
 	return file, nil
@@ -97,10 +90,6 @@ func (l *loader) loadImports(file File, chain []string) error {
 }
 
 func (l *loader) loadModule(modulePath string, chain []string) error {
-	if modulePath == l.entryFolder {
-		return fmt.Errorf("%w: %s", shared.ErrModuleIsEntryFolder, strings.Join(chain, " → "))
-	}
-
 	if l.loading[modulePath] {
 		return fmt.Errorf("%w: %s", shared.ErrImportCycle, strings.Join(chain, " → "))
 	}
@@ -115,10 +104,8 @@ func (l *loader) loadModule(modulePath string, chain []string) error {
 		return err
 	}
 
-	for _, file := range module.Files {
-		if err := l.loadImports(file, chain); err != nil {
-			return err
-		}
+	if err := l.loadImports(module, chain); err != nil {
+		return err
 	}
 
 	delete(l.loading, modulePath)
@@ -127,41 +114,14 @@ func (l *loader) loadModule(modulePath string, chain []string) error {
 	return nil
 }
 
-func (l *loader) readModule(modulePath string) (Module, error) {
-	info, err := fs.Stat(l.fsys, modulePath)
+func (l *loader) readModule(modulePath string) (File, error) {
+	_, err := fs.Stat(l.fsys, modulePath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Module{}, fmt.Errorf("%w: %s", shared.ErrModuleNotFound, modulePath)
+		return File{}, fmt.Errorf("%w: %s", shared.ErrModuleNotFound, modulePath)
 	}
 	if err != nil {
-		return Module{}, fmt.Errorf("%s: %w", modulePath, err)
+		return File{}, fmt.Errorf("%s: %w", modulePath, err)
 	}
 
-	if !info.IsDir() {
-		return Module{}, fmt.Errorf("%w: %s", shared.ErrModuleNotFolder, modulePath)
-	}
-
-	entries, err := fs.ReadDir(l.fsys, modulePath)
-	if err != nil {
-		return Module{}, fmt.Errorf("%s: %w", modulePath, err)
-	}
-
-	module := Module{Path: modulePath}
-	for _, entry := range entries {
-		if entry.IsDir() || path.Ext(entry.Name()) != ".tarn" {
-			continue
-		}
-
-		file, err := l.loadFile(path.Join(modulePath, entry.Name()))
-		if err != nil {
-			return Module{}, err
-		}
-
-		module.Files = append(module.Files, file)
-	}
-
-	if len(module.Files) == 0 {
-		return Module{}, fmt.Errorf("%w: %s", shared.ErrModuleEmpty, modulePath)
-	}
-
-	return module, nil
+	return l.loadFile(modulePath)
 }

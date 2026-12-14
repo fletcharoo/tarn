@@ -81,7 +81,7 @@ import (
 // A type without "=" declares a new LABEL holding the type's zero value.
 // A function type names each input; names must be unique and don't affect the type. A function type must have at least 1 output.
 // "public" marks a declaration as reachable from files that import its module. It's only valid at the top level of a module file, and can't be used with "mutable".
-// "use" STRING imports the module in the folder at STRING, relative to the folder of the file containing it. A module is every ".tarn" file directly in that folder.
+// "use" STRING imports the module file STRING + ".tarn", relative to the folder of the file containing it. Each file is its own module.
 // "use" statements must come before every other statement at the top level of a file. Each file lists its own "use" statements.
 // A module file's top level can only declare: variables, functions, errors, externs, records, enums, destructures, and "use".
 // A typeName "mod.name" is the public type "name" of the module imported as "mod". "mod.name" in an expression is the module's public value "name".
