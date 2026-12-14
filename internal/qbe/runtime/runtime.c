@@ -1,6 +1,8 @@
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "tarn.h"
@@ -106,18 +108,22 @@ void tarn_outer_set(slot frame, int64_t depth, int64_t registerIndex, const Kind
 
 slot tarn_io_write(slot arg) TARN_SYMBOL("tarn.io.write");
 
-static slot write_failed(const char *part) {
+static slot extern_error(int64_t id, const char *message, const Str *part) {
 	ErrorEntry *entry = tarn_alloc(sizeof(ErrorEntry));
-	entry->id = ERROR_IO_WRITE_FAILED_ID;
-	entry->message = str_from_cstring(ERROR_IO_WRITE_FAILED_MESSAGE);
+	entry->id = id;
+	entry->message = str_from_cstring(message);
 	entry->parts = list_with_capacity(1);
-	list_push(entry->parts, (slot)str_from_cstring(part));
+	list_push(entry->parts, (slot)part);
 	List *entries = list_with_capacity(1);
 	list_push(entries, (slot)entry);
 	Union *result = tarn_alloc(sizeof(Union));
 	result->tag = 1;
 	result->value = (slot)entries;
 	return (slot)result;
+}
+
+static slot write_failed(const char *part) {
+	return extern_error(ERROR_IO_WRITE_FAILED_ID, ERROR_IO_WRITE_FAILED_MESSAGE, str_from_cstring(part));
 }
 
 slot tarn_io_write(slot arg) {
@@ -152,6 +158,170 @@ slot tarn_io_write(slot arg) {
 	result->tag = 0;
 	result->value = number_to_slot((double)data->len);
 	return (slot)result;
+}
+
+slot tarn_file_read(slot arg) TARN_SYMBOL("tarn.file.read");
+slot tarn_file_write(slot arg) TARN_SYMBOL("tarn.file.write");
+slot tarn_file_append(slot arg) TARN_SYMBOL("tarn.file.append");
+slot tarn_file_exists(slot arg) TARN_SYMBOL("tarn.file.exists");
+slot tarn_file_delete(slot arg) TARN_SYMBOL("tarn.file.delete");
+
+static slot file_error(int error_number, const Str *path) {
+	switch (error_number) {
+	case ENOENT:
+		return extern_error(ERROR_FILE_NOT_FOUND_ID, ERROR_FILE_NOT_FOUND_MESSAGE, path);
+	case EACCES:
+	case EPERM:
+		return extern_error(ERROR_FILE_PERMISSION_DENIED_ID, ERROR_FILE_PERMISSION_DENIED_MESSAGE, path);
+	case EISDIR:
+		return extern_error(ERROR_FILE_IS_DIRECTORY_ID, ERROR_FILE_IS_DIRECTORY_MESSAGE, path);
+	default:
+		return extern_error(ERROR_FILE_FAILED_ID, ERROR_FILE_FAILED_MESSAGE, path);
+	}
+}
+
+static slot file_success(slot value) {
+	Union *result = tarn_alloc(sizeof(Union));
+	result->tag = 0;
+	result->value = value;
+	return (slot)result;
+}
+
+static const char *path_to_cstring(const Str *path) {
+	if (memchr(path->data, 0, (size_t)path->len)) {
+		return NULL;
+	}
+	char *terminated = tarn_alloc(path->len + 1);
+	memcpy(terminated, path->data, (size_t)path->len);
+	return terminated;
+}
+
+static int open_retrying(const char *path, int flags) {
+	int fd;
+	do {
+		fd = open(path, flags, 0666);
+	} while (fd < 0 && errno == EINTR);
+	return fd;
+}
+
+static int close_failed(int fd) {
+	return close(fd) < 0 && errno != EINTR;
+}
+
+slot tarn_file_read(slot arg) {
+	const Str *path = (const Str *)arg;
+	const char *terminated = path_to_cstring(path);
+	if (!terminated) {
+		return file_error(EINVAL, path);
+	}
+
+	int fd = open_retrying(terminated, O_RDONLY);
+	if (fd < 0) {
+		return file_error(errno, path);
+	}
+
+	Buffer contents = {0};
+	char chunk[4096];
+	for (;;) {
+		ssize_t bytes_read = read(fd, chunk, sizeof chunk);
+		if (bytes_read < 0) {
+			if (errno == EINTR) {
+				continue;
+			}
+			int read_error = errno;
+			close(fd);
+			return file_error(read_error, path);
+		}
+		if (bytes_read == 0) {
+			break;
+		}
+		buffer_append(&contents, chunk, (int64_t)bytes_read);
+	}
+
+	close(fd);
+	return file_success((slot)buffer_to_str(&contents));
+}
+
+static slot write_file_with_flags(slot arg, int flags) {
+	slot *args = (slot *)arg;
+	const Str *path = (const Str *)args[0];
+	const Str *data = (const Str *)args[1];
+	const char *terminated = path_to_cstring(path);
+	if (!terminated) {
+		return file_error(EINVAL, path);
+	}
+
+	int fd = open_retrying(terminated, flags);
+	if (fd < 0) {
+		return file_error(errno, path);
+	}
+
+	const char *remaining = data->data;
+	int64_t left = data->len;
+	while (left > 0) {
+		ssize_t written = write(fd, remaining, (size_t)left);
+		if (written < 0) {
+			if (errno == EINTR) {
+				continue;
+			}
+			int write_error = errno;
+			close(fd);
+			return file_error(write_error, path);
+		}
+		remaining += written;
+		left -= written;
+	}
+
+	if (close_failed(fd)) {
+		return file_error(errno, path);
+	}
+
+	return file_success(number_to_slot((double)data->len));
+}
+
+slot tarn_file_write(slot arg) {
+	return write_file_with_flags(arg, O_WRONLY | O_CREAT | O_TRUNC);
+}
+
+slot tarn_file_append(slot arg) {
+	return write_file_with_flags(arg, O_WRONLY | O_CREAT | O_APPEND);
+}
+
+slot tarn_file_exists(slot arg) {
+	const Str *path = (const Str *)arg;
+	const char *terminated = path_to_cstring(path);
+	if (!terminated) {
+		return file_error(EINVAL, path);
+	}
+
+	struct stat info;
+	if (stat(terminated, &info) == 0) {
+		return file_success(1);
+	}
+	if (errno == ENOENT) {
+		return file_success(0);
+	}
+	return file_error(errno, path);
+}
+
+slot tarn_file_delete(slot arg) {
+	const Str *path = (const Str *)arg;
+	const char *terminated = path_to_cstring(path);
+	if (!terminated) {
+		return file_error(EINVAL, path);
+	}
+
+	if (unlink(terminated) == 0) {
+		return file_success(0);
+	}
+	int unlink_error = errno;
+
+	if (rmdir(terminated) == 0) {
+		return file_success(0);
+	}
+	int rmdir_error = errno;
+
+	return file_error(rmdir_error != ENOTDIR ? rmdir_error : unlink_error, path);
 }
 
 slot tarn_routine_new(slot closure, slot arg) {

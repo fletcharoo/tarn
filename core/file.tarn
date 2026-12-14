@@ -1,0 +1,10 @@
+errNotFound public error = extern "file.not_found"
+errPermissionDenied public error = extern "file.permission_denied"
+errIsDirectory public error = extern "file.is_directory"
+errFailed public error = extern "file.failed"
+
+read public function<path string -> string or error> = extern "file.read"
+write public function<path string, data string -> number or error> = extern "file.write"
+append public function<path string, data string -> number or error> = extern "file.append"
+exists public function<path string -> bool or error> = extern "file.exists"
+delete public function<path string -> none or error> = extern "file.delete"

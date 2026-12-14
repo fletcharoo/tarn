@@ -44,6 +44,12 @@ func Test_generateHeader(t *testing.T) {
 	writeFailed := core.Errors()[core.WriteFailedErrorName]
 	assert.Contains(t, header, fmt.Sprintf("#define ERROR_IO_WRITE_FAILED_ID ((int64_t)%dLL)\n", writeFailed.ID))
 	assert.Contains(t, header, `#define ERROR_IO_WRITE_FAILED_MESSAGE "failed to write"`+"\n")
+	fileNotFound := core.Errors()[core.FileNotFoundErrorName]
+	assert.Contains(t, header, fmt.Sprintf("#define ERROR_FILE_NOT_FOUND_ID ((int64_t)%dLL)\n", fileNotFound.ID))
+	assert.Contains(t, header, `#define ERROR_FILE_NOT_FOUND_MESSAGE "file not found"`+"\n")
+	assert.Contains(t, header, `#define ERROR_FILE_PERMISSION_DENIED_MESSAGE "permission denied"`+"\n")
+	assert.Contains(t, header, `#define ERROR_FILE_IS_DIRECTORY_MESSAGE "is a directory"`+"\n")
+	assert.Contains(t, header, `#define ERROR_FILE_FAILED_MESSAGE "file operation failed"`+"\n")
 	assert.Contains(t, header, fmt.Sprintf("#define KIND_ROUTINE %d\n", int(ir.Kind_Routine)))
 	assert.Contains(t, header, `#define MESSAGE_MAP_KEY_NAN "map key can't be nan"`+"\n")
 }
@@ -474,6 +480,72 @@ func Test_Compile_matchesInterpreter(t *testing.T) {
 	}
 }
 
+func Test_Compile_fileMatchesInterpreter(t *testing.T) {
+	source := `
+		sys = use "../core/sys"
+		file = use "../core/file"
+		tostring(file.write("DIR/a.txt", "hello")):sys.println()
+		tostring(file.append("DIR/a.txt", " world")):sys.println()
+		tostring(file.append("DIR/b.txt", "new")):sys.println()
+		tostring(file.read("DIR/a.txt")):sys.println()
+		tostring(file.read("DIR/b.txt")):sys.println()
+		tostring(file.write("DIR/a.txt", "é")):sys.println()
+		tostring(file.read("DIR/a.txt")):sys.println()
+		tostring(file.exists("DIR/a.txt")):sys.println()
+		tostring(file.exists("DIR")):sys.println()
+		tostring(file.delete("DIR/a.txt")):sys.println()
+		tostring(file.exists("DIR/a.txt")):sys.println()
+		tostring(file.read("DIR/a.txt")):sys.println()
+		tostring(file.read("DIR")):sys.println()
+		tostring(file.write("DIR/b.txt/c.txt", "x")):sys.println()
+		tostring(file.exists("DIR/b.txt/c.txt")):sys.println()
+		tostring(file.delete("DIR/missing")):sys.println()
+		match file.read("DIR/missing") [
+			s string s
+			e error match [
+				e == file.errNotFound "not found"
+				_ "other"
+			]
+		]:sys.println()
+		0
+	`
+	expected := `5
+6
+3
+hello world
+new
+2
+é
+true
+true
+none
+false
+file not found: DIR/a.txt
+is a directory: DIR
+file operation failed: DIR/b.txt/c.txt
+file operation failed: DIR/b.txt/c.txt
+file not found: DIR/missing
+not found
+`
+
+	dir := t.TempDir()
+	dirSource := strings.ReplaceAll(source, "DIR", dir)
+	program := compileSource(t, dirSource, io.Discard, io.Discard)
+	_, err := generateIL(program)
+	require.NoError(t, err)
+
+	interpreted := interpret(t, dirSource)
+	assert.Equal(t, runResult{stdout: strings.ReplaceAll(expected, "DIR", dir)}, interpreted)
+
+	if !toolsAvailable() {
+		t.Skip("qbe or cc not on PATH")
+	}
+
+	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, os.Mkdir(dir, 0o755))
+	assert.Equal(t, interpreted, runCompiled(t, dirSource))
+}
+
 type runResult struct {
 	exitCode int
 	stdout   string
@@ -496,7 +568,7 @@ func parseIR(t *testing.T, input string) ir.Program {
 
 func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 	fsys := fstest.MapFS{"app/main.tarn": &fstest.MapFile{Data: []byte(entrySource)}}
-	for _, module := range []string{"sys", "math", "lists", "strings", "maps"} {
+	for _, module := range []string{"sys", "math", "lists", "strings", "maps", "file"} {
 		source, err := os.ReadFile(filepath.Join("..", "..", "core", module+".tarn"))
 		require.NoError(t, err)
 		fsys["core/"+module+".tarn"] = &fstest.MapFile{Data: source}

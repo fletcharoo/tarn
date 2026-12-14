@@ -3,6 +3,8 @@ package core
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/fletcharoo/tarn/internal/ir"
@@ -21,9 +23,18 @@ func writeFailedError(part string) shared.UnionValue {
 	return shared.UnionValue{Tag: 1, Value: []any{[]any{shared.FirstExternErrorID, "failed to write", []any{part}}}}
 }
 
+func externErrorValue(name string, part string) shared.UnionValue {
+	externError := Errors()[name]
+	return shared.UnionValue{Tag: 1, Value: []any{[]any{externError.ID, externError.Message, []any{part}}}}
+}
+
 func Test_Errors(t *testing.T) {
 	expected := map[string]shared.ExternError{
-		"io.write_failed": {ID: shared.FirstExternErrorID, Message: "failed to write"},
+		"io.write_failed":        {ID: shared.FirstExternErrorID, Message: "failed to write"},
+		"file.not_found":         {ID: shared.FirstExternErrorID - 1, Message: "file not found"},
+		"file.permission_denied": {ID: shared.FirstExternErrorID - 2, Message: "permission denied"},
+		"file.is_directory":      {ID: shared.FirstExternErrorID - 3, Message: "is a directory"},
+		"file.failed":            {ID: shared.FirstExternErrorID - 4, Message: "file operation failed"},
 	}
 	assert.Equal(t, expected, Errors())
 }
@@ -97,4 +108,221 @@ func Test_Externs_WriteFails(t *testing.T) {
 
 	actual := externs["io.write"].Call([]any{float64(1), "x"})
 	assert.Equal(t, writeFailedError("disk full"), actual)
+}
+
+func Test_Externs_FileKinds(t *testing.T) {
+	externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{})
+	require.NoError(t, err)
+
+	pathAndData := ir.MakeKindTuple([]ir.KindInfo{ir.MakeKindString(), ir.MakeKindString()})
+	testCases := map[string]ir.KindInfo{
+		"file.read":   ir.MakeKindFunction([]ir.KindInfo{ir.MakeKindString(), ir.MakeKindUnion([]ir.KindInfo{ir.MakeKindString(), ir.MakeKindError()})}),
+		"file.write":  ir.MakeKindFunction([]ir.KindInfo{pathAndData, ir.MakeKindUnion([]ir.KindInfo{ir.MakeKindNumber(), ir.MakeKindError()})}),
+		"file.append": ir.MakeKindFunction([]ir.KindInfo{pathAndData, ir.MakeKindUnion([]ir.KindInfo{ir.MakeKindNumber(), ir.MakeKindError()})}),
+		"file.exists": ir.MakeKindFunction([]ir.KindInfo{ir.MakeKindString(), ir.MakeKindUnion([]ir.KindInfo{ir.MakeKindBool(), ir.MakeKindError()})}),
+		"file.delete": ir.MakeKindFunction([]ir.KindInfo{ir.MakeKindString(), ir.MakeKindUnion([]ir.KindInfo{ir.MakeKindNone(), ir.MakeKindError()})}),
+	}
+
+	for name, expected := range testCases {
+		t.Run(name, func(t *testing.T) {
+			assert.True(t, ir.IsSameKind(expected, externs[name].Kind))
+		})
+	}
+}
+
+func Test_Externs_File(t *testing.T) {
+	testCases := map[string]struct {
+		createFile   bool
+		existingFile string
+		extern       string
+		arg          func(dir string) any
+		expected     func(dir string) any
+		contents     string
+		exists       bool
+	}{
+		"read": {
+			createFile:   true,
+			existingFile: "hello",
+			extern:       "file.read",
+			arg:          func(dir string) any { return filepath.Join(dir, "a.txt") },
+			expected:     func(dir string) any { return shared.UnionValue{Tag: 0, Value: "hello"} },
+			contents:     "hello",
+			exists:       true,
+		},
+		"read_empty": {
+			createFile: true,
+			extern:     "file.read",
+			arg:        func(dir string) any { return filepath.Join(dir, "a.txt") },
+			expected:   func(dir string) any { return shared.UnionValue{Tag: 0, Value: ""} },
+			exists:     true,
+		},
+		"read_missing": {
+			extern: "file.read",
+			arg:    func(dir string) any { return filepath.Join(dir, "missing.txt") },
+			expected: func(dir string) any {
+				return externErrorValue(FileNotFoundErrorName, filepath.Join(dir, "missing.txt"))
+			},
+		},
+		"read_directory": {
+			extern:   "file.read",
+			arg:      func(dir string) any { return dir },
+			expected: func(dir string) any { return externErrorValue(FileIsDirectoryErrorName, dir) },
+		},
+		"read_through_file": {
+			createFile:   true,
+			existingFile: "x",
+			extern:       "file.read",
+			arg:          func(dir string) any { return filepath.Join(dir, "a.txt", "b.txt") },
+			expected: func(dir string) any {
+				return externErrorValue(FileFailedErrorName, filepath.Join(dir, "a.txt", "b.txt"))
+			},
+			contents: "x",
+			exists:   true,
+		},
+		"read_nul_in_path": {
+			extern:   "file.read",
+			arg:      func(dir string) any { return dir + "/a\x00.txt" },
+			expected: func(dir string) any { return externErrorValue(FileFailedErrorName, dir+"/a\x00.txt") },
+		},
+		"write_creates": {
+			extern:   "file.write",
+			arg:      func(dir string) any { return []any{filepath.Join(dir, "a.txt"), "hello"} },
+			expected: func(dir string) any { return shared.UnionValue{Tag: 0, Value: float64(5)} },
+			contents: "hello",
+			exists:   true,
+		},
+		"write_truncates": {
+			createFile:   true,
+			existingFile: "old contents",
+			extern:       "file.write",
+			arg:          func(dir string) any { return []any{filepath.Join(dir, "a.txt"), "new"} },
+			expected:     func(dir string) any { return shared.UnionValue{Tag: 0, Value: float64(3)} },
+			contents:     "new",
+			exists:       true,
+		},
+		"write_counts_bytes": {
+			extern:   "file.write",
+			arg:      func(dir string) any { return []any{filepath.Join(dir, "a.txt"), "é"} },
+			expected: func(dir string) any { return shared.UnionValue{Tag: 0, Value: float64(2)} },
+			contents: "é",
+			exists:   true,
+		},
+		"write_directory": {
+			extern:   "file.write",
+			arg:      func(dir string) any { return []any{dir, "x"} },
+			expected: func(dir string) any { return externErrorValue(FileIsDirectoryErrorName, dir) },
+		},
+		"write_missing_parent": {
+			extern: "file.write",
+			arg:    func(dir string) any { return []any{filepath.Join(dir, "missing", "a.txt"), "x"} },
+			expected: func(dir string) any {
+				return externErrorValue(FileNotFoundErrorName, filepath.Join(dir, "missing", "a.txt"))
+			},
+		},
+		"append_creates": {
+			extern:   "file.append",
+			arg:      func(dir string) any { return []any{filepath.Join(dir, "a.txt"), "hello"} },
+			expected: func(dir string) any { return shared.UnionValue{Tag: 0, Value: float64(5)} },
+			contents: "hello",
+			exists:   true,
+		},
+		"append_appends": {
+			createFile:   true,
+			existingFile: "hello",
+			extern:       "file.append",
+			arg:          func(dir string) any { return []any{filepath.Join(dir, "a.txt"), " world"} },
+			expected:     func(dir string) any { return shared.UnionValue{Tag: 0, Value: float64(6)} },
+			contents:     "hello world",
+			exists:       true,
+		},
+		"append_directory": {
+			extern:   "file.append",
+			arg:      func(dir string) any { return []any{dir, "x"} },
+			expected: func(dir string) any { return externErrorValue(FileIsDirectoryErrorName, dir) },
+		},
+		"exists_true": {
+			createFile:   true,
+			existingFile: "x",
+			extern:       "file.exists",
+			arg:          func(dir string) any { return filepath.Join(dir, "a.txt") },
+			expected:     func(dir string) any { return shared.UnionValue{Tag: 0, Value: true} },
+			contents:     "x",
+			exists:       true,
+		},
+		"exists_false": {
+			extern:   "file.exists",
+			arg:      func(dir string) any { return filepath.Join(dir, "a.txt") },
+			expected: func(dir string) any { return shared.UnionValue{Tag: 0, Value: false} },
+		},
+		"exists_directory": {
+			extern:   "file.exists",
+			arg:      func(dir string) any { return dir },
+			expected: func(dir string) any { return shared.UnionValue{Tag: 0, Value: true} },
+		},
+		"exists_through_file": {
+			createFile:   true,
+			existingFile: "x",
+			extern:       "file.exists",
+			arg:          func(dir string) any { return filepath.Join(dir, "a.txt", "b.txt") },
+			expected: func(dir string) any {
+				return externErrorValue(FileFailedErrorName, filepath.Join(dir, "a.txt", "b.txt"))
+			},
+			contents: "x",
+			exists:   true,
+		},
+		"delete": {
+			createFile:   true,
+			existingFile: "x",
+			extern:       "file.delete",
+			arg:          func(dir string) any { return filepath.Join(dir, "a.txt") },
+			expected:     func(dir string) any { return shared.UnionValue{Tag: 0, Value: shared.NoneValue{}} },
+		},
+		"delete_missing": {
+			extern:   "file.delete",
+			arg:      func(dir string) any { return filepath.Join(dir, "a.txt") },
+			expected: func(dir string) any { return externErrorValue(FileNotFoundErrorName, filepath.Join(dir, "a.txt")) },
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			filePath := filepath.Join(dir, "a.txt")
+			if tc.createFile {
+				require.NoError(t, os.WriteFile(filePath, []byte(tc.existingFile), 0o644))
+			}
+
+			externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{})
+			require.NoError(t, err)
+
+			actual := externs[tc.extern].Call(tc.arg(dir))
+			assert.Equal(t, tc.expected(dir), actual)
+
+			contents, err := os.ReadFile(filePath)
+			if tc.exists {
+				require.NoError(t, err)
+				assert.Equal(t, tc.contents, string(contents))
+			} else {
+				assert.True(t, errors.Is(err, os.ErrNotExist))
+			}
+		})
+	}
+}
+
+func Test_Externs_FilePermissionDenied(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permissions are not enforced for root")
+	}
+
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "a.txt")
+	require.NoError(t, os.WriteFile(filePath, []byte("x"), 0o000))
+
+	externs, err := Externs(&bytes.Buffer{}, &bytes.Buffer{})
+	require.NoError(t, err)
+
+	expected := externErrorValue(FilePermissionDeniedErrorName, filePath)
+	assert.Equal(t, expected, externs["file.read"].Call(filePath))
+	assert.Equal(t, expected, externs["file.write"].Call([]any{filePath, "y"}))
+	assert.Equal(t, expected, externs["file.append"].Call([]any{filePath, "y"}))
 }

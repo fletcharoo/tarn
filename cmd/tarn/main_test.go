@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -1044,6 +1045,9 @@ func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 	mapsSource, err := os.ReadFile(filepath.Join("..", "..", "core", "maps.tarn"))
 	require.NoError(t, err)
 
+	fileSource, err := os.ReadFile(filepath.Join("..", "..", "core", "file.tarn"))
+	require.NoError(t, err)
+
 	return fileSystem(map[string]string{
 		"app/main.tarn":     entrySource,
 		"core/sys.tarn":     string(sysSource),
@@ -1051,6 +1055,7 @@ func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 		"core/lists.tarn":   string(listsSource),
 		"core/strings.tarn": string(stringsSource),
 		"core/maps.tarn":    string(mapsSource),
+		"core/file.tarn":    string(fileSource),
 	})
 }
 
@@ -1170,6 +1175,35 @@ func Test_Execute_Strings(t *testing.T) {
 			assert.Equal(t, tc.stdout, stdout.String())
 		})
 	}
+}
+
+func Test_Execute_File(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.txt")
+	source := strings.ReplaceAll(`
+		sys = use "../core/sys"
+		file = use "../core/file"
+		writeAndRead function<path string -> string or error> = [
+			file.write(path, "hello")?
+			file.append(path, " world")?
+			file.read(path)?
+		]
+		match writeAndRead("PATH") [
+			s string sys.println(s)
+			e error panic(e)
+		]
+		0
+	`, "PATH", path)
+
+	var stdout bytes.Buffer
+	actual, err := execute(coreFileSystem(t, source), "app/main.tarn", &stdout, io.Discard)
+	require.NoError(t, err)
+	assert.Equal(t, 0, actual)
+	assert.Equal(t, "hello world\n", stdout.String())
+
+	contents, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "hello world", string(contents))
 }
 
 func Test_Execute_Stdout(t *testing.T) {
