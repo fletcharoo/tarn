@@ -209,6 +209,34 @@ func Test_Compile_matchesInterpreter(t *testing.T) {
 			tostring(not true):sys.println()
 			0
 		`,
+		"function_equality": `
+			f function<-> number> = [1]
+			g function<-> number> = [2]
+			make function<-> function<-> number>> = [
+				h function<-> number> = [1]
+				h
+			]
+			tostring(f == f):sys.println()
+			tostring(f != f):sys.println()
+			tostring(f == g):sys.println()
+			tostring({f, f} == {f, f}):sys.println()
+			tostring({"a" = f} == {"a" = f}):sys.println()
+			tostring(make() == make()):sys.println()
+			0
+		`,
+		"generic_equality": `
+			same function<a *T, b *T -> bool> = [a == b]
+			f function<-> number> = [1]
+			g function<-> number> = [2]
+			tostring(same(1, 1)):sys.println()
+			tostring(same(1, 2)):sys.println()
+			tostring(same("a", "a")):sys.println()
+			tostring(same({1, 2}, {1, 2})):sys.println()
+			tostring(same(f, f)):sys.println()
+			tostring(same(f, g)):sys.println()
+			tostring(same({f}, {f})):sys.println()
+			0
+		`,
 		"strings": `
 			s mutable = "héllo"
 			tostring(length(s)):sys.println()

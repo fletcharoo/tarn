@@ -527,10 +527,6 @@ func (b *blockBuilder) convertToKind(kind ir.KindInfo, valueReg int) (int, error
 	return unionReg, nil
 }
 
-func containsFunctionKind(kind ir.KindInfo) bool {
-	return kindContains(kind, func(k ir.KindInfo) bool { return k.KindType == ir.Kind_Function }, make(map[*ir.KindInfo]bool))
-}
-
 func containsTypeVarKind(kind ir.KindInfo) bool {
 	return kindContains(kind, isKindTypeVar, make(map[*ir.KindInfo]bool))
 }
@@ -4447,15 +4443,6 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	isListOperand := b.getRegisterKind(left).KindType == ir.Kind_List || b.getRegisterKind(right).KindType == ir.Kind_List
 	if operation.OperatorType == TokenType_Concat && isListOperand {
 		return c.compileListConcat(b, left, right)
-	}
-
-	isEquality := operation.OperatorType == TokenType_DoubleEqual || operation.OperatorType == TokenType_NotEqual
-	if isEquality && (containsTypeVarKind(b.getRegisterKind(left)) || containsTypeVarKind(b.getRegisterKind(right))) {
-		return 0, fmt.Errorf("%w: %s", shared.ErrTypeVarOperation, operatorSymbols[operation.OperatorType])
-	}
-
-	if isEquality && containsFunctionKind(b.getRegisterKind(left)) {
-		return 0, shared.ErrFunctionNotComparable
 	}
 
 	if err := checkOperatorKinds(operation.OperatorType, b.getRegisterKind(left), b.getRegisterKind(right)); err != nil {

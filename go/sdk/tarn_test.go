@@ -8604,6 +8604,99 @@ b"`,
 				`,
 			expected: float64(14),
 		},
+		"function_equal_same": {
+			input: `
+				f function<x number -> number> = [x]
+				f == f
+				`,
+			expected: true,
+		},
+		"function_not_equal": {
+			input: `
+				f function<-> number> = [1]
+				g function<-> number> = [2]
+				f == g
+				`,
+			expected: false,
+		},
+		"function_not_equal_new_closure": {
+			input: `
+				make function<-> function<-> number>> = [
+					f function<-> number> = [1]
+					f
+				]
+				make() == make()
+				`,
+			expected: false,
+		},
+		"function_equal_list": {
+			input: `
+				f function<x number -> number> = [x]
+				{f, f} == {f, f}
+				`,
+			expected: true,
+		},
+		"function_not_equal_list": {
+			input: `
+				f function<x number -> number> = [x]
+				g function<x number -> number> = [x + 1]
+				{f} != {g}
+				`,
+			expected: true,
+		},
+		"function_equal_map_value": {
+			input: `
+				f function<-> number> = [1]
+				{"a" = f} == {"a" = f}
+				`,
+			expected: true,
+		},
+		"generic_equal": {
+			input: `
+				same function<a *T, b *T -> bool> = [a == b]
+				same(1, 1)
+				`,
+			expected: true,
+		},
+		"generic_not_equal": {
+			input: `
+				same function<a *T, b *T -> bool> = [a == b]
+				same(1, 2)
+				`,
+			expected: false,
+		},
+		"generic_equal_list": {
+			input: `
+				same function<a list<*T>, b list<*T> -> bool> = [a == b]
+				same({1, 2}, {1, 2})
+				`,
+			expected: true,
+		},
+		"generic_equal_functions": {
+			input: `
+				same function<a *T, b *T -> bool> = [a == b]
+				f function<-> number> = [1]
+				same(f, f)
+				`,
+			expected: true,
+		},
+		"generic_not_equal_functions": {
+			input: `
+				same function<a *T, b *T -> bool> = [a == b]
+				f function<-> number> = [1]
+				g function<-> number> = [2]
+				same(f, g)
+				`,
+			expected: false,
+		},
+		"generic_equal_list_of_functions": {
+			input: `
+				same function<a *T, b *T -> bool> = [a == b]
+				f function<-> number> = [1]
+				same({f}, {f})
+				`,
+			expected: true,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -8724,20 +8817,6 @@ func Test_Run_Error(t *testing.T) {
 				1
 				`,
 			expected: shared.ErrUnknownTypeVar,
-		},
-		"generic_equal": {
-			input: `
-				same function<a *T, b *T -> bool> = [a == b]
-				1
-				`,
-			expected: shared.ErrTypeVarOperation,
-		},
-		"generic_equal_list": {
-			input: `
-				same function<a list<*T>, b list<*T> -> bool> = [a == b]
-				1
-				`,
-			expected: shared.ErrTypeVarOperation,
 		},
 		"generic_less_than": {
 			input: `
@@ -11412,20 +11491,6 @@ func Test_Run_Error(t *testing.T) {
 				`,
 			expected: shared.ErrOperatorKindMismatch,
 		},
-		"equal_function": {
-			input: `
-				f function<x number -> number> = [x]
-				f == f
-				`,
-			expected: shared.ErrFunctionNotComparable,
-		},
-		"not_equal_list_of_functions": {
-			input: `
-				f function<x number -> number> = [x]
-				{f} != {f}
-				`,
-			expected: shared.ErrFunctionNotComparable,
-		},
 		"add_string_operand": {
 			input:    `"a" + 1`,
 			expected: shared.ErrOperatorKindMismatch,
@@ -12324,13 +12389,6 @@ func Test_Run_Error(t *testing.T) {
 				m.("a").x = 5
 				`,
 			expected: shared.ErrMapNestedAssignment,
-		},
-		"map_equal_function_values": {
-			input: `
-				f function<-> number> = [1]
-				{"a" = f} == {"a" = f}
-				`,
-			expected: shared.ErrFunctionNotComparable,
 		},
 		"map_empty_literal": {
 			input:    `m map<string, number> = {}`,

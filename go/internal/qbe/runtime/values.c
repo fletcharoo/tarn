@@ -549,6 +549,16 @@ slot tarn_equal(const Kind *kind, slot left, slot right) {
 		}
 		return 1;
 	}
+	case KIND_FUNCTION: {
+		if (left == right) {
+			return 1;
+		}
+		if (!left || !right) {
+			return 0;
+		}
+		Closure *leftClosure = (Closure *)left, *rightClosure = (Closure *)right;
+		return leftClosure->function == rightClosure->function && leftClosure->env == rightClosure->env;
+	}
 	}
 	return left == right;
 }
