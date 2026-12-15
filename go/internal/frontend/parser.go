@@ -48,7 +48,7 @@ import (
 // match      = "match" expression "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
 //            | "match" "[" NEWLINE? guardArm ( NEWLINE guardArm )* NEWLINE? "]"
 // valueArm   = ( "_" | NUMBER | STRING | "true" | "false" | LABEL type | LABEL "." LABEL ( "." LABEL )? ) expression
-// guardArm   = ( "_" | expression ) expression
+// guardArm   = ( "_" | expression ) NEWLINE? expression
 // each       = "each" binding "," binding "in" expression "[" statements "]"
 //            | "each" binding "in" expression "to" expression "[" statements "]"
 // while      = "while" expression "[" statements "]"
@@ -78,6 +78,7 @@ import (
 // ":" "match" uses the piped expression as the match subject, so "x:match [...]" is "match x [...]".
 // ":" "each" iterates over the piped list or string, so "l:each i, v [...]" is "each i, v in l [...]".
 // A NEWLINE directly before ":" is ignored, so a pipe chain can continue on the next line.
+// A guard arm's body may start on the next line, so a "(" body is a block instead of a call on the guard.
 // "match" directly followed by "[" has no subject; its arms are bool guards.
 // "match" followed by an expression compares the subject against each valueArm's literal.
 // A "LABEL type" valueArm matches when the subject is of that type, binding it to LABEL in the arm's expression.
@@ -1077,6 +1078,7 @@ func (p *Parser) parseMatchArms(position shared.Position, subject Expr) Expr {
 func (p *Parser) parseMatchArm(hasSubject bool) MatchArm {
 	start := p.peek().Position
 	if p.match(TokenType_Underscore) {
+		p.skipNewlines()
 		return MatchArm{
 			Position: start,
 			Default:  true,
@@ -1086,6 +1088,7 @@ func (p *Parser) parseMatchArm(hasSubject bool) MatchArm {
 
 	if !hasSubject {
 		guard := p.parseExpression()
+		p.skipNewlines()
 		return MatchArm{
 			Position: start,
 			Pattern:  guard,

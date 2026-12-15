@@ -676,6 +676,40 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(6),
 		},
+		"match_guard_arm_block_next_line": {
+			input: `
+				f function<n number -> bool> = [n > 0]
+				x mutable = 0
+				r = match [
+					f(1)
+					(
+						x = 2
+						x = x + 4
+					)
+					_ 0
+				]
+				(r, x)
+				`,
+			expected: []any{float64(6), float64(6)},
+		},
+		"match_default_arm_block_next_line": {
+			input: `
+				f function<n number -> bool> = [n > 0]
+				match [
+					f(0)
+					(
+						y = 1
+						y
+					)
+					_
+					(
+						z = 2
+						z + 3
+					)
+				]
+				`,
+			expected: float64(5),
+		},
 		"match_arm_mutates_outer": {
 			input: `
 				x mutable = 0

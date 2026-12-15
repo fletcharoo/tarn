@@ -67,6 +67,35 @@ func Test_Parser_While(t *testing.T) {
 	}
 }
 
+func Test_Parser_MatchGuardBodyNextLine(t *testing.T) {
+	input := "match [\n\tf(x)\n\t(\n\t\ty = 2\n\t\ty\n\t)\n]"
+	block, err := Parse(NewLexer(input))
+	require.NoError(t, err)
+	require.Len(t, block.Expressions, 1)
+	assert.Equal(t, Match{
+		Position: shared.Position{Line: 1, Column: 1},
+		Arms: []MatchArm{{
+			Position: shared.Position{Line: 2, Column: 2},
+			Pattern: Call{
+				Position: shared.Position{Line: 2, Column: 2},
+				Target:   VariableReturn{Position: shared.Position{Line: 2, Column: 2}, Label: "f"},
+				Args:     []Expr{VariableReturn{Position: shared.Position{Line: 2, Column: 4}, Label: "x"}},
+			},
+			Body: BlockEval{
+				Position: shared.Position{Line: 3, Column: 2},
+				Expressions: []Expr{
+					VariableAssign{
+						Position: shared.Position{Line: 4, Column: 3},
+						Label:    "y",
+						Value:    NumberLiteral{Position: shared.Position{Line: 4, Column: 7}, Value: 2},
+					},
+					VariableReturn{Position: shared.Position{Line: 5, Column: 3}, Label: "y"},
+				},
+			},
+		}},
+	}, block.Expressions[0])
+}
+
 func Test_Parser_SuccessPropagate(t *testing.T) {
 	testCases := map[string]struct {
 		input    string
