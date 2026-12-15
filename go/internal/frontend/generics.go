@@ -190,12 +190,32 @@ func (c *Compiler) compileGenericCallParts(b *blockBuilder, generic *genericFunc
 		argReg = reg
 	case len(args) == len(inputs):
 		argRegs := make([]int, len(args))
+		unreachable := false
 		for i, arg := range args {
-			reg, err := c.compileGenericArg(b, generic, arg, inputs[i].Type, bindings)
+			var reg int
+			var err error
+			if unreachable {
+				b.dead++
+				reg, err = c.compileGenericArg(b, generic, arg, inputs[i].Type, bindings)
+				b.dead--
+			} else {
+				reg, err = c.compileGenericArg(b, generic, arg, inputs[i].Type, bindings)
+			}
 			if err != nil {
 				return 0, 0, ir.KindInfo{}, fmt.Errorf("%w: call arg %d", err, i)
 			}
 			argRegs[i] = reg
+			if !unreachable && b.isNever(reg) {
+				unreachable = true
+			}
+		}
+
+		if unreachable {
+			for _, reg := range argRegs {
+				b.consumeInFlight(reg)
+			}
+			argReg = b.declareNever(ir.MakeKindNone())
+			break
 		}
 
 		paramKind, err := generic.view.resolveTypeWith(TypeAnnotation{Name: "tuple", Params: inputTypes(inputs)}, bindings)
@@ -205,6 +225,13 @@ func (c *Compiler) compileGenericCallParts(b *blockBuilder, generic *genericFunc
 		argReg = b.emitTuple(paramKind, argRegs)
 	default:
 		return 0, 0, ir.KindInfo{}, fmt.Errorf("%w: got %d", shared.ErrCallArgCount, len(args))
+	}
+
+	// A call with a never argument never runs: nothing to instantiate, and type variables
+	// left free by the dead arguments need no binding.
+	if argReg != -1 && b.isNever(argReg) {
+		functionKind := ir.MakeKindFunction([]ir.KindInfo{deadGenericResultKind(generic, bindings, expectedKind)})
+		return b.declareNever(functionKind), argReg, functionKind, nil
 	}
 
 	if len(generic.view.unboundTypeVars(generic.annotation, bindings)) != 0 && (expectedKind.KindType != ir.Kind_Undefined || isKindTypeVar(expectedKind)) {
@@ -238,6 +265,26 @@ func (c *Compiler) compileGenericCallParts(b *blockBuilder, generic *genericFunc
 	return b.readGenericInstance(generic, instance), argReg, functionKind, nil
 }
 
+// deadGenericResultKind is the result kind of a generic call that never runs: whatever the
+// argument bindings or the expected result kind already settle, else none.
+func deadGenericResultKind(generic *genericFunction, bindings map[string]ir.KindInfo, expectedKind ir.KindInfo) ir.KindInfo {
+	outputAnnotation := generic.annotation.Outputs[0]
+	if len(generic.annotation.Outputs) > 1 {
+		outputAnnotation = TypeAnnotation{Name: "tuple", Params: generic.annotation.Outputs}
+	}
+	if len(generic.view.unboundTypeVars(outputAnnotation, bindings)) == 0 {
+		if kind, err := generic.view.resolveTypeWith(outputAnnotation, bindings); err == nil {
+			return kind
+		}
+	}
+
+	if expectedKind.KindType != ir.Kind_Undefined && !isKindTypeVar(expectedKind) {
+		return expectedKind
+	}
+
+	return ir.MakeKindNone()
+}
+
 func inputTypes(inputs []FunctionInput) []TypeAnnotation {
 	types := make([]TypeAnnotation, len(inputs))
 	for i, input := range inputs {
@@ -260,6 +307,12 @@ func (c *Compiler) compileGenericArg(b *blockBuilder, generic *genericFunction, 
 	argReg, err := c.compileExpr(b, arg)
 	if err != nil {
 		return 0, err
+	}
+
+	// A never argument is only a placeholder: it has no value, so leave its type
+	// variables free to be inferred from other arguments or the call context.
+	if b.isNever(argReg) {
+		return argReg, nil
 	}
 
 	if err := unifyTypeVars(paramAnnotation, b.getRegisterKind(argReg), bindings); err != nil {

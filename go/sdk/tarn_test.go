@@ -351,6 +351,32 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(2),
 		},
+		"generic_success_propagate_union": {
+			input: `
+				errBad error = "bad"
+				pass function<x *T, v *T or error -> *T or error> = [v!]
+				r1 number or error = pass(1, 5)
+				r2 number or error = pass(1, errBad)
+				match r1 [
+					n number match r2 [
+						n2 number n + n2
+						e2 error n
+					]
+					e error 0
+				]
+				`,
+			expected: float64(5),
+		},
+		"generic_success_propagate_plain_value": {
+			input: `
+				head function<xs list<*T> -> list<*T> or error> = [xs!]
+				match head({1, 2}) [
+					xs list<number> length(xs)
+					e error 0
+				]
+				`,
+			expected: float64(2),
+		},
 		"generic_tostring": {
 			input: `
 				show function<v *T -> string> = [tostring(v)]
@@ -6974,6 +7000,639 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: "inner returned bad",
 		},
+		"success_propagate_literal": {
+			input: `
+				f function<-> number or error> = [1!]
+				match f() [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_plain_value": {
+			input: `
+				f function<s string -> string> = [s!]
+				f("ok")
+				`,
+			expected: "ok",
+		},
+		"success_propagate_none": {
+			input: `
+				f function<-> none or error> = [none!]
+				match f() [
+					n none true
+					e error false
+				]
+				`,
+			expected: true,
+		},
+		"success_propagate_nested_error_value": {
+			input: `
+				errBad error = "bad"
+				f function<xs list<error> -> list<error> or number> = [xs!]
+				match f({errBad}) [
+					xs list<error> length(xs)
+					n number 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_plain_error_continues": {
+			input: `
+				errBad error = "bad"
+				f function<-> string> = [
+					e = errBad!
+					tostring(e)
+				]
+				f()
+				`,
+			expected: "bad",
+		},
+		"success_propagate_error_result": {
+			input: `
+				errBad error = "bad"
+				f function<-> error> = [errBad!]
+				tostring(f())
+				`,
+			expected: "bad",
+		},
+		"success_propagate_single_non_error_member": {
+			input: `
+				errBad error = "bad"
+				source function<ok bool -> number or error> = [
+					match ok [
+						true 7
+						false errBad
+					]
+				]
+				f function<ok bool -> number or error> = [
+					e = source(ok)!
+					e
+				]
+				a = match f(true) [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				b = match f(false) [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				a .. "|" .. b
+				`,
+			expected: "7|bad",
+		},
+		"success_propagate_multiple_non_error_members": {
+			input: `
+				errBad error = "bad"
+				source function<which number -> number or string or error> = [
+					match which [
+						0 1
+						1 "hi"
+						_ errBad
+					]
+				]
+				f function<which number -> number or string or error> = [
+					e = source(which)!
+					e
+				]
+				label function<which number -> string> = [
+					match f(which) [
+						n number tostring(n)
+						s string s
+						e error tostring(e)
+					]
+				]
+				label(0) .. "|" .. label(1) .. "|" .. label(2)
+				`,
+			expected: "1|hi|bad",
+		},
+		"success_propagate_widened_result": {
+			input: `
+				errBad error = "bad"
+				source function<which number -> number or string or error> = [
+					match which [
+						0 1
+						1 "hi"
+						_ errBad
+					]
+				]
+				f function<which number -> number or string or bool or error> = [
+					e = source(which)!
+					e
+				]
+				label function<which number -> string> = [
+					match f(which) [
+						n number tostring(n)
+						s string s
+						b bool "bool"
+						e error tostring(e)
+					]
+				]
+				label(0) .. "|" .. label(1) .. "|" .. label(2)
+				`,
+			expected: "1|hi|bad",
+		},
+		"success_propagate_nearest_function": {
+			input: `
+				inner function<-> number or error> = [1!]
+				outer function<-> string or error> = [
+					match inner() [
+						n number tostring(n)
+						e error tostring(e)
+					]
+				]
+				match outer() [
+					s string s
+					e error "err"
+				]
+				`,
+			expected: "1",
+		},
+		"success_propagate_single_evaluation": {
+			input: `
+				count mutable = 0
+				next function<-> number or error> = [
+					count = count + 1
+					7
+				]
+				f function<-> number or error> = [next()!]
+				match f() [
+					n number count
+					e error 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_single_evaluation_error": {
+			input: `
+				errBad error = "bad"
+				count mutable = 0
+				next function<-> number or error> = [
+					count = count + 1
+					errBad
+				]
+				f function<-> number or error> = [
+					e = next()!
+					e
+				]
+				match f() [
+					n number 0
+					e error count
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_block_after_exit": {
+			input: `
+				f function<-> number or error> = [
+					1!
+					"ignored"
+				]
+				match f() [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_match_arm_after_exit": {
+			input: `
+				f function<-> number or error> = [
+					match true [
+						true (
+							1!
+							"ignored"
+						)
+						false 2
+					]
+				]
+				match f() [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_while_condition_after_exit": {
+			input: `
+				f function<-> number or error> = [
+					while (
+						1!
+						true
+					) [0]
+					"ignored"
+				]
+				match f() [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_short_circuit_after_exit": {
+			input: `
+				f function<-> number or error> = [
+					(1! and true)
+					"ignored"
+				]
+				match f() [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_index_literal": {
+			input: `
+				f function<-> number> = [{5, 6}.(1!)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_tostring_arg": {
+			input: `
+				f function<-> number> = [tostring(1!)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_list_literal": {
+			input: `
+				f function<-> number> = [length({1!, 2})]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_tuple_literal": {
+			input: `
+				f function<-> number> = [(1!, 2).(1)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_map_literal": {
+			input: `
+				f function<-> number> = [length({"a" = 1!})]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_call_arg": {
+			input: `
+				g function<n number -> number> = [n]
+				f function<-> number> = [g(1!)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_spawn_arg": {
+			input: `
+				g function<n number -> number> = [n]
+				f function<-> number> = [
+					h = spawn g(1!)
+					2
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_record_literal_assignment": {
+			input: `
+				point record = [x number = 1]
+				f function<-> number> = [
+					p point = {x = 1!}
+					"ignored"
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_assign_index_value": {
+			input: `
+				f function<-> number> = [
+					xs mutable list<number> = {1, 2}
+					xs.(0) = 1!
+					9
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_assign_index_operand": {
+			input: `
+				f function<-> number> = [
+					xs mutable list<number> = {1, 2}
+					xs.(1!) = 2
+					9
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_each_range_never": {
+			input: `
+				f function<-> number> = [each i in 1! to 2 [i]]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_match_subject_operation": {
+			input: `
+				f function<-> number> = [
+					match (1! + 1) [
+						_ "ignored"
+					]
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_match_subject_pattern": {
+			input: `
+				f function<-> number> = [
+					match 1! [
+						1 2
+						_ 3
+					]
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_match_subject_typed_arm": {
+			input: `
+				f function<-> number> = [
+					match 1! [
+						n number n
+						_ 2
+					]
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_then_error_propagate": {
+			input: `
+				f function<-> number> = [1!?]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_both_operands": {
+			input: `
+				f function<-> number> = [1! + 2!]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_both_never_concat": {
+			input: `
+				f function<-> number> = [1! .. 2!]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_record_default_never": {
+			input: `
+				f function<-> number> = [
+					point record = [x number = 1!]
+					"ignored"
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_unreachable_tail_context": {
+			input: `
+				point record = [x number = 1]
+				f function<-> point> = [
+					p point
+					p!
+					{x = 2}
+				]
+				f().x
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_unreachable_tail_union_context": {
+			input: `
+				point record = [x number = 1]
+				f function<-> point or error> = [
+					p point
+					p!
+					{x = 2}
+				]
+				match f() [
+					p point p.x
+					e error 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_destructure_never": {
+			input: `
+				f function<-> number> = [
+					a number, b number = 1!
+					a
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_destructure_never_unannotated": {
+			input: `
+				f function<-> number> = [
+					a, b = 1!
+					a
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_record_literal_context": {
+			input: `
+				point record = [x number]
+				f function<-> point or error> = [{x = 1}!]
+				match f() [
+					p point p.x
+					e error 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_generic_output_inference": {
+			input: `
+				empty function<-> list<*T>> = [
+					xs list<*T>
+					xs
+				]
+				f function<-> list<number> or error> = [empty()!]
+				match f() [
+					xs list<number> length(xs) + 1
+					e error 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_unreachable_tail_generic_output": {
+			input: `
+				empty function<-> list<*T>> = [
+					xs list<*T>
+					xs
+				]
+				f function<-> list<number> or error> = [
+					xs list<number> = {1}
+					xs!
+					empty()
+				]
+				match f() [
+					xs list<number> length(xs)
+					e error 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_short_circuit_right_never": {
+			input: `
+				f function<-> bool or number> = [false and 1!]
+				match f() [
+					b bool b
+					n number false
+				]
+				`,
+			expected: false,
+		},
+		"success_propagate_match_guard_exits": {
+			input: `
+				f function<-> number> = [match [
+					1! "x"
+					_ "y"
+				]]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_match_guard_after_reachable_arm": {
+			input: `
+				f function<-> number> = [match [
+					false 0
+					1! 0
+					_ 0
+				]]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_match_guard_statement": {
+			input: `
+				f function<-> number> = [
+					match [
+						1! "x"
+						_ "y"
+					]
+					2
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_tuple_index_never": {
+			input: `
+				f function<-> number> = [(4, 5).(1!)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_tuple_target_never": {
+			input: `
+				f function<-> number> = [(1!).(0)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_field_target_never": {
+			input: `
+				point record = [x number]
+				f function<-> number> = [(1!).x]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_call_target_never": {
+			input: `
+				f function<-> number> = [(1!)()]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_slice_target_never": {
+			input: `
+				f function<-> number> = [(1!).(0 to 1)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_generic_never_arg_other_infers": {
+			input: `
+				same function<a *T, b *T -> *T> = [a]
+				f function<-> number> = [same(1!, "x")]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_generic_never_arg_context_infers": {
+			input: `
+				only function<a *T -> *T> = [a]
+				f function<-> number> = [only(1!)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_generic_never_arg_second": {
+			input: `
+				same function<a *T, b *T -> *T> = [a]
+				f function<-> number> = [same("x", 1!)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_unreachable_spawn_not_waited": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					1!
+					h = spawn double(2)
+					wait(h)
+					h
+					2
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_unreachable_operand_exit": {
+			input: `
+				f function<-> number> = [1! + "x"!]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_unreachable_call_arg_exit": {
+			input: `
+				add2 function<a number, b number -> number> = [a + b]
+				f function<-> number> = [add2(1!, "x"!)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_unreachable_list_element_exit": {
+			input: `
+				f function<-> number> = [{1!, "x"!}]
+				f()
+				`,
+			expected: float64(1),
+		},
 		"negative_literal": {
 			input:    `-20`,
 			expected: float64(-20),
@@ -7679,6 +8338,238 @@ b"`,
 				`,
 			expected: "node{value=1, next=node{value=2, next=none}}",
 		},
+		"routine_mutable_arg_reassigned_after_move": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					h mutable = spawn double(2)
+					consume(h, (h = spawn double(3); wait(h); 42))
+				]
+				f()
+				`,
+			expected: float64(46),
+		},
+		"routine_mutable_reassign_after_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h mutable = spawn double(2)
+					x = wait(h)
+					h = spawn double(3)
+					wait(h) + x
+				]
+				f()
+				`,
+			expected: float64(10),
+		},
+		"routine_mutable_move_then_reassign": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h mutable = spawn double(2)
+					h2 = h
+					h = spawn double(3)
+					wait(h) + wait(h2)
+				]
+				f()
+				`,
+			expected: float64(10),
+		},
+		"routine_mutable_reuse_in_call_arg_loop": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					h mutable = spawn double(2)
+					consume(h, (each i in 1 to 3 [h = spawn double(3); wait(h); break]; 5))
+				]
+				f()
+				`,
+			expected: float64(9),
+		},
+		"while_condition_success_propagate_body_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					while 1! [h = spawn double(2)]
+					0
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"while_condition_success_propagate_body_exits": {
+			input: `
+				f function<-> number> = [
+					while 1! ["oops"!]
+					0
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"each_range_start_success_propagate_body_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					each i in 1! to 3 [h = spawn double(2)]
+					0
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"each_range_start_success_propagate_end_dead": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					each i in 1! to (panic("x")) [h = spawn double(2)]
+					0
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"each_list_success_propagate_body_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					each _, x in (1!; {1}) [h = spawn double(2)]
+					0
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"break_success_propagate_with_in_flight_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					h mutable = spawn double(2)
+					consume(h, (each i in 1 to 3 [break?]; 5))
+				]
+				f()
+				`,
+			expected: float64(9),
+		},
+		"generic_two_never_args": {
+			input: `
+				same function<a *T, b *T -> *T> = [a]
+				f function<-> number> = [same(1!, 2!)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"generic_never_arg_unbound_output": {
+			input: `
+				ignore function<x *T -> number> = [1]
+				f function<-> number> = [ignore(1!)]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"generic_never_arg_concrete_output_from_enum": {
+			input: `
+				colors enum = [red green]
+				choose function<x *T -> colors> = [colors.red]
+				f function<-> number> = [match choose(1!) [
+					colors.red 2
+					colors.green 3
+				]]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"generic_never_arg_unbound_output_fallback": {
+			input: `
+				identity function<v *T -> *T> = [v]
+				f function<-> number> = [
+					match identity(1!) [
+						n number 2
+						_ 3
+					]
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_dead_assign_target": {
+			input: `
+				f function<-> number> = [
+					xs mutable list<list<number>> = {{1}}
+					xs.("x"!).(0) = 1!
+					0
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"match_never_linear_subject": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [match (1!; spawn double(2)) [
+					_ 3
+				]]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"while_never_body_error_success_propagate": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				errBad error = "bad"
+				f function<-> number> = [
+					while 1! [
+						h = spawn double(1)
+						e = errBad!
+						wait(h)
+					]
+					0
+				]
+				f()
+				`,
+			expected: float64(1),
+		},
+		"success_propagate_dead_generic_nested_list_type_var": {
+			input: `
+				f function<x list<*T> -> number> = [1!; x!]
+				f({1})
+				`,
+			expected: float64(1),
+		},
+		"error_propagate_dead_union_top_level_type_var": {
+			input: `
+				f function<x *T or number -> number> = [1!; x?]
+				1
+				`,
+			expected: float64(1),
+		},
+		"context_parenthesized_record_success_propagate": {
+			input: `
+				point record = [x number = 1]
+				f function<-> point or error> = [({x = 1})!]
+				match f() [
+					p point p.x
+					e error 0
+				]
+				`,
+			expected: float64(1),
+		},
+		"context_parenthesized_record_assignment": {
+			input: `
+				point record = [x number = 1]
+				take function<r point -> number> = [r.x]
+				f function<-> number> = [
+					p point = ({x = 7})
+					q point = (y = 2; {x = y + 1})
+					p.x + q.x + take(({x = 4}))
+				]
+				f()
+				`,
+			expected: float64(14),
+		},
 	}
 
 	for name, tc := range testCases {
@@ -7709,6 +8600,22 @@ func Test_Compile_GenericInstances(t *testing.T) {
 				identity("a")
 				`,
 			expectedBlocks: 3,
+		},
+		"generic_never_call_no_instance": {
+			input: `
+				same function<a *T, b *T -> *T> = [a]
+				f function<-> number> = [same(1!, 2!)]
+				f()
+				`,
+			expectedBlocks: 2,
+		},
+		"generic_never_arg_no_instance": {
+			input: `
+				same function<a *T, b *T -> *T> = [a]
+				f function<-> number> = [same(1!, "x")]
+				f()
+				`,
+			expectedBlocks: 2,
 		},
 	}
 
@@ -11070,6 +11977,53 @@ func Test_Run_Error(t *testing.T) {
 			input:    `1?`,
 			expected: shared.ErrPropagateNotErrorUnion,
 		},
+		"error_propagate_dead_operand_number": {
+			input: `
+				f function<-> number> = [1!; 42?]
+				f()
+				`,
+			expected: shared.ErrPropagateNotErrorUnion,
+		},
+		"error_propagate_dead_operand_string": {
+			input: `
+				f function<-> number> = [1!; "x"?]
+				f()
+				`,
+			expected: shared.ErrPropagateNotErrorUnion,
+		},
+		"error_propagate_dead_operand_error": {
+			input: `
+				errBad error = "bad"
+				f function<-> number> = [1!; errBad?]
+				f()
+				`,
+			expected: shared.ErrPropagateNotErrorUnion,
+		},
+		"error_propagate_dead_operand_list_type_var": {
+			input: `
+				f function<x list<*T> -> number> = [1!; x?]
+				f({1})
+				`,
+			expected: shared.ErrPropagateNotErrorUnion,
+		},
+		"error_propagate_dead_operand_union_nested_list_type_var": {
+			input: `
+				f function<x list<*T> or number -> number> = [1!; x?]
+				f(1)
+				`,
+			expected: shared.ErrPropagateNotErrorUnion,
+		},
+		"success_propagate_dead_assign_target_checks_names": {
+			input: `
+				f function<-> number> = [
+					xs mutable list<list<number>> = {{1}}
+					xs.(missing!).(0) = 1!
+					0
+				]
+				f()
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
 		"error_propagate_top_level_pending_routine": {
 			input: `
 				ok function<-> number or error> = [1]
@@ -11085,6 +12039,77 @@ func Test_Run_Error(t *testing.T) {
 				f function<-> number> = [ok()?]
 				`,
 			expected: shared.ErrPropagateResultKind,
+		},
+		"success_propagate_top_level": {
+			input:    `1!`,
+			expected: shared.ErrSuccessPropagateOutsideFunction,
+		},
+		"success_propagate_result_kind": {
+			input: `
+				f function<-> string> = [1!]
+				f()
+				`,
+			expected: shared.ErrSuccessPropagateResultKind,
+		},
+		"success_propagate_union_member_result_kind": {
+			input: `
+				source function<-> number or string or error> = [1]
+				f function<-> number or error> = [
+					e = source()!
+					e
+				]
+				f()
+				`,
+			expected: shared.ErrSuccessPropagateResultKind,
+		},
+		"success_propagate_generic_type_var": {
+			input: `
+				identity function<v *T -> *T> = [v!]
+				identity(1)
+				`,
+			expected: shared.ErrSuccessPropagateTypeVar,
+		},
+		"success_propagate_generic_union_without_error": {
+			input: `
+				f function<v *T or number -> number> = [v!]
+				1
+				`,
+			expected: shared.ErrSuccessPropagateTypeVar,
+		},
+		"success_propagate_dead_generic_type_var": {
+			input: `
+				f function<x *T -> number> = [1!; x!]
+				f(1)
+				`,
+			expected: shared.ErrSuccessPropagateTypeVar,
+		},
+		"success_propagate_dead_generic_union_without_error": {
+			input: `
+				f function<v *T or number -> number> = [1!; v!]
+				f(1)
+				`,
+			expected: shared.ErrSuccessPropagateTypeVar,
+		},
+		"success_propagate_unreachable_checks_names": {
+			input: `
+				f function<-> number> = [
+					1!
+					missing
+					2
+				]
+				f()
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"success_propagate_dead_match_arm_checks_names": {
+			input: `
+				f function<-> number> = [match [
+					1! "x"
+					_ missing
+				]]
+				f()
+				`,
+			expected: shared.ErrVariableNotDefined,
 		},
 		"extern_not_found": {
 			input: `
@@ -12319,6 +13344,49 @@ func Test_Compile_ErrorPropagateExits(t *testing.T) {
 	assert.Equal(t, 2, countExits(program.Blocks[2]))
 }
 
+func Test_Compile_SuccessPropagateExits(t *testing.T) {
+	testCases := map[string]struct {
+		input             string
+		expectedExits     int
+		expectUnreachable bool
+	}{
+		"plain_value_returns_once": {
+			input: `
+				f function<-> number or error> = [
+					v = 1!
+					"ignored"
+				]
+				f()
+				`,
+			expectedExits:     1,
+			expectUnreachable: true,
+		},
+		"mixed_union_return_and_continue": {
+			input: `
+				parse function<s string -> number or error> = [tonumber(s)]
+				f function<s string -> number or error> = [
+					e = parse(s)!
+					e
+				]
+				f("1")
+				`,
+			expectedExits: 2,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			block, err := frontend.Parse(frontend.NewLexer(tc.input))
+			require.NoError(t, err)
+			program, err := frontend.Compile(block, nil)
+			require.NoError(t, err)
+			functionBlock := program.Blocks[len(program.Blocks)-1]
+			assert.Equal(t, tc.expectedExits, countExits(functionBlock))
+			assert.Equal(t, tc.expectUnreachable, endsWithUnreachable(functionBlock))
+		})
+	}
+}
+
 func Test_Run_Routine(t *testing.T) {
 	testCases := map[string]struct {
 		input    string
@@ -12772,6 +13840,19 @@ func Test_Run_Routine(t *testing.T) {
 				`,
 			expected: UnionValue{Tag: 0, Value: float64(7)},
 		},
+		"success_propagate_plain_error_after_spawn": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				errBad error = "bad"
+				f function<-> number> = [
+					h = spawn double(2)
+					e = errBad!
+					wait(h) + length(tostring(e))
+				]
+				f()
+				`,
+			expected: float64(7),
+		},
 		"closure_shares_state": {
 			input: `
 				count mutable = 0
@@ -12817,6 +13898,198 @@ func Test_Run_Routine(t *testing.T) {
 				a + wait(h)
 				`,
 			expected: float64(6),
+		},
+		"call_arg_routine_then_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					h = spawn double(2)
+					h2 = spawn double(3)
+					consume(h, wait(h2))
+				]
+				f()
+				`,
+			expected: float64(10),
+		},
+		"call_arg_routine_then_literal_completion": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				total function<hs list<routine<number>> -> number> = [
+					sum mutable = 0
+					each _, n in wait(hs) [
+						sum = sum + n
+					]
+					sum
+				]
+				f function<-> number> = [
+					h = spawn double(2)
+					total({h, spawn double(3)})
+				]
+				f()
+				`,
+			expected: float64(10),
+		},
+		"success_propagate_mixed_after_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				parse function<s string -> number or error> = [tonumber(s)]
+				f function<s string -> number or error> = [
+					h = spawn double(2)
+					a = wait(h)
+					v = parse(s)!
+					a + length(tostring(v))
+				]
+				match f("3") [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(3),
+		},
+		"logical_right_exits_after_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number>, b bool -> number> = [
+					b and (wait(h); 1!)
+					wait(h)
+				]
+				h1 = spawn double(2)
+				a = f(h1, false)
+				h2 = spawn double(3)
+				b = f(h2, true)
+				tostring(a) .. "," .. tostring(b)
+				`,
+			expected: "4,1",
+		},
+		"logical_or_right_exits_after_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number>, b bool -> number> = [
+					b or (wait(h); 1!)
+					wait(h)
+				]
+				h1 = spawn double(2)
+				a = f(h1, true)
+				h2 = spawn double(3)
+				b = f(h2, false)
+				tostring(a) .. "," .. tostring(b)
+				`,
+			expected: "4,1",
+		},
+		"while_body_exits_after_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number>, b bool -> number> = [
+					while b [wait(h)!]
+					wait(h)
+				]
+				h1 = spawn double(2)
+				a = f(h1, false)
+				h2 = spawn double(3)
+				b = f(h2, true)
+				tostring(a) .. "," .. tostring(b)
+				`,
+			expected: "4,6",
+		},
+		"while_body_branch_exits_after_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number>, b bool -> number> = [
+					while b [
+						match b [
+							true wait(h)!
+							false none
+						]
+					]
+					wait(h)
+				]
+				h1 = spawn double(2)
+				a = f(h1, false)
+				h2 = spawn double(3)
+				b = f(h2, true)
+				tostring(a) .. "," .. tostring(b)
+				`,
+			expected: "4,6",
+		},
+		"match_branch_exits_after_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number>, b bool -> number> = [
+					match b [
+						true wait(h)!
+						false none
+					]
+					wait(h)
+				]
+				h1 = spawn double(2)
+				a = f(h1, false)
+				h2 = spawn double(3)
+				b = f(h2, true)
+				tostring(a) .. "," .. tostring(b)
+				`,
+			expected: "4,6",
+		},
+		"break_preserves_enclosing_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					h = spawn double(2)
+					consume(h, (each i in 1 to 3 [break]; 5))
+				]
+				f()
+				`,
+			expected: float64(9),
+		},
+		"routine_or_error_question_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number> or error -> number or error> = [wait(h?)]
+				match f(spawn double(2)) [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(4),
+		},
+		"routine_or_error_question_variable": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number> or error -> number or error> = [
+					r = h?
+					wait(r)
+				]
+				match f(spawn double(2)) [
+					n number n
+					e error 0
+				]
+				`,
+			expected: float64(4),
+		},
+		"routine_or_error_question_error_branch": {
+			input: `
+				errBad error = "bad"
+				f function<h routine<number> or error -> number or error> = [wait(h?)]
+				h routine<number> or error = errBad
+				match f(h) [
+					n number n
+					e error length(tostring(e))
+				]
+				`,
+			expected: float64(3),
+		},
+		"match_guard_never_routine_ownership": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number> -> number> = [match [
+					(wait(h)
+						1!) "x"
+					_ "y"
+				]]
+				f(spawn double(2))
+				`,
+			expected: float64(1),
 		},
 	}
 
@@ -13144,6 +14417,172 @@ func Test_Run_RoutineError(t *testing.T) {
 				`,
 			expected: shared.ErrRoutinePendingAtExit,
 		},
+		"success_propagate_plain_pending": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				ok function<-> number or error> = [1]
+				f function<-> number or error> = [
+					h = spawn double(2)
+					ok()!
+					wait(h)
+				]
+				f()
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"success_propagate_mixed_pending": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				parse function<s string -> number or error> = [tonumber(s)]
+				f function<s string -> number or error> = [
+					h = spawn double(2)
+					v = parse(s)!
+					wait(h)
+					v
+				]
+				f("3")
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"success_propagate_call_arg_pending_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					h = spawn double(2)
+					consume(h, 42!)
+				]
+				f()
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"success_propagate_nested_literal_pending_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h = spawn double(2)
+					length({h, 1!})
+				]
+				f()
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"success_propagate_tuple_pending_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h = spawn double(2)
+					wait((h, 1!))
+				]
+				f()
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"success_propagate_map_literal_pending_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h = spawn double(2)
+					length({"a" = h, "b" = 1!})
+				]
+				f()
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"success_propagate_spawn_arg_pending_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					h = spawn double(2)
+					r = spawn consume(h, 42!)
+					wait(r)
+				]
+				f()
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"success_propagate_mixed_call_arg_pending_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				parse function<s string -> number or error> = [tonumber(s)]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<s string -> number or error> = [
+					h = spawn double(2)
+					consume(h, parse(s)!)
+				]
+				f("3")
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"error_propagate_call_arg_pending_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				parse function<s string -> number or error> = [tonumber(s)]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<s string -> number or error> = [
+					h = spawn double(2)
+					consume(h, parse(s)?)
+				]
+				f("3")
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"logical_right_moves_routine_before_exit": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				parse function<s string -> number or error> = [tonumber(s)]
+				f function<h routine<number>, b bool, s string -> number or error> = [
+					b and (wait(h); parse(s)!)
+					wait(h)
+				]
+				h = spawn double(2)
+				f(h, false, "3")
+				`,
+			expected: shared.ErrRoutineMaybeWaited,
+		},
+		"while_body_repeats_after_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number>, b bool -> number> = [
+					while b [wait(h); none]
+					wait(h)
+				]
+				h = spawn double(2)
+				f(h, false)
+				`,
+			expected: shared.ErrRoutineMovedInLoop,
+		},
+		"while_body_mixed_exit_error_path_repeats": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				parse function<s string -> number or error> = [tonumber(s)]
+				f function<h routine<number>, b bool, s string -> number or error> = [
+					while b [wait(h); parse(s)!]
+					wait(h)
+				]
+				h = spawn double(2)
+				f(h, false, "3")
+				`,
+			expected: shared.ErrRoutineMovedInLoop,
+		},
+		"break_with_in_flight_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					each i in 1 to 3 [
+						h = spawn double(2)
+						consume(h, match true [
+							true break
+							false 1
+						])
+					]
+				]
+				f()
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
 		"tail_match_arm_pending": {
 			input: `
 				double function<n number -> number> = [n * 2]
@@ -13254,6 +14693,78 @@ func Test_Run_RoutineError(t *testing.T) {
 				0
 				`,
 			expected: shared.ErrTypeAlreadyDefined,
+		},
+		"error_propagate_routine_or_error_pending_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number> or error -> number or error> = [
+					g = spawn double(2)
+					wait(h?) + wait(g)
+				]
+				f(spawn double(2))
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"error_propagate_routine_or_error_in_flight_arg": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<h routine<number> or error -> number or error> = [
+					g = spawn double(2)
+					consume(g, wait(h?))
+				]
+				f(spawn double(2))
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"routine_mutable_arg_reassigned_pending_exit": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					h mutable = spawn double(2)
+					consume(h, (h = spawn double(3); wait(h); 42!))
+				]
+				f()
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"routine_mutable_arg_reassigned_pending_question": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number or error -> number or error> = [wait(h) + n?]
+				f function<-> number or error> = [
+					h mutable = spawn double(2)
+					consume(h, (h = spawn double(3); wait(h); tonumber("bad")?))
+				]
+				f()
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
+		"while_condition_success_propagate_body_name_checked": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					while 1! [nope]
+					0
+				]
+				f()
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"break_success_propagate_body_routine_pending": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					each i in 1 to 3 [
+						g = spawn double(1)
+						break?
+					]
+					0
+				]
+				f()
+				`,
+			expected: shared.ErrRoutineNotWaited,
 		},
 	}
 

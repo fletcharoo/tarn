@@ -11,6 +11,7 @@ import (
 
 type routineLoop struct {
 	live       map[int]bool
+	inFlight   map[int]bool
 	scopeDepth int
 }
 
@@ -45,6 +46,9 @@ func waitedKind(kind ir.KindInfo) ir.KindInfo {
 }
 
 func (b *blockBuilder) markRoutineLive(register int) {
+	if b.dead > 0 {
+		return
+	}
 	if b.liveRoutines == nil {
 		b.liveRoutines = map[int]bool{}
 	}
@@ -59,7 +63,42 @@ func (b *blockBuilder) restoreRoutines(snapshot map[int]bool) {
 	b.liveRoutines = maps.Clone(snapshot)
 }
 
+// inFlightRoutines tracks linear values that have left their variable or been freshly created,
+// but have not yet reached the operation that consumes ownership (wait, call, spawn, or storage in a variable).
+// Early exits and breaks must not drop them.
+func (b *blockBuilder) markInFlight(register int) {
+	if b.dead > 0 || register < 0 || b.isNever(register) || !isLinearKind(b.getRegisterKind(register)) {
+		return
+	}
+	if b.inFlightRoutines == nil {
+		b.inFlightRoutines = map[int]bool{}
+	}
+	b.inFlightRoutines[register] = true
+}
+
+func (b *blockBuilder) consumeInFlight(register int) {
+	delete(b.inFlightRoutines, register)
+}
+
+func (b *blockBuilder) transferInFlight(from []int, to int) {
+	for _, register := range from {
+		b.consumeInFlight(register)
+	}
+	b.markInFlight(to)
+}
+
+func (b *blockBuilder) snapshotInFlight() map[int]bool {
+	return maps.Clone(b.inFlightRoutines)
+}
+
+func (b *blockBuilder) restoreInFlight(snapshot map[int]bool) {
+	b.inFlightRoutines = maps.Clone(snapshot)
+}
+
 func (b *blockBuilder) checkRoutineUse(label string, v variableInfo) error {
+	if b.dead > 0 {
+		return nil
+	}
 	if v.depth != 0 {
 		return fmt.Errorf("%w: %s", shared.ErrRoutineCaptured, label)
 	}
@@ -72,8 +111,10 @@ func (b *blockBuilder) checkRoutineUse(label string, v variableInfo) error {
 }
 
 func (b *blockBuilder) moveRoutine(label string, v variableInfo) error {
-	if err := b.checkRoutineUse(label, v); err != nil {
-		return err
+	if b.dead == 0 {
+		if err := b.checkRoutineUse(label, v); err != nil {
+			return err
+		}
 	}
 
 	delete(b.liveRoutines, v.register)
@@ -103,7 +144,12 @@ func (b *blockBuilder) liveRoutineLabelsCreated(scope map[string]variableInfo, l
 	return labels
 }
 
+// checkScopeRoutines reports routines left unwaiting by a scope that completes normally.
+// A scope inside a loop body that never runs completes nowhere, so it owes no routine.
 func (b *blockBuilder) checkScopeRoutines() error {
+	if b.dead > 0 || b.deadBody > 0 {
+		return nil
+	}
 	labels := b.liveRoutineLabels(b.scopes[len(b.scopes)-1])
 	if len(labels) != 0 {
 		return fmt.Errorf("%w: %s", shared.ErrRoutineNotWaited, labels[0])
@@ -111,18 +157,34 @@ func (b *blockBuilder) checkScopeRoutines() error {
 	return nil
 }
 
-func (b *blockBuilder) checkNoPendingRoutines() error {
+// checkNoPendingRoutines reports a live or in-flight routine at an exit.
+// Operands exempted are consumed by the exit itself; a routine-or-error union
+// holds no routine on its error branch, so narrowing it does not leak one.
+func (b *blockBuilder) checkNoPendingRoutines(exempt ...int) error {
+	if b.dead > 0 {
+		return nil
+	}
 	for _, scope := range b.scopes {
 		labels := b.liveRoutineLabels(scope)
 		if len(labels) != 0 {
 			return fmt.Errorf("%w: %s", shared.ErrRoutinePendingAtExit, labels[0])
 		}
 	}
+
+	for register := range b.inFlightRoutines {
+		if !slices.Contains(exempt, register) {
+			return shared.ErrRoutinePendingAtExit
+		}
+	}
+
 	return nil
 }
 
 // checkConditionRoutines checks that a loop condition, which runs again on every iteration, leaves routine ownership as it found it.
-func (b *blockBuilder) checkConditionRoutines(liveBefore map[int]bool) error {
+func (b *blockBuilder) checkConditionRoutines(liveBefore, inFlightBefore map[int]bool) error {
+	if b.dead > 0 {
+		return nil
+	}
 	for _, scope := range b.scopes {
 		labels := b.liveRoutineLabelsCreated(scope, liveBefore)
 		if len(labels) != 0 {
@@ -130,7 +192,7 @@ func (b *blockBuilder) checkConditionRoutines(liveBefore map[int]bool) error {
 		}
 	}
 
-	if !maps.Equal(b.liveRoutines, liveBefore) {
+	if !maps.Equal(b.liveRoutines, liveBefore) || !maps.Equal(b.inFlightRoutines, inFlightBefore) {
 		return shared.ErrRoutineMovedInLoop
 	}
 
@@ -138,12 +200,13 @@ func (b *blockBuilder) checkConditionRoutines(liveBefore map[int]bool) error {
 }
 
 func (b *blockBuilder) checkBreakRoutines() error {
-	if len(b.loopRoutines) == 0 {
+	if b.dead > 0 || len(b.loopRoutines) == 0 {
 		return nil
 	}
 
 	loop := b.loopRoutines[len(b.loopRoutines)-1]
 	live := b.snapshotRoutines()
+	inFlight := b.snapshotInFlight()
 	for _, scope := range b.scopes[loop.scopeDepth:] {
 		labels := b.liveRoutineLabels(scope)
 		if len(labels) != 0 {
@@ -153,6 +216,15 @@ func (b *blockBuilder) checkBreakRoutines() error {
 
 	if !maps.Equal(live, loop.live) {
 		return shared.ErrRoutineMovedInLoop
+	}
+
+	for register := range loop.inFlight {
+		if !inFlight[register] {
+			return shared.ErrRoutineMovedInLoop
+		}
+	}
+	if !maps.Equal(inFlight, loop.inFlight) {
+		return shared.ErrRoutineNotWaited
 	}
 	return nil
 }
@@ -164,8 +236,15 @@ func (c *Compiler) compileSpawn(b *blockBuilder, spawn Spawn) (int, error) {
 	}
 
 	resultKind := functionKind.Params[len(functionKind.Params)-1]
-	routineReg := b.declareRegister(ir.Value{Kind: ir.MakeKindRoutine(resultKind)})
+	routineKind := ir.MakeKindRoutine(resultKind)
+	if b.isNever(functionReg) || (argReg != -1 && b.isNever(argReg)) {
+		b.consumeInFlight(argReg)
+		return b.declareNever(routineKind), nil
+	}
+	b.consumeInFlight(argReg)
+	routineReg := b.declareRegister(ir.Value{Kind: routineKind})
 	b.addInstruction(ir.MakeInstructionSpawn(routineReg, functionReg, argReg))
+	b.markInFlight(routineReg)
 	return routineReg, nil
 }
 
@@ -177,12 +256,13 @@ func (c *Compiler) compileWait(b *blockBuilder, argReg int) (int, error) {
 
 	resultReg := b.declareRegister(ir.Value{Kind: waitedKind(sourceKind)})
 	b.addInstruction(ir.MakeInstructionWait(resultReg, argReg))
+	b.transferInFlight([]int{argReg}, resultReg)
 	return resultReg, nil
 }
 
 // compileEachBody compiles a loop body; a body that can return to the condition must leave outer routines as it found them.
 func (c *Compiler) compileEachBody(b *blockBuilder, body []Expr, endLabel int, repeats bool) (int, error) {
-	loop := routineLoop{live: b.snapshotRoutines(), scopeDepth: len(b.scopes) - 1}
+	loop := routineLoop{live: b.snapshotRoutines(), inFlight: b.snapshotInFlight(), scopeDepth: len(b.scopes) - 1}
 	b.loopEndLabels = append(b.loopEndLabels, endLabel)
 	b.loopRoutines = append(b.loopRoutines, loop)
 	bodyReg, err := c.compileExprs(b, body)
@@ -191,12 +271,18 @@ func (c *Compiler) compileEachBody(b *blockBuilder, body []Expr, endLabel int, r
 	if err == nil {
 		err = b.checkScopeRoutines()
 	}
-	if err == nil && isLinearKind(b.getRegisterKind(bodyReg)) {
+	if err == nil && b.dead == 0 && !b.isNever(bodyReg) && isLinearKind(b.getRegisterKind(bodyReg)) {
 		err = shared.ErrRoutineNotWaited
 	}
 	b.popScope()
-	if err == nil && repeats && !maps.Equal(b.liveRoutines, loop.live) {
-		err = shared.ErrRoutineMovedInLoop
+	if err == nil {
+		if b.isNever(bodyReg) {
+			// The body never returns to the condition; only the condition-false path reaches after the loop.
+			b.restoreRoutines(loop.live)
+			b.restoreInFlight(loop.inFlight)
+		} else if b.dead == 0 && repeats && (!maps.Equal(b.liveRoutines, loop.live) || !maps.Equal(b.inFlightRoutines, loop.inFlight)) {
+			err = shared.ErrRoutineMovedInLoop
+		}
 	}
 	return bodyReg, err
 }

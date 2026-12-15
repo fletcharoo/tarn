@@ -71,6 +71,7 @@ const (
 	TokenType_Embed
 	TokenType_Arrow
 	TokenType_Question
+	TokenType_Bang
 	TokenType_Extern
 	TokenType_Public
 	TokenType_Break
@@ -140,6 +141,7 @@ var (
 		TokenType_Embed:              "Embed",
 		TokenType_Arrow:              "Arrow",
 		TokenType_Question:           "Question",
+		TokenType_Bang:               "Bang",
 		TokenType_Extern:             "Extern",
 		TokenType_Public:             "Public",
 		TokenType_Break:              "Break",
@@ -178,6 +180,7 @@ var (
 		".(": {Type: TokenType_OpenListIndex},
 		"->": {Type: TokenType_Arrow},
 		"?":  {Type: TokenType_Question},
+		"!":  {Type: TokenType_Bang},
 	}
 
 	TokenTypeKeywords map[string]Token = map[string]Token{

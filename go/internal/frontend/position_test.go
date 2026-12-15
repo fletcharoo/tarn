@@ -145,6 +145,16 @@ func Test_ErrorPosition(t *testing.T) {
 			position: "1:5",
 			expected: shared.ErrUnexpectedEOF,
 		},
+		"success_propagate_top_level": {
+			source:   "1!",
+			position: "1:2",
+			expected: shared.ErrSuccessPropagateOutsideFunction,
+		},
+		"success_propagate_generic_type_var": {
+			source:   "identity function<v *T -> *T> = [v!]\nidentity(1)",
+			position: "1:35",
+			expected: shared.ErrSuccessPropagateTypeVar,
+		},
 	}
 
 	for name, tc := range testCases {

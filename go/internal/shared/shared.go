@@ -200,6 +200,12 @@ var (
 	ErrBuildFailed              = errors.New("failed to build binary")
 )
 
+var (
+	ErrSuccessPropagateOutsideFunction = errors.New("! is outside a function; ! can only return from a function")
+	ErrSuccessPropagateResultKind      = errors.New("! is in a function whose result kind can't hold the returned value; the function must return a kind assignable to the value")
+	ErrSuccessPropagateTypeVar         = errors.New("! operand is a generic type variable that could be an error; use a concrete type or a union with error")
+)
+
 var escapeDecodings = map[rune]rune{
 	'n':  '\n',
 	'r':  '\r',

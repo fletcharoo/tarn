@@ -175,7 +175,8 @@ func (c *Compiler) compileModuleStatement(b *blockBuilder, statement Expr, modul
 		return err
 	case RecordDefinition:
 		module.public[s.Label] = s.Public
-		return c.defineRecord(b, s)
+		_, err := c.defineRecord(b, s)
+		return err
 	case EnumDefinition:
 		module.public[s.Label] = s.Public
 		s.Public = false
@@ -210,19 +211,22 @@ type typeInfo struct {
 }
 
 type blockBuilder struct {
-	compiler       *Compiler
-	block          ir.BlockInfo
-	parent         *blockBuilder
-	scopes         []map[string]variableInfo
-	typeScopes     []map[string]typeInfo
-	hoistedRecords []map[string]ir.KindInfo
-	labels         int
-	never          map[int]bool
-	loopEndLabels  []int
-	loopRoutines   []routineLoop
-	liveRoutines   map[int]bool
-	typeVars       map[string]ir.KindInfo
-	origin         *blockBuilder
+	compiler         *Compiler
+	block            ir.BlockInfo
+	parent           *blockBuilder
+	scopes           []map[string]variableInfo
+	typeScopes       []map[string]typeInfo
+	hoistedRecords   []map[string]ir.KindInfo
+	labels           int
+	never            map[int]bool
+	loopEndLabels    []int
+	loopRoutines     []routineLoop
+	liveRoutines     map[int]bool
+	inFlightRoutines map[int]bool
+	dead             int
+	deadBody         int // loop bodies that never run: no scope-end routine debt or exit result, uses still checked
+	typeVars         map[string]ir.KindInfo
+	origin           *blockBuilder
 }
 
 func isTypeVar(name string) bool {
@@ -505,7 +509,9 @@ func (b *blockBuilder) convertToKind(kind ir.KindInfo, valueReg int) (int, error
 	}
 
 	if isUnionSubset(kind, valueKind) {
-		return b.widenUnion(kind, valueReg), nil
+		widenedReg := b.widenUnion(kind, valueReg)
+		b.transferInFlight([]int{valueReg}, widenedReg)
+		return widenedReg, nil
 	}
 
 	if !isUnionMember(kind, valueKind) {
@@ -517,6 +523,7 @@ func (b *blockBuilder) convertToKind(kind ir.KindInfo, valueReg int) (int, error
 
 	unionReg := b.declareRegister(ir.Value{Kind: kind})
 	b.addInstruction(ir.MakeInstructionUnionSet(unionReg, valueReg))
+	b.transferInFlight([]int{valueReg}, unionReg)
 	return unionReg, nil
 }
 
@@ -572,7 +579,33 @@ type variableInfo struct {
 	generic  *genericFunction
 }
 
+// compileDeadExpr compiles an expression that can never be reached. Names and types
+// are still checked, but the expression imposes no routine or exit obligations.
+func (c *Compiler) compileDeadExpr(b *blockBuilder, expr Expr) (int, error) {
+	b.dead++
+	defer func() { b.dead-- }()
+	return c.compileExpr(b, expr)
+}
+
+func (c *Compiler) compileDeadExprFor(b *blockBuilder, expr Expr, kind ir.KindInfo) (int, error) {
+	b.dead++
+	defer func() { b.dead-- }()
+	return c.compileExprFor(b, expr, kind)
+}
+
+func (c *Compiler) compileDeadValueAs(b *blockBuilder, expr Expr, kind ir.KindInfo) (int, error) {
+	b.dead++
+	defer func() { b.dead-- }()
+	return c.compileValueAs(b, expr, kind)
+}
+
 func (c *Compiler) compileExprs(b *blockBuilder, exprs []Expr) (int, error) {
+	return c.compileExprsAs(b, exprs, ir.KindInfo{})
+}
+
+// compileExprsAs compiles a block whose final expression must produce kind, so a literal
+// or call at the end can be built for the type its context expects.
+func (c *Compiler) compileExprsAs(b *blockBuilder, exprs []Expr, kind ir.KindInfo) (int, error) {
 	if len(exprs) == 0 {
 		return 0, shared.ErrEmptyBlock
 	}
@@ -582,14 +615,33 @@ func (c *Compiler) compileExprs(b *blockBuilder, exprs []Expr) (int, error) {
 	}
 
 	result := 0
+	unreachable := false
 	for i, e := range exprs {
-		reg, err := c.compileExpr(b, e)
+		last := i == len(exprs)-1 && kind.KindType != ir.Kind_Undefined
+		var reg int
+		var err error
+		switch {
+		case unreachable && last:
+			reg, err = c.compileDeadExprFor(b, e, kind)
+		case unreachable:
+			reg, err = c.compileDeadExpr(b, e)
+		case last:
+			reg, err = c.compileExprFor(b, e, kind)
+		default:
+			reg, err = c.compileExpr(b, e)
+		}
 		if err != nil {
 			return 0, err
 		}
 
-		if i != len(exprs)-1 && !isTypeDefinition(e) && isLinearKind(b.getRegisterKind(reg)) {
-			return 0, shared.ErrRoutineNotWaited
+		if !unreachable {
+			if i != len(exprs)-1 && !isTypeDefinition(e) && !b.isNever(reg) && isLinearKind(b.getRegisterKind(reg)) {
+				return 0, shared.ErrRoutineNotWaited
+			}
+
+			if b.isNever(reg) {
+				unreachable = true
+			}
 		}
 
 		result = reg
@@ -597,6 +649,10 @@ func (c *Compiler) compileExprs(b *blockBuilder, exprs []Expr) (int, error) {
 
 	if isTypeDefinition(exprs[len(exprs)-1]) {
 		return 0, shared.ErrBlockEndsWithType
+	}
+
+	if unreachable && !b.isNever(result) {
+		result = b.declareNever(b.getRegisterKind(result))
 	}
 
 	return result, nil
@@ -653,6 +709,16 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err er
 			if err := b.moveRoutine(e.Label, varInfo); err != nil {
 				return 0, err
 			}
+			reg := b.readVariable(varInfo)
+			if varInfo.mutable && varInfo.depth == 0 && b.dead == 0 {
+				// A mutable variable can be reassigned while this value is still in flight, so the
+				// move takes a fresh register: each ownership snapshot stays its own register.
+				moved := b.declareRegister(ir.Value{Kind: b.getRegisterKind(reg)})
+				b.addInstruction(ir.MakeInstructionCopy(moved, reg))
+				reg = moved
+			}
+			b.markInFlight(reg)
+			return reg, nil
 		}
 		return b.readVariable(varInfo), nil
 	case VariableAssign:
@@ -685,7 +751,11 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err er
 				return 0, err
 			}
 			b.addInstruction(ir.MakeInstructionCopy(register, converted))
+			if b.isNever(converted) {
+				return b.declareNever(kind), nil
+			}
 			if isLinearKind(kind) {
+				b.consumeInFlight(converted)
 				b.markRoutineLive(register)
 				return b.declareRegister(ir.MakeValueNone()), nil
 			}
@@ -710,10 +780,15 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err er
 			return 0, fmt.Errorf("%w: %s", err, e.Label)
 		}
 
+		if b.isNever(converted) {
+			return b.declareNever(b.variableKind(varInfo)), nil
+		}
+
 		if isLinear {
 			if b.liveRoutines[varInfo.register] {
 				return 0, fmt.Errorf("%w: %s", shared.ErrRoutineOverwritten, e.Label)
 			}
+			b.consumeInFlight(converted)
 			b.writeVariable(varInfo, converted)
 			b.markRoutineLive(varInfo.register)
 			return b.declareRegister(ir.MakeValueNone()), nil
@@ -756,7 +831,7 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err er
 				return 0, shared.AtPosition(err, field.Position)
 			}
 		}
-		return 0, c.defineRecord(b, e)
+		return c.defineRecord(b, e)
 	case EnumDefinition:
 		if e.Public {
 			return 0, fmt.Errorf("%w: %s", shared.ErrPublicNotModuleTopLevel, e.Label)
@@ -778,6 +853,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err er
 		return c.compileDestructureAssign(b, e)
 	case ErrorPropagate:
 		return c.compileErrorPropagate(b, e)
+	case SuccessPropagate:
+		return c.compileSuccessPropagate(b, e)
 	case Break:
 		return b.compileBreak()
 	case Spawn:
@@ -791,6 +868,48 @@ func (c *Compiler) compileDestructureAssign(b *blockBuilder, destructure Destruc
 	tupleReg, err := c.compileExpr(b, destructure.Value)
 	if err != nil {
 		return 0, err
+	}
+
+	if b.isNever(tupleReg) {
+		tupleKind := b.getRegisterKind(tupleReg)
+		for i, target := range destructure.Targets {
+			if target.Label == "_" {
+				continue
+			}
+
+			kind := ir.MakeKindNone()
+			if tupleKind.KindType == ir.Kind_Tuple && len(tupleKind.Params) == len(destructure.Targets) {
+				kind = tupleKind.Params[i]
+			}
+			if target.Annotation != nil {
+				annotatedKind, err := b.resolveType(*target.Annotation)
+				if err != nil {
+					return 0, err
+				}
+				kind = annotatedKind
+			}
+
+			varInfo, ok := b.lookupVariable(target.Label)
+			if ok {
+				if !varInfo.mutable {
+					return 0, fmt.Errorf("%w: %s", shared.ErrVariableNotMutable, target.Label)
+				}
+				if err := checkAnnotation(b, VariableAssign{Label: target.Label, Annotation: target.Annotation}, b.variableKind(varInfo)); err != nil {
+					return 0, err
+				}
+				continue
+			}
+
+			register := b.declareNever(kind)
+			if err := b.declareVariable(target.Label, variableInfo{
+				register: register,
+				mutable:  target.Mutable,
+			}); err != nil {
+				return 0, err
+			}
+		}
+
+		return tupleReg, nil
 	}
 
 	tupleKind := b.getRegisterKind(tupleReg)
@@ -1002,7 +1121,14 @@ func (c *Compiler) compileFunctionBlock(parent *blockBuilder, annotation TypeAnn
 	}
 
 	if resultReg != -1 {
-		b.addInstruction(ir.MakeInstructionExit(resultReg))
+		if b.isNever(resultReg) {
+			last := len(b.block.Instructions) - 1
+			if last < 0 || b.block.Instructions[last].Type != ir.Opcode_Unreachable {
+				b.addInstruction(ir.MakeInstructionUnreachable())
+			}
+		} else {
+			b.addInstruction(ir.MakeInstructionExit(resultReg))
+		}
 	}
 
 	c.program.Blocks[blockID] = b.block
@@ -1073,15 +1199,42 @@ func (c *Compiler) compileTailExprs(b *blockBuilder, exprs []Expr) (ir.KindInfo,
 		return ir.KindInfo{}, 0, err
 	}
 
+	unreachable := false
 	for _, e := range exprs[:len(exprs)-1] {
-		reg, err := c.compileExpr(b, e)
+		var reg int
+		var err error
+		if unreachable {
+			reg, err = c.compileDeadExpr(b, e)
+		} else {
+			reg, err = c.compileExpr(b, e)
+		}
 		if err != nil {
 			return ir.KindInfo{}, 0, err
 		}
 
-		if !isTypeDefinition(e) && isLinearKind(b.getRegisterKind(reg)) {
-			return ir.KindInfo{}, 0, shared.ErrRoutineNotWaited
+		if !unreachable {
+			if !isTypeDefinition(e) && !b.isNever(reg) && isLinearKind(b.getRegisterKind(reg)) {
+				return ir.KindInfo{}, 0, shared.ErrRoutineNotWaited
+			}
+
+			if b.isNever(reg) {
+				unreachable = true
+			}
 		}
+	}
+
+	if unreachable {
+		contextKind := b.block.ResultKind
+		if expected, ok := successContextKind(contextKind); ok {
+			contextKind = expected
+		}
+		valueReg, err := c.compileDeadExprFor(b, last, contextKind)
+		if err != nil {
+			return ir.KindInfo{}, 0, err
+		}
+
+		valueKind := b.getRegisterKind(valueReg)
+		return valueKind, b.declareNever(valueKind), nil
 	}
 
 	return c.compileTailExpr(b, last)
@@ -1128,6 +1281,12 @@ func (c *Compiler) compileTailCall(b *blockBuilder, call Call) (ir.KindInfo, int
 	}
 
 	calleeResultKind := functionKind.Params[len(functionKind.Params)-1]
+	if b.isNever(functionReg) || (argReg != -1 && b.isNever(argReg)) {
+		b.consumeInFlight(argReg)
+		return calleeResultKind, b.declareNever(calleeResultKind), nil
+	}
+
+	b.consumeInFlight(argReg)
 	if ir.IsSameKind(calleeResultKind, b.block.ResultKind) {
 		b.addInstruction(ir.MakeInstructionTailCall(functionReg, argReg))
 		return calleeResultKind, -1, nil
@@ -1151,6 +1310,13 @@ func (c *Compiler) compileCallParts(b *blockBuilder, call Call, expectedKind ir.
 	functionReg, err := c.compileExpr(b, call.Target)
 	if err != nil {
 		return 0, 0, ir.KindInfo{}, err
+	}
+
+	if b.isNever(functionReg) {
+		if err := c.compileDeadCallArgs(b, call.Args); err != nil {
+			return 0, 0, ir.KindInfo{}, err
+		}
+		return functionReg, -1, ir.MakeKindFunction([]ir.KindInfo{ir.MakeKindNone()}), nil
 	}
 
 	functionKind := b.getRegisterKind(functionReg)
@@ -1182,6 +1348,10 @@ func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
 	}
 
 	label := call.Target.(VariableReturn).Label
+	if b.isNever(argReg) {
+		return b.declareNever(builtinResultKind(b, argReg, label)), nil
+	}
+
 	if isLinearKind(b.getRegisterKind(argReg)) && label != "length" && label != "wait" {
 		return 0, fmt.Errorf("%w: %s", shared.ErrRoutineOperation, label)
 	}
@@ -1228,6 +1398,30 @@ func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
 	return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, call)
 }
 
+func builtinResultKind(b *blockBuilder, argReg int, label string) ir.KindInfo {
+	switch label {
+	case "wait":
+		if isLinearKind(b.getRegisterKind(argReg)) {
+			return waitedKind(b.getRegisterKind(argReg))
+		}
+		return ir.MakeKindNone()
+	case "tostring":
+		return ir.MakeKindString()
+	case "tonumber":
+		numberOrError := TypeAnnotation{Members: []TypeAnnotation{{Name: "number"}, {Name: "error"}}}
+		kind, err := b.resolveType(numberOrError)
+		if err != nil {
+			return ir.MakeKindNone()
+		}
+		return kind
+	case "length":
+		return ir.MakeKindNumber()
+	case "panic":
+		return ir.MakeKindString()
+	}
+	return ir.MakeKindNone()
+}
+
 func (b *blockBuilder) compilePanic(valueReg int) int {
 	messageReg := b.declareRegister(ir.MakeValueString(""))
 	b.addInstruction(ir.MakeInstructionToString(messageReg, valueReg))
@@ -1256,9 +1450,26 @@ func (c *Compiler) compileCall(b *blockBuilder, call Call, expectedKind ir.KindI
 		return 0, err
 	}
 
-	resultReg := b.declareRegister(ir.Value{Kind: functionKind.Params[len(functionKind.Params)-1]})
+	resultKind := functionKind.Params[len(functionKind.Params)-1]
+	if b.isNever(functionReg) || (argReg != -1 && b.isNever(argReg)) {
+		b.consumeInFlight(argReg)
+		return b.declareNever(resultKind), nil
+	}
+
+	b.consumeInFlight(argReg)
+	resultReg := b.declareRegister(ir.Value{Kind: resultKind})
 	b.addInstruction(ir.MakeInstructionCall(resultReg, functionReg, argReg))
+	b.markInFlight(resultReg)
 	return resultReg, nil
+}
+
+func (c *Compiler) compileDeadCallArgs(b *blockBuilder, args []Expr) error {
+	for _, arg := range args {
+		if _, err := c.compileDeadExpr(b, arg); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *Compiler) compileCallArg(b *blockBuilder, args []Expr, functionKind ir.KindInfo) (int, error) {
@@ -1288,15 +1499,35 @@ func (c *Compiler) compileCallArg(b *blockBuilder, args []Expr, functionKind ir.
 
 	tupleReg := b.declareRegister(ir.Value{Kind: paramKind})
 	b.addInstruction(ir.MakeInstructionTupleNew(tupleReg))
+	argRegs := make([]int, len(args))
+	unreachable := false
 	for i, arg := range args {
-		valueReg, err := c.compileValueAs(b, arg, paramKind.Params[i])
+		var valueReg int
+		var err error
+		if unreachable {
+			valueReg, err = c.compileDeadValueAs(b, arg, paramKind.Params[i])
+		} else {
+			valueReg, err = c.compileValueAs(b, arg, paramKind.Params[i])
+		}
 		if err != nil {
 			return 0, fmt.Errorf("%w: call arg %d", err, i)
+		}
+		argRegs[i] = valueReg
+		if !unreachable && b.isNever(valueReg) {
+			unreachable = true
 		}
 
 		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
 		b.addInstruction(ir.MakeInstructionTupleSet(tupleReg, indexReg, valueReg))
 	}
+	if unreachable {
+		b.markNever(tupleReg)
+		for _, argReg := range argRegs {
+			b.consumeInFlight(argReg)
+		}
+		return tupleReg, nil
+	}
+	b.transferInFlight(argRegs, tupleReg)
 
 	return tupleReg, nil
 }
@@ -1351,7 +1582,20 @@ func (c *Compiler) compileErrorPropagate(b *blockBuilder, propagate ErrorPropaga
 		return 0, err
 	}
 
-	if err := b.checkNoPendingRoutines(); err != nil {
+	if b.dead > 0 {
+		// The exit never happens, but the operand still has to be a value the operator could propagate.
+		if !b.isNever(unionReg) && propagateKindInvalid(b.getRegisterKind(unionReg)) {
+			return 0, shared.ErrPropagateNotErrorUnion
+		}
+		return b.declareNever(b.getRegisterKind(unionReg)), nil
+	}
+
+	if b.isNever(unionReg) {
+		// The operand already left the function or loop, so this operator performs no exit of its own.
+		return unionReg, nil
+	}
+
+	if err := b.checkNoPendingRoutines(unionReg); err != nil {
 		return 0, err
 	}
 
@@ -1386,6 +1630,157 @@ func (c *Compiler) compileErrorPropagate(b *blockBuilder, propagate ErrorPropaga
 	return b.narrowUnionWithout(unionReg, errorKind), nil
 }
 
+func (c *Compiler) compileSuccessPropagate(b *blockBuilder, propagate SuccessPropagate) (int, error) {
+	if !b.block.HasParent {
+		return 0, shared.ErrSuccessPropagateOutsideFunction
+	}
+
+	var valueReg int
+	var err error
+	if expected, ok := successContextKind(b.block.ResultKind); ok {
+		valueReg, err = c.compileExprFor(b, propagate.Value, expected)
+	} else {
+		valueReg, err = c.compileExpr(b, propagate.Value)
+	}
+	if err != nil {
+		return 0, err
+	}
+
+	if b.dead > 0 {
+		if !b.isNever(valueReg) && successPropagateAmbiguous(b.getRegisterKind(valueReg)) {
+			return 0, fmt.Errorf("%w: %s", shared.ErrSuccessPropagateTypeVar, kindTypeName(b.getRegisterKind(valueReg)))
+		}
+		return b.declareNever(b.getRegisterKind(valueReg)), nil
+	}
+
+	if b.isNever(valueReg) {
+		return valueReg, nil
+	}
+
+	valueKind := b.getRegisterKind(valueReg)
+	if successPropagateAmbiguous(valueKind) {
+		return 0, fmt.Errorf("%w: %s", shared.ErrSuccessPropagateTypeVar, kindTypeName(valueKind))
+	}
+
+	// An unreachable loop body never returns, so its value need not fit the function's result.
+	if b.deadBody > 0 {
+		// An operand that is always an error continues instead of exiting, so pending routines are untouched.
+		if valueKind.KindType == ir.Kind_Error {
+			return valueReg, nil
+		}
+		if err := b.checkNoPendingRoutines(valueReg); err != nil {
+			return 0, err
+		}
+		return b.declareNever(valueKind), nil
+	}
+
+	errorKind := ir.MakeKindError()
+	if valueKind.KindType != ir.Kind_Union {
+		if valueKind.KindType == ir.Kind_Error {
+			return valueReg, nil
+		}
+
+		return c.compileSuccessReturn(b, valueReg)
+	}
+
+	if !isUnionMember(valueKind, errorKind) {
+		return c.compileSuccessReturn(b, valueReg)
+	}
+
+	if err := b.checkNoPendingRoutines(valueReg); err != nil {
+		return 0, err
+	}
+
+	errorLabel := b.newLabel()
+	successLabel := b.newLabel()
+	errorReg := b.declareRegister(ir.Value{Kind: errorKind})
+	conditionReg := b.declareRegister(ir.MakeValueBool(false))
+	b.addInstruction(ir.MakeInstructionUnionIs(conditionReg, valueReg, errorReg))
+	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, errorLabel, successLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(successLabel))
+
+	successReg := b.narrowUnionWithout(valueReg, errorKind)
+	exitReg, err := b.convertToKind(b.block.ResultKind, successReg)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", shared.ErrSuccessPropagateResultKind, err)
+	}
+	b.addInstruction(ir.MakeInstructionExit(exitReg))
+	b.addInstruction(ir.MakeInstructionLineLabel(errorLabel))
+	b.addInstruction(ir.MakeInstructionUnionGet(valueReg, errorReg))
+	return errorReg, nil
+}
+
+func (c *Compiler) compileSuccessReturn(b *blockBuilder, valueReg int) (int, error) {
+	if err := b.checkNoPendingRoutines(valueReg); err != nil {
+		return 0, err
+	}
+
+	exitReg, err := b.convertToKind(b.block.ResultKind, valueReg)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", shared.ErrSuccessPropagateResultKind, err)
+	}
+
+	b.addInstruction(ir.MakeInstructionExit(exitReg))
+	return b.declareNever(b.getRegisterKind(valueReg)), nil
+}
+
+// successContextKind is the kind a successful ! operand is expected to produce.
+// A result union with one non-error member has an unambiguous success kind.
+func successContextKind(resultKind ir.KindInfo) (ir.KindInfo, bool) {
+	if resultKind.KindType != ir.Kind_Union {
+		if resultKind.KindType == ir.Kind_Error {
+			return ir.KindInfo{}, false
+		}
+		return resultKind, true
+	}
+
+	var remaining []ir.KindInfo
+	for _, member := range resultKind.Params {
+		if !ir.IsSameKind(member, ir.MakeKindError()) {
+			remaining = append(remaining, member)
+		}
+	}
+
+	if len(remaining) == 1 {
+		return remaining[0], true
+	}
+
+	return ir.KindInfo{}, false
+}
+
+// successPropagateAmbiguous reports whether an operand's top-level kind might
+// be error only for some instantiations of a generic function. A union with an
+// explicit error member is not ambiguous: it always has an error branch.
+func successPropagateAmbiguous(kind ir.KindInfo) bool {
+	if isKindTypeVar(kind) {
+		return true
+	}
+
+	if kind.KindType != ir.Kind_Union {
+		return false
+	}
+
+	if isUnionMember(kind, ir.MakeKindError()) {
+		return false
+	}
+
+	return slices.ContainsFunc(kind.Params, isKindTypeVar)
+}
+
+// propagateKindInvalid reports whether a kind can never be an error union. A top-level type variable,
+// or a union with a top-level type variable member, is left unchecked: some instantiation may include error.
+func propagateKindInvalid(kind ir.KindInfo) bool {
+	if isKindTypeVar(kind) || isUnionMember(kind, ir.MakeKindError()) {
+		return false
+	}
+
+	if kind.KindType != ir.Kind_Union {
+		return true
+	}
+
+	return !slices.ContainsFunc(kind.Params, isKindTypeVar)
+}
+
 func (b *blockBuilder) narrowUnionWithout(unionReg int, removedKind ir.KindInfo) int {
 	var remainingKinds []ir.KindInfo
 	for _, member := range b.getRegisterKind(unionReg).Params {
@@ -1397,6 +1792,7 @@ func (b *blockBuilder) narrowUnionWithout(unionReg int, removedKind ir.KindInfo)
 	if len(remainingKinds) == 1 {
 		valueReg := b.declareRegister(ir.Value{Kind: remainingKinds[0]})
 		b.addInstruction(ir.MakeInstructionUnionGet(unionReg, valueReg))
+		b.transferInFlight([]int{unionReg}, valueReg)
 		return valueReg
 	}
 
@@ -1419,6 +1815,7 @@ func (b *blockBuilder) narrowUnionWithout(unionReg int, removedKind ir.KindInfo)
 		b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
 	}
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	b.transferInFlight([]int{unionReg}, narrowedReg)
 	return narrowedReg
 }
 
@@ -1435,6 +1832,17 @@ func (c *Compiler) compileValueAs(b *blockBuilder, expr Expr, kind ir.KindInfo) 
 
 func (c *Compiler) compileExprFor(b *blockBuilder, expr Expr, kind ir.KindInfo) (register int, err error) {
 	defer func() { err = shared.AtPosition(err, expr.SourcePosition()) }()
+
+	// Parentheses group an expression without changing the type its context expects.
+	if block, ok := expr.(BlockEval); ok {
+		b.pushScope()
+		reg, err := c.compileExprsAs(b, block.Expressions, kind)
+		if err == nil {
+			err = b.checkScopeRoutines()
+		}
+		b.popScope()
+		return reg, err
+	}
 
 	if literal, ok := expr.(RecordLiteral); ok {
 		return c.compileRecordLiteral(b, literal, kind)
@@ -1472,6 +1880,7 @@ func (c *Compiler) compileRecordLiteral(b *blockBuilder, literal RecordLiteral, 
 	}
 
 	var setFields []string
+	unreachable := false
 	for _, field := range literal.Fields {
 		if slices.Contains(setFields, field.Name) {
 			return 0, fmt.Errorf("%w: %s", shared.ErrRecordDuplicateField, field.Name)
@@ -1483,12 +1892,23 @@ func (c *Compiler) compileRecordLiteral(b *blockBuilder, literal RecordLiteral, 
 			return 0, err
 		}
 
-		valueReg, err := c.compileValueAs(b, field.Value, fieldKind)
+		var valueReg int
+		if unreachable {
+			valueReg, err = c.compileDeadValueAs(b, field.Value, fieldKind)
+		} else {
+			valueReg, err = c.compileValueAs(b, field.Value, fieldKind)
+		}
 		if err != nil {
 			return 0, fmt.Errorf("%w: field %s", err, field.Name)
 		}
+		if !unreachable && b.isNever(valueReg) {
+			unreachable = true
+		}
 
 		b.addInstruction(ir.MakeInstructionRecordSet(recordReg, fieldIndex, valueReg))
+	}
+	if unreachable {
+		b.markNever(recordReg)
 	}
 
 	return recordReg, nil
@@ -1586,6 +2006,14 @@ func (c *Compiler) compileFieldAccess(b *blockBuilder, access FieldAccess) (int,
 		return 0, err
 	}
 
+	if b.isNever(targetReg) {
+		fieldKind := ir.MakeKindNone()
+		if _, kind, err := b.accessField(b.getRegisterKind(targetReg), access.Field); err == nil {
+			fieldKind = kind
+		}
+		return b.declareNever(fieldKind), nil
+	}
+
 	fieldIndex, fieldKind, err := b.accessField(b.getRegisterKind(targetReg), access.Field)
 	if err != nil {
 		return 0, err
@@ -1606,6 +2034,15 @@ func (c *Compiler) compileRecordWith(b *blockBuilder, with RecordWith) (int, err
 		return 0, err
 	}
 
+	if b.isNever(targetReg) {
+		for _, field := range with.Fields {
+			if _, err := c.compileDeadExpr(b, field.Value); err != nil {
+				return 0, err
+			}
+		}
+		return b.declareNever(ir.MakeKindNone()), nil
+	}
+
 	kind := b.getRegisterKind(targetReg)
 	if kind.KindType != ir.Kind_Record {
 		return 0, fmt.Errorf("%w: with target", shared.ErrNotRecord)
@@ -1613,10 +2050,24 @@ func (c *Compiler) compileRecordWith(b *blockBuilder, with RecordWith) (int, err
 
 	resultReg := b.declareRegister(ir.Value{Kind: kind})
 	b.addInstruction(ir.MakeInstructionCopy(resultReg, targetReg))
+	unreachable := false
 	for _, field := range with.Fields {
-		if err := c.compileFieldPathStore(b, resultReg, field.Path, field.Value); err != nil {
+		if unreachable {
+			b.dead++
+		}
+		fieldUnreachable, err := c.compileFieldPathStore(b, resultReg, field.Path, field.Value)
+		if unreachable {
+			b.dead--
+		}
+		if err != nil {
 			return 0, err
 		}
+		if fieldUnreachable {
+			unreachable = true
+		}
+	}
+	if unreachable {
+		b.markNever(resultReg)
 	}
 
 	return resultReg, nil
@@ -1635,30 +2086,36 @@ func overlappingWithPath(fields []RecordWithField) (string, bool) {
 	return "", false
 }
 
-func (c *Compiler) compileFieldPathStore(b *blockBuilder, containerReg int, path []string, value Expr) error {
+func (c *Compiler) compileFieldPathStore(b *blockBuilder, containerReg int, path []string, value Expr) (bool, error) {
 	fieldIndex, fieldKind, err := b.accessField(b.getRegisterKind(containerReg), path[0])
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if len(path) > 1 {
 		innerReg := b.declareRegister(ir.Value{Kind: fieldKind})
-		b.addInstruction(ir.MakeInstructionRecordGet(containerReg, innerReg, fieldIndex))
-		if err := c.compileFieldPathStore(b, innerReg, path[1:], value); err != nil {
-			return err
+		innerUnreachable := b.isNever(containerReg)
+		if !innerUnreachable {
+			b.addInstruction(ir.MakeInstructionRecordGet(containerReg, innerReg, fieldIndex))
+		} else {
+			b.markNever(innerReg)
+		}
+		valueUnreachable, err := c.compileFieldPathStore(b, innerReg, path[1:], value)
+		if err != nil {
+			return false, err
 		}
 
 		b.addInstruction(ir.MakeInstructionRecordSet(containerReg, fieldIndex, innerReg))
-		return nil
+		return innerUnreachable || valueUnreachable, nil
 	}
 
 	valueReg, err := c.compileValueAs(b, value, fieldKind)
 	if err != nil {
-		return fmt.Errorf("%w: field %s", err, path[0])
+		return false, fmt.Errorf("%w: field %s", err, path[0])
 	}
 
 	b.addInstruction(ir.MakeInstructionRecordSet(containerReg, fieldIndex, valueReg))
-	return nil
+	return b.isNever(containerReg) || b.isNever(valueReg), nil
 }
 
 func checkAnnotation(b *blockBuilder, assign VariableAssign, variableKind ir.KindInfo) error {
@@ -1913,9 +2370,9 @@ func (b *blockBuilder) hoistTypeKinds(exprs []Expr) error {
 	return nil
 }
 
-func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) error {
+func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) (int, error) {
 	if err := b.checkTypeLabel(definition.Label); err != nil {
-		return err
+		return 0, err
 	}
 
 	recordKind, ok := b.hoistedRecords[len(b.hoistedRecords)-1][definition.Label]
@@ -1924,24 +2381,25 @@ func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) er
 	} else {
 		fields, err := b.resolveRecordFields(definition)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		recordKind = b.makeRecordKind(definition.Label, fields)
 	}
 
 	defaultReg := b.declareRegister(ir.Value{Kind: recordKind})
 	b.addInstruction(ir.MakeInstructionRecordNew(defaultReg))
+	unreachable := false
 	for _, field := range definition.Fields {
 		if field.Embedded {
 			if err := b.copyEmbeddedDefaults(field, recordKind, defaultReg); err != nil {
-				return err
+				return 0, err
 			}
 			continue
 		}
 
 		fieldIndex, fieldKind, err := recordField(recordKind, field.Name)
 		if err != nil {
-			return err
+			return 0, err
 		}
 
 		if field.Default == nil {
@@ -1953,7 +2411,10 @@ func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) er
 
 		valueReg, err := c.compileValueAs(b, field.Default, fieldKind)
 		if err != nil {
-			return fmt.Errorf("%w: field %s", err, field.Name)
+			return 0, fmt.Errorf("%w: field %s", err, field.Name)
+		}
+		if b.isNever(valueReg) {
+			unreachable = true
 		}
 
 		b.addInstruction(ir.MakeInstructionRecordSet(defaultReg, fieldIndex, valueReg))
@@ -1963,7 +2424,10 @@ func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) er
 		kind:            recordKind,
 		defaultRegister: defaultReg,
 	})
-	return nil
+	if unreachable {
+		return b.declareNever(recordKind), nil
+	}
+	return defaultReg, nil
 }
 
 func (b *blockBuilder) defineEnum(definition EnumDefinition) error {
@@ -2129,17 +2593,31 @@ func (c *Compiler) compileMapLiteral(b *blockBuilder, literal MapLiteral) (int, 
 
 	keyRegs := make([]int, len(literal.Entries))
 	valueRegs := make([]int, len(literal.Entries))
+	unreachable := false
 	for i, entry := range literal.Entries {
-		keyReg, err := c.compileExpr(b, entry.Key)
+		var keyReg, valueReg int
+		var err error
+		if unreachable {
+			keyReg, err = c.compileDeadExpr(b, entry.Key)
+		} else {
+			keyReg, err = c.compileExpr(b, entry.Key)
+		}
 		if err != nil {
 			return 0, err
 		}
 
-		valueReg, err := c.compileExpr(b, entry.Value)
+		if unreachable || b.isNever(keyReg) {
+			valueReg, err = c.compileDeadExpr(b, entry.Value)
+		} else {
+			valueReg, err = c.compileExpr(b, entry.Value)
+		}
 		if err != nil {
 			return 0, err
 		}
 
+		if b.isNever(keyReg) || b.isNever(valueReg) {
+			unreachable = true
+		}
 		keyRegs[i], valueRegs[i] = keyReg, valueReg
 	}
 
@@ -2171,17 +2649,31 @@ func (c *Compiler) compileTypedMapLiteral(b *blockBuilder, literal MapLiteral, k
 
 	keyRegs := make([]int, len(literal.Entries))
 	valueRegs := make([]int, len(literal.Entries))
+	unreachable := false
 	for i, entry := range literal.Entries {
-		keyReg, err := c.compileValueAs(b, entry.Key, kind.Params[0])
+		var keyReg, valueReg int
+		var err error
+		if unreachable {
+			keyReg, err = c.compileDeadValueAs(b, entry.Key, kind.Params[0])
+		} else {
+			keyReg, err = c.compileValueAs(b, entry.Key, kind.Params[0])
+		}
 		if err != nil {
 			return 0, fmt.Errorf("%w: map key", err)
 		}
 
-		valueReg, err := c.compileValueAs(b, entry.Value, kind.Params[1])
+		if unreachable || b.isNever(keyReg) {
+			valueReg, err = c.compileDeadValueAs(b, entry.Value, kind.Params[1])
+		} else {
+			valueReg, err = c.compileValueAs(b, entry.Value, kind.Params[1])
+		}
 		if err != nil {
 			return 0, fmt.Errorf("%w: map value", err)
 		}
 
+		if b.isNever(keyReg) || b.isNever(valueReg) {
+			unreachable = true
+		}
 		keyRegs[i], valueRegs[i] = keyReg, valueReg
 	}
 
@@ -2191,8 +2683,23 @@ func (c *Compiler) compileTypedMapLiteral(b *blockBuilder, literal MapLiteral, k
 func (b *blockBuilder) emitMap(kind ir.KindInfo, keyRegs []int, valueRegs []int) int {
 	mapReg := b.declareRegister(ir.Value{Kind: kind})
 	b.addInstruction(ir.MakeInstructionMapNew(mapReg))
+	unreachable := false
 	for i := range keyRegs {
+		if b.isNever(keyRegs[i]) || b.isNever(valueRegs[i]) {
+			unreachable = true
+		}
 		b.addInstruction(ir.MakeInstructionMapSet(mapReg, keyRegs[i], valueRegs[i]))
+	}
+	if unreachable {
+		b.markNever(mapReg)
+		for _, reg := range keyRegs {
+			b.consumeInFlight(reg)
+		}
+		for _, reg := range valueRegs {
+			b.consumeInFlight(reg)
+		}
+	} else {
+		b.transferInFlight(append(keyRegs, valueRegs...), mapReg)
 	}
 
 	return mapReg
@@ -2248,6 +2755,7 @@ func (c *Compiler) compileMapGet(b *blockBuilder, mapReg int, keyExpr Expr) (int
 	if err != nil {
 		return 0, fmt.Errorf("%w: map key", err)
 	}
+	unreachable := b.isNever(mapReg) || b.isNever(keyReg)
 
 	valueKind := mapKind.Params[1]
 	resultKind := withUnionMember(valueKind, ir.MakeKindNone())
@@ -2277,6 +2785,9 @@ func (c *Compiler) compileMapGet(b *blockBuilder, mapReg int, keyExpr Expr) (int
 	}
 	b.addInstruction(ir.MakeInstructionCopy(resultReg, missingReg))
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	if unreachable {
+		b.markNever(resultReg)
+	}
 	return resultReg, nil
 }
 
@@ -2328,12 +2839,22 @@ func (c *Compiler) compileTypedListLiteral(b *blockBuilder, literal ListLiteral,
 	}
 
 	regNums := make([]int, len(literal.Values))
+	unreachable := false
 	for i, value := range literal.Values {
-		reg, err := c.compileValueAs(b, value, kind.Params[0])
+		var reg int
+		var err error
+		if unreachable {
+			reg, err = c.compileDeadValueAs(b, value, kind.Params[0])
+		} else {
+			reg, err = c.compileValueAs(b, value, kind.Params[0])
+		}
 		if err != nil {
 			return 0, err
 		}
 		regNums[i] = reg
+		if !unreachable && b.isNever(reg) {
+			unreachable = true
+		}
 	}
 
 	return b.emitList(kind, regNums), nil
@@ -2342,8 +2863,20 @@ func (c *Compiler) compileTypedListLiteral(b *blockBuilder, literal ListLiteral,
 func (b *blockBuilder) emitList(kind ir.KindInfo, regNums []int) int {
 	listReg := b.declareRegister(ir.Value{Kind: kind})
 	b.addInstruction(ir.MakeInstructionListNew(listReg))
+	unreachable := false
 	for _, reg := range regNums {
+		if b.isNever(reg) {
+			unreachable = true
+		}
 		b.addInstruction(ir.MakeInstructionListAdd(listReg, reg))
+	}
+	if unreachable {
+		b.markNever(listReg)
+		for _, reg := range regNums {
+			b.consumeInFlight(reg)
+		}
+	} else {
+		b.transferInFlight(regNums, listReg)
 	}
 
 	return listReg
@@ -2356,13 +2889,23 @@ func (c *Compiler) compileTupleLiteral(b *blockBuilder, tuple TupleLiteral) (int
 
 	regNums := make([]int, len(tuple.Values))
 	subKinds := make([]ir.KindInfo, len(tuple.Values))
+	unreachable := false
 	for i, value := range tuple.Values {
-		reg, err := c.compileExpr(b, value)
+		var reg int
+		var err error
+		if unreachable {
+			reg, err = c.compileDeadExpr(b, value)
+		} else {
+			reg, err = c.compileExpr(b, value)
+		}
 		if err != nil {
 			return 0, err
 		}
 		regNums[i] = reg
 		subKinds[i] = b.getRegisterKind(reg)
+		if !unreachable && b.isNever(reg) {
+			unreachable = true
+		}
 	}
 
 	return b.emitTuple(ir.MakeKindTuple(subKinds), regNums), nil
@@ -2374,12 +2917,22 @@ func (c *Compiler) compileTypedTupleLiteral(b *blockBuilder, tuple TupleLiteral,
 	}
 
 	regNums := make([]int, len(tuple.Values))
+	unreachable := false
 	for i, value := range tuple.Values {
-		reg, err := c.compileValueAs(b, value, kind.Params[i])
+		var reg int
+		var err error
+		if unreachable {
+			reg, err = c.compileDeadValueAs(b, value, kind.Params[i])
+		} else {
+			reg, err = c.compileValueAs(b, value, kind.Params[i])
+		}
 		if err != nil {
 			return 0, err
 		}
 		regNums[i] = reg
+		if !unreachable && b.isNever(reg) {
+			unreachable = true
+		}
 	}
 
 	return b.emitTuple(kind, regNums), nil
@@ -2388,9 +2941,21 @@ func (c *Compiler) compileTypedTupleLiteral(b *blockBuilder, tuple TupleLiteral,
 func (b *blockBuilder) emitTuple(kind ir.KindInfo, regNums []int) int {
 	tupleReg := b.declareRegister(ir.Value{Kind: kind})
 	b.addInstruction(ir.MakeInstructionTupleNew(tupleReg))
+	unreachable := false
 	for i, reg := range regNums {
+		if b.isNever(reg) {
+			unreachable = true
+		}
 		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
 		b.addInstruction(ir.MakeInstructionTupleSet(tupleReg, indexReg, reg))
+	}
+	if unreachable {
+		b.markNever(tupleReg)
+		for _, reg := range regNums {
+			b.consumeInFlight(reg)
+		}
+	} else {
+		b.transferInFlight(regNums, tupleReg)
 	}
 
 	return tupleReg
@@ -2400,6 +2965,15 @@ func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
 	targetReg, err := c.compileExpr(b, index.Target)
 	if err != nil {
 		return 0, err
+	}
+
+	// A target that never completes has no usable operand kind; reachability checks
+	// must not reject the operation, but the index expression is still checked.
+	if b.isNever(targetReg) {
+		if _, err := c.compileDeadExpr(b, index.Index); err != nil {
+			return 0, err
+		}
+		return b.declareNever(ir.MakeKindNone()), nil
 	}
 
 	targetKind := b.getRegisterKind(targetReg)
@@ -2414,7 +2988,11 @@ func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
 			return 0, err
 		}
 
-		resultReg := b.declareRegister(ir.Value{Kind: elementKind(targetKind)})
+		resultKind := elementKind(targetKind)
+		if b.isNever(indexReg) {
+			return b.declareNever(resultKind), nil
+		}
+		resultReg := b.declareRegister(ir.Value{Kind: resultKind})
 		b.addInstruction(ir.MakeInstructionListGet(targetReg, resultReg, indexReg))
 		return resultReg, nil
 	case ir.Kind_String:
@@ -2423,16 +3001,27 @@ func (c *Compiler) compileIndex(b *blockBuilder, index Index) (int, error) {
 			return 0, err
 		}
 
+		if b.isNever(indexReg) {
+			return b.declareNever(ir.MakeKindString()), nil
+		}
 		resultReg := b.declareRegister(ir.MakeValueString(""))
 		b.addInstruction(ir.MakeInstructionStrGet(targetReg, resultReg, indexReg))
 		return resultReg, nil
 	case ir.Kind_Tuple:
-		i, err := tupleIndex(targetKind, index.Index)
+		indexReg, err := c.compileExpr(b, index.Index)
 		if err != nil {
 			return 0, err
 		}
 
-		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
+		if b.isNever(indexReg) {
+			return b.declareNever(ir.MakeKindNone()), nil
+		}
+
+		i, err := tupleIndex(targetKind, index.Index)
+		if err != nil {
+			return 0, err
+		}
+		indexReg = b.declareRegister(ir.MakeValueNumber(float64(i)))
 		resultReg := b.declareRegister(ir.Value{Kind: targetKind.Params[i]})
 		b.addInstruction(ir.MakeInstructionTupleGet(targetReg, resultReg, indexReg))
 		return resultReg, nil
@@ -2450,26 +3039,51 @@ func (c *Compiler) compileSlice(b *blockBuilder, slice Slice) (int, error) {
 	}
 
 	targetKind := b.getRegisterKind(targetReg)
-	if isLinearKind(targetKind) {
-		return 0, fmt.Errorf("%w: slice", shared.ErrRoutineOperation)
+	targetNever := b.isNever(targetReg)
+	if !targetNever {
+		if isLinearKind(targetKind) {
+			return 0, fmt.Errorf("%w: slice", shared.ErrRoutineOperation)
+		}
+
+		if targetKind.KindType != ir.Kind_List && targetKind.KindType != ir.Kind_String {
+			return 0, fmt.Errorf("%w: %T", shared.ErrNotSliceable, slice.Target)
+		}
 	}
 
-	if targetKind.KindType != ir.Kind_List && targetKind.KindType != ir.Kind_String {
-		return 0, fmt.Errorf("%w: %T", shared.ErrNotSliceable, slice.Target)
+	var fromReg int
+	if targetNever {
+		fromReg, err = c.compileDeadExpr(b, slice.From)
+	} else {
+		fromReg, err = c.compileExpr(b, slice.From)
 	}
-
-	fromReg, err := c.compileExpr(b, slice.From)
 	if err != nil {
 		return 0, err
 	}
 
-	toReg, err := c.compileExpr(b, slice.To)
+	var toReg int
+	if targetNever || b.isNever(fromReg) {
+		toReg, err = c.compileDeadExpr(b, slice.To)
+	} else {
+		toReg, err = c.compileExpr(b, slice.To)
+	}
 	if err != nil {
 		return 0, err
 	}
 
-	if b.getRegisterKind(fromReg).KindType != ir.Kind_Number || b.getRegisterKind(toReg).KindType != ir.Kind_Number {
+	if targetNever {
+		if targetKind.KindType == ir.Kind_List || targetKind.KindType == ir.Kind_String {
+			return b.declareNever(targetKind), nil
+		}
+		return b.declareNever(ir.MakeKindNone()), nil
+	}
+
+	if !b.isNever(fromReg) && b.getRegisterKind(fromReg).KindType != ir.Kind_Number ||
+		!b.isNever(toReg) && b.getRegisterKind(toReg).KindType != ir.Kind_Number {
 		return 0, shared.ErrSliceBoundNotNumber
+	}
+
+	if b.isNever(fromReg) || b.isNever(toReg) {
+		return b.declareNever(targetKind), nil
 	}
 
 	resultReg := b.declareRegister(ir.Value{Kind: targetKind})
@@ -2517,7 +3131,16 @@ func (c *Compiler) compileAssignSet(b *blockBuilder, slot Expr, value Expr) (int
 		return 0, err
 	}
 
-	return c.compileSet(b, slot, valueReg)
+	resultReg, err := c.compileSet(b, slot, valueReg)
+	if err != nil {
+		return 0, err
+	}
+
+	if b.isNever(valueReg) || b.isNever(resultReg) {
+		return b.declareNever(b.getRegisterKind(resultReg)), nil
+	}
+
+	return resultReg, nil
 }
 
 func assignableKind(b *blockBuilder, target Expr) (ir.KindInfo, error) {
@@ -2598,19 +3221,34 @@ func (c *Compiler) compileSet(b *blockBuilder, slot Expr, valueReg int) (int, er
 		return 0, fmt.Errorf("%w: %T", shared.ErrInvalidAssignment, slot)
 	}
 
-	containerReg, err := c.compileExpr(b, container)
+	var containerReg int
+	var err error
+	if b.isNever(valueReg) {
+		containerReg, err = c.compileDeadExpr(b, container)
+	} else {
+		containerReg, err = c.compileExpr(b, container)
+	}
+	if err != nil {
+		return 0, err
+	}
+	unreachable := b.isNever(containerReg)
+
+	switch t := slot.(type) {
+	case Index:
+		var indexUnreachable bool
+		indexUnreachable, err = c.compileIndexStore(b, t, containerReg, valueReg)
+		unreachable = unreachable || indexUnreachable
+	case FieldAccess:
+		var fieldUnreachable bool
+		fieldUnreachable, err = c.compileFieldStore(b, t, containerReg, valueReg)
+		unreachable = unreachable || fieldUnreachable
+	}
 	if err != nil {
 		return 0, err
 	}
 
-	switch t := slot.(type) {
-	case Index:
-		err = c.compileIndexStore(b, t, containerReg, valueReg)
-	case FieldAccess:
-		err = c.compileFieldStore(b, t, containerReg, valueReg)
-	}
-	if err != nil {
-		return 0, err
+	if unreachable {
+		return b.declareNever(b.getRegisterKind(containerReg)), nil
 	}
 
 	switch container.(type) {
@@ -2627,80 +3265,111 @@ func (c *Compiler) compileSet(b *blockBuilder, slot Expr, valueReg int) (int, er
 	return containerReg, nil
 }
 
-func (c *Compiler) compileIndexStore(b *blockBuilder, slot Index, containerReg int, valueReg int) error {
+func (c *Compiler) compileIndexStore(b *blockBuilder, slot Index, containerReg int, valueReg int) (bool, error) {
 	containerKind := b.getRegisterKind(containerReg)
+	unreachable := b.isNever(containerReg) || b.isNever(valueReg)
 	switch containerKind.KindType {
 	case ir.Kind_Map:
 		elementReg, err := b.convertToKind(containerKind.Params[1], valueReg)
 		if err != nil {
-			return shared.ErrRegisterNotMapValueKind
+			return false, shared.ErrRegisterNotMapValueKind
 		}
 
-		keyReg, err := c.compileValueAs(b, slot.Index, containerKind.Params[0])
+		var keyReg int
+		if unreachable {
+			keyReg, err = c.compileDeadValueAs(b, slot.Index, containerKind.Params[0])
+		} else {
+			keyReg, err = c.compileValueAs(b, slot.Index, containerKind.Params[0])
+		}
 		if err != nil {
-			return fmt.Errorf("%w: map key", err)
+			return false, fmt.Errorf("%w: map key", err)
 		}
 
+		if unreachable || b.isNever(keyReg) {
+			return true, nil
+		}
 		b.addInstruction(ir.MakeInstructionMapSet(containerReg, keyReg, elementReg))
-		return nil
+		return false, nil
 	case ir.Kind_List:
 		elementReg, err := b.convertToKind(containerKind.Params[0], valueReg)
 		if err != nil {
-			return shared.ErrRegisterNotListKind
+			return false, shared.ErrRegisterNotListKind
 		}
 
-		indexReg, err := c.compileExpr(b, slot.Index)
+		var indexReg int
+		if unreachable {
+			indexReg, err = c.compileDeadExpr(b, slot.Index)
+		} else {
+			indexReg, err = c.compileExpr(b, slot.Index)
+		}
 		if err != nil {
-			return err
+			return false, err
 		}
 
+		if unreachable || b.isNever(indexReg) {
+			return true, nil
+		}
 		b.addInstruction(ir.MakeInstructionListSet(containerReg, indexReg, elementReg))
-		return nil
+		return false, nil
 	case ir.Kind_String:
 		elementReg, err := b.convertToKind(containerKind, valueReg)
 		if err != nil {
-			return shared.ErrRegisterNotString
+			return false, shared.ErrRegisterNotString
 		}
 
-		indexReg, err := c.compileExpr(b, slot.Index)
+		var indexReg int
+		if unreachable {
+			indexReg, err = c.compileDeadExpr(b, slot.Index)
+		} else {
+			indexReg, err = c.compileExpr(b, slot.Index)
+		}
 		if err != nil {
-			return err
+			return false, err
 		}
 
+		if unreachable || b.isNever(indexReg) {
+			return true, nil
+		}
 		b.addInstruction(ir.MakeInstructionStrSet(containerReg, indexReg, elementReg))
-		return nil
+		return false, nil
 	case ir.Kind_Tuple:
 		i, err := tupleIndex(containerKind, slot.Index)
 		if err != nil {
-			return err
+			return false, err
 		}
 
 		elementReg, err := b.convertToKind(containerKind.Params[i], valueReg)
 		if err != nil {
-			return fmt.Errorf("%w: index %d", shared.ErrRegisterNotTupleKind, i)
+			return false, fmt.Errorf("%w: index %d", shared.ErrRegisterNotTupleKind, i)
 		}
 
+		if unreachable {
+			return true, nil
+		}
 		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i)))
 		b.addInstruction(ir.MakeInstructionTupleSet(containerReg, indexReg, elementReg))
-		return nil
+		return false, nil
 	}
 
-	return fmt.Errorf("%w: %T", shared.ErrNotIndexable, slot.Target)
+	return false, fmt.Errorf("%w: %T", shared.ErrNotIndexable, slot.Target)
 }
 
-func (c *Compiler) compileFieldStore(b *blockBuilder, slot FieldAccess, containerReg int, valueReg int) error {
+func (c *Compiler) compileFieldStore(b *blockBuilder, slot FieldAccess, containerReg int, valueReg int) (bool, error) {
 	fieldIndex, fieldKind, err := b.accessField(b.getRegisterKind(containerReg), slot.Field)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	fieldReg, err := b.convertToKind(fieldKind, valueReg)
 	if err != nil {
-		return fmt.Errorf("%w: field %s", err, slot.Field)
+		return false, fmt.Errorf("%w: field %s", err, slot.Field)
 	}
 
+	if b.isNever(containerReg) || b.isNever(valueReg) {
+		return true, nil
+	}
 	b.addInstruction(ir.MakeInstructionRecordSet(containerReg, fieldIndex, fieldReg))
-	return nil
+	return false, nil
 }
 
 func (c *Compiler) compileMatchSubject(b *blockBuilder, match Match) (int, ir.KindInfo, error) {
@@ -2713,29 +3382,116 @@ func (c *Compiler) compileMatchSubject(b *blockBuilder, match Match) (int, ir.Ki
 		return 0, ir.KindInfo{}, err
 	}
 
-	if isLinearKind(b.getRegisterKind(subjectReg)) {
+	if !b.isNever(subjectReg) && isLinearKind(b.getRegisterKind(subjectReg)) {
 		return 0, ir.KindInfo{}, fmt.Errorf("%w: match", shared.ErrRoutineOperation)
 	}
 
 	return subjectReg, b.getRegisterKind(subjectReg), nil
 }
 
-func (c *Compiler) compileMatchArmEntry(b *blockBuilder, arm MatchArm, subjectReg int, nextLabel int) (err error) {
+func (c *Compiler) compileMatchArmEntry(b *blockBuilder, arm MatchArm, subjectReg int, nextLabel int) (never bool, err error) {
 	defer func() { err = shared.AtPosition(err, arm.Position) }()
 
 	if arm.Default {
-		return nil
+		return false, nil
 	}
 
 	condReg, err := c.compileMatchCondition(b, arm, subjectReg)
 	if err != nil {
-		return err
+		return false, err
+	}
+
+	if b.isNever(condReg) {
+		return true, nil
 	}
 
 	bodyLabel := b.newLabel()
 	b.addInstruction(ir.MakeInstructionJumpIf(condReg, bodyLabel, nextLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
-	return nil
+	return false, nil
+}
+
+func (c *Compiler) compileDeadMatchArmCondition(b *blockBuilder, arm MatchArm) (err error) {
+	defer func() { err = shared.AtPosition(err, arm.Position) }()
+	b.dead++
+	defer func() { b.dead-- }()
+
+	if arm.Default {
+		return nil
+	}
+
+	if arm.Type != nil {
+		_, err := b.resolveType(*arm.Type)
+		return err
+	}
+
+	if access, ok := arm.Pattern.(FieldAccess); ok {
+		if _, _, isEnumCase, err := b.resolveEnumCase(access); err != nil || !isEnumCase {
+			return errors.Join(shared.ErrMatchInvalidPattern, err)
+		}
+	}
+
+	_, err = c.compileExpr(b, arm.Pattern)
+	return err
+}
+
+func (c *Compiler) compileDeadMatchArmBody(b *blockBuilder, arm MatchArm) (err error) {
+	defer func() { err = shared.AtPosition(err, arm.Position) }()
+	b.dead++
+	defer func() { b.dead-- }()
+
+	if arm.Type == nil {
+		_, err := c.compileExpr(b, arm.Body)
+		return err
+	}
+
+	armKind, err := b.resolveType(*arm.Type)
+	if err != nil {
+		return err
+	}
+
+	bindingReg := b.declareNever(armKind)
+	b.pushScope()
+	if err := b.declareBinding(arm.Binding, bindingReg); err != nil {
+		b.popScope()
+		return err
+	}
+	_, err = c.compileExpr(b, arm.Body)
+	if err == nil {
+		err = b.checkScopeRoutines()
+	}
+	b.popScope()
+	return err
+}
+
+func (c *Compiler) compileDeadMatch(b *blockBuilder, match Match, subjectKind ir.KindInfo) (int, error) {
+	routinesBefore := b.snapshotRoutines()
+	inFlightBefore := b.snapshotInFlight()
+	for _, arm := range match.Arms {
+		b.restoreRoutines(routinesBefore)
+		b.restoreInFlight(inFlightBefore)
+		if err := c.compileDeadMatchArmCondition(b, arm); err != nil {
+			b.restoreRoutines(routinesBefore)
+			b.restoreInFlight(inFlightBefore)
+			return 0, err
+		}
+		if err := c.compileDeadMatchArmBody(b, arm); err != nil {
+			b.restoreRoutines(routinesBefore)
+			b.restoreInFlight(inFlightBefore)
+			return 0, err
+		}
+	}
+	b.restoreRoutines(routinesBefore)
+	b.restoreInFlight(inFlightBefore)
+
+	if err := checkRedundantArms(b, match, subjectKind); err != nil {
+		return 0, err
+	}
+	if !isMatchExhaustive(b, match, subjectKind) {
+		return 0, shared.ErrMatchNotExhaustive
+	}
+
+	return b.declareNever(subjectKind), nil
 }
 
 func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
@@ -2743,20 +3499,52 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if subjectReg != -1 && b.isNever(subjectReg) {
+		return c.compileDeadMatch(b, match, subjectKind)
+	}
 
 	neverReg := -1
 	var armRegs, armLabels []int
 	var resultKind ir.KindInfo
 	routinesBefore := b.snapshotRoutines()
+	inFlightBefore := b.snapshotInFlight()
 	routinesAfter := routinesBefore
+	inFlightAfter := inFlightBefore
+	deadArms := false
 	for _, arm := range match.Arms {
+		if deadArms {
+			if err := c.compileDeadMatchArmCondition(b, arm); err != nil {
+				return 0, err
+			}
+			if err := c.compileDeadMatchArmBody(b, arm); err != nil {
+				return 0, err
+			}
+			continue
+		}
+
 		b.restoreRoutines(routinesBefore)
+		b.restoreInFlight(inFlightBefore)
 		nextLabel := b.newLabel()
-		if err := c.compileMatchArmEntry(b, arm, subjectReg, nextLabel); err != nil {
+		condNever, err := c.compileMatchArmEntry(b, arm, subjectReg, nextLabel)
+		if err != nil {
 			return 0, err
 		}
 
-		if !maps.Equal(b.liveRoutines, routinesBefore) {
+		if condNever {
+			// A guard that never completes stops fallthrough: its body and every later arm are unreachable.
+			if err := c.compileDeadMatchArmBody(b, arm); err != nil {
+				return 0, err
+			}
+			neverKind := ir.MakeKindNone()
+			if subjectReg != -1 {
+				neverKind = subjectKind
+			}
+			neverReg = b.declareNever(neverKind)
+			deadArms = true
+			continue
+		}
+
+		if b.dead == 0 && (!maps.Equal(b.liveRoutines, routinesBefore) || !maps.Equal(b.inFlightRoutines, inFlightBefore)) {
 			return 0, shared.ErrRoutineMaybeWaited
 		}
 
@@ -2771,9 +3559,13 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 			continue
 		}
 
+		if isLinearKind(b.getRegisterKind(bodyReg)) {
+			b.consumeInFlight(bodyReg)
+		}
 		if len(armRegs) == 0 {
 			routinesAfter = b.snapshotRoutines()
-		} else if !maps.Equal(b.liveRoutines, routinesAfter) {
+			inFlightAfter = b.snapshotInFlight()
+		} else if b.dead == 0 && (!maps.Equal(b.liveRoutines, routinesAfter) || !maps.Equal(b.inFlightRoutines, inFlightAfter)) {
 			return 0, shared.ErrRoutineMaybeWaited
 		}
 
@@ -2790,7 +3582,10 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 		b.addInstruction(ir.MakeInstructionLineLabel(nextLabel))
 	}
 	b.addInstruction(ir.MakeInstructionUnreachable())
-	b.restoreRoutines(routinesAfter)
+	if !deadArms || len(armRegs) != 0 {
+		b.restoreRoutines(routinesAfter)
+		b.restoreInFlight(inFlightAfter)
+	}
 
 	resultReg := -1
 	if len(armRegs) != 0 {
@@ -2805,6 +3600,7 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 			return 0, err
 		}
 		b.addInstruction(ir.MakeInstructionCopy(resultReg, convertedReg))
+		b.consumeInFlight(convertedReg)
 		b.addInstruction(ir.MakeInstructionJump(endLabel))
 	}
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
@@ -2821,6 +3617,7 @@ func (c *Compiler) compileMatch(b *blockBuilder, match Match) (int, error) {
 		return neverReg, nil
 	}
 
+	b.markInFlight(resultReg)
 	return resultReg, nil
 }
 
@@ -2829,18 +3626,48 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 	if err != nil {
 		return ir.KindInfo{}, 0, err
 	}
+	if subjectReg != -1 && b.isNever(subjectReg) {
+		if _, err := c.compileDeadMatch(b, match, subjectKind); err != nil {
+			return ir.KindInfo{}, 0, err
+		}
+		return b.block.ResultKind, b.declareNever(b.block.ResultKind), nil
+	}
 
 	hasResult := false
 	neverReg := -1
 	routinesBefore := b.snapshotRoutines()
+	inFlightBefore := b.snapshotInFlight()
+	deadArms := false
 	for _, arm := range match.Arms {
+		if deadArms {
+			if err := c.compileDeadMatchArmCondition(b, arm); err != nil {
+				return ir.KindInfo{}, 0, err
+			}
+			if err := c.compileDeadMatchArmBody(b, arm); err != nil {
+				return ir.KindInfo{}, 0, err
+			}
+			continue
+		}
+
 		b.restoreRoutines(routinesBefore)
+		b.restoreInFlight(inFlightBefore)
 		nextLabel := b.newLabel()
-		if err := c.compileMatchArmEntry(b, arm, subjectReg, nextLabel); err != nil {
+		condNever, err := c.compileMatchArmEntry(b, arm, subjectReg, nextLabel)
+		if err != nil {
 			return ir.KindInfo{}, 0, err
 		}
 
-		if !maps.Equal(b.liveRoutines, routinesBefore) {
+		if condNever {
+			// A guard that never completes stops fallthrough: its body and every later arm are unreachable.
+			if err := c.compileDeadMatchArmBody(b, arm); err != nil {
+				return ir.KindInfo{}, 0, err
+			}
+			neverReg = b.declareNever(b.block.ResultKind)
+			deadArms = true
+			continue
+		}
+
+		if b.dead == 0 && (!maps.Equal(b.liveRoutines, routinesBefore) || !maps.Equal(b.inFlightRoutines, inFlightBefore)) {
 			return ir.KindInfo{}, 0, shared.ErrRoutineMaybeWaited
 		}
 
@@ -2867,6 +3694,7 @@ func (c *Compiler) compileTailMatch(b *blockBuilder, match Match) (ir.KindInfo, 
 	}
 	b.addInstruction(ir.MakeInstructionUnreachable())
 	b.liveRoutines = nil
+	b.inFlightRoutines = nil
 
 	if err := checkRedundantArms(b, match, subjectKind); err != nil {
 		return ir.KindInfo{}, 0, err
@@ -2900,10 +3728,17 @@ func (c *Compiler) compileMatchCondition(b *blockBuilder, arm MatchArm, subjectR
 	}
 
 	if subjectReg == -1 {
+		if b.isNever(patternReg) {
+			return b.declareNever(ir.MakeKindBool()), nil
+		}
 		if b.getRegisterKind(patternReg).KindType != ir.Kind_Bool {
 			return 0, shared.ErrMatchGuardNotBool
 		}
 		return patternReg, nil
+	}
+
+	if b.isNever(patternReg) {
+		return b.declareNever(ir.MakeKindBool()), nil
 	}
 
 	if !ir.IsSameKind(b.getRegisterKind(subjectReg), b.getRegisterKind(patternReg)) {
@@ -3104,14 +3939,53 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	}
 
 	listKind := b.getRegisterKind(listReg)
-	if isLinearKind(listKind) {
-		return 0, fmt.Errorf("%w: each", shared.ErrRoutineOperation)
+	listNever := b.isNever(listReg)
+	if !listNever {
+		if isLinearKind(listKind) {
+			return 0, fmt.Errorf("%w: each", shared.ErrRoutineOperation)
+		}
+
+		switch listKind.KindType {
+		case ir.Kind_List, ir.Kind_Error, ir.Kind_String, ir.Kind_Map:
+		default:
+			return 0, shared.ErrEachNotIterable
+		}
 	}
 
-	switch listKind.KindType {
-	case ir.Kind_List, ir.Kind_Error, ir.Kind_String, ir.Kind_Map:
-	default:
-		return 0, shared.ErrEachNotIterable
+	if listNever {
+		indexValue, elementValue := ir.MakeValueNumber(0), ir.MakeValueNone()
+		switch listKind.KindType {
+		case ir.Kind_List, ir.Kind_Error, ir.Kind_String:
+			elementValue = ir.Value{Kind: elementKind(listKind)}
+		case ir.Kind_Map:
+			indexValue, elementValue = ir.Value{Kind: listKind.Params[0]}, ir.Value{Kind: listKind.Params[1]}
+		}
+		indexReg := b.declareNever(indexValue.Kind)
+		valueReg := b.declareNever(elementValue.Kind)
+		ranReg, trueReg := b.declareEachRan()
+		lastReg := b.recordEachIteration(ranReg, trueReg, valueReg)
+		endLabel := b.newLabel()
+		routinesBefore := b.snapshotRoutines()
+		inFlightBefore := b.snapshotInFlight()
+		b.pushScope()
+		if err := b.declareBinding(each.Index, indexReg); err != nil {
+			return 0, err
+		}
+		if err := b.declareBinding(each.Value, valueReg); err != nil {
+			return 0, err
+		}
+		b.deadBody++
+		_, err := c.compileEachBody(b, each.Body, endLabel, false)
+		b.deadBody--
+		if err != nil {
+			b.restoreRoutines(routinesBefore)
+			b.restoreInFlight(inFlightBefore)
+			return 0, err
+		}
+		b.restoreRoutines(routinesBefore)
+		b.restoreInFlight(inFlightBefore)
+		b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+		return b.declareNever(b.getRegisterKind(lastReg)), nil
 	}
 
 	counterReg := b.declareRegister(ir.MakeValueNumber(0))
@@ -3237,13 +4111,43 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 		return 0, err
 	}
 
-	toReg, err := c.compileExpr(b, each.To)
+	// A range that never starts never evaluates its end or its body.
+	var toReg int
+	if b.isNever(fromReg) {
+		toReg, err = c.compileDeadExpr(b, each.To)
+	} else {
+		toReg, err = c.compileExpr(b, each.To)
+	}
 	if err != nil {
 		return 0, err
 	}
 
-	if b.getRegisterKind(fromReg).KindType != ir.Kind_Number || b.getRegisterKind(toReg).KindType != ir.Kind_Number {
+	if !b.isNever(fromReg) && b.getRegisterKind(fromReg).KindType != ir.Kind_Number ||
+		!b.isNever(toReg) && b.getRegisterKind(toReg).KindType != ir.Kind_Number {
 		return 0, shared.ErrEachRangeNotNumber
+	}
+
+	if b.isNever(fromReg) || b.isNever(toReg) {
+		valueReg := b.declareNever(ir.MakeKindNumber())
+		endLabel := b.newLabel()
+		routinesBefore := b.snapshotRoutines()
+		inFlightBefore := b.snapshotInFlight()
+		b.pushScope()
+		if err := b.declareBinding(each.Value, valueReg); err != nil {
+			return 0, err
+		}
+		b.deadBody++
+		_, err := c.compileEachBody(b, each.Body, endLabel, false)
+		b.deadBody--
+		if err != nil {
+			b.restoreRoutines(routinesBefore)
+			b.restoreInFlight(inFlightBefore)
+			return 0, err
+		}
+		b.restoreRoutines(routinesBefore)
+		b.restoreInFlight(inFlightBefore)
+		b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+		return b.declareNever(ir.MakeKindNone()), nil
 	}
 
 	counterReg := b.declareRegister(ir.MakeValueNumber(0))
@@ -3292,12 +4196,16 @@ func (c *Compiler) compileWhile(b *blockBuilder, while While) (int, error) {
 
 	// A condition that cannot complete makes the whole loop unable to complete, so nothing repeats.
 	// The body is still compiled for scope and routine validation, but it has no backedge to preserve routines for,
-	// and it never runs, so it must not change the routine ownership seen by surrounding code.
+	// and it never runs, so it must not change the routine ownership seen by surrounding code or owe routines of its own.
 	if b.isNever(conditionReg) {
 		deadBodyRoutines := b.snapshotRoutines()
+		deadBodyInFlight := b.snapshotInFlight()
 		b.pushScope()
+		b.deadBody++
 		_, err := c.compileEachBody(b, while.Body, endLabel, false)
+		b.deadBody--
 		b.restoreRoutines(deadBodyRoutines)
+		b.restoreInFlight(deadBodyInFlight)
 		if err != nil {
 			return 0, err
 		}
@@ -3324,6 +4232,7 @@ func (c *Compiler) compileWhile(b *blockBuilder, while While) (int, error) {
 // A condition that cannot complete is returned as a never register; it never runs again, so it need not restore routines.
 func (c *Compiler) compileWhileCondition(b *blockBuilder, condition Expr) (int, error) {
 	liveBefore := b.snapshotRoutines()
+	inFlightBefore := b.snapshotInFlight()
 	conditionReg, err := c.compileExpr(b, condition)
 	if err != nil {
 		return 0, err
@@ -3333,13 +4242,13 @@ func (c *Compiler) compileWhileCondition(b *blockBuilder, condition Expr) (int, 
 		return conditionReg, nil
 	}
 
-	if err := b.checkConditionRoutines(liveBefore); err != nil {
-		return 0, err
-	}
-
 	conditionKind := b.getRegisterKind(conditionReg)
 	if isLinearKind(conditionKind) {
 		return 0, fmt.Errorf("%w: while", shared.ErrRoutineOperation)
+	}
+
+	if err := b.checkConditionRoutines(liveBefore, inFlightBefore); err != nil {
+		return 0, err
 	}
 
 	if conditionKind.KindType != ir.Kind_Bool {
@@ -3435,6 +4344,27 @@ func checkOperatorKinds(operator tokenType, leftKind ir.KindInfo, rightKind ir.K
 	return nil
 }
 
+func operationResultKind(operator tokenType, leftKind ir.KindInfo, rightKind ir.KindInfo) ir.KindInfo {
+	switch operator {
+	case TokenType_Plus, TokenType_Hyphen, TokenType_Asterisk, TokenType_ForwardSlash,
+		TokenType_DoubleForwardSlash, TokenType_Percent, TokenType_Caret, TokenType_DoublePercent:
+		return ir.MakeKindNumber()
+	case TokenType_Concat:
+		if leftKind.KindType == ir.Kind_Error || rightKind.KindType == ir.Kind_Error {
+			return ir.MakeKindError()
+		}
+		if leftKind.KindType == ir.Kind_List {
+			return leftKind
+		}
+		if rightKind.KindType == ir.Kind_List {
+			return rightKind
+		}
+		return ir.MakeKindString()
+	default:
+		return ir.MakeKindBool()
+	}
+}
+
 func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, error) {
 	if operation.OperatorType == TokenType_And || operation.OperatorType == TokenType_Or {
 		return c.compileLogicalOperation(b, operation)
@@ -3450,17 +4380,29 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	if err != nil {
 		return 0, err
 	}
+	leftNever := b.isNever(left)
 
-	right, err := c.compileExpr(b, operation.Right)
+	var right int
+	if leftNever {
+		right, err = c.compileDeadExpr(b, operation.Right)
+	} else {
+		right, err = c.compileExpr(b, operation.Right)
+	}
 	if err != nil {
 		return 0, err
 	}
+	rightNever := b.isNever(right)
+	operandNever := leftNever || rightNever
 
-	if b.isNever(left) {
+	if leftNever && rightNever {
+		return b.declareNever(operationResultKind(operation.OperatorType, b.getRegisterKind(left), b.getRegisterKind(right))), nil
+	}
+
+	if leftNever {
 		left = b.declareNever(b.getRegisterKind(right))
 	}
 
-	if b.isNever(right) {
+	if rightNever {
 		right = b.declareNever(b.getRegisterKind(left))
 	}
 
@@ -3473,17 +4415,31 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	isLeftError := b.getRegisterKind(left).KindType == ir.Kind_Error
 	isRightError := b.getRegisterKind(right).KindType == ir.Kind_Error
 	if operation.OperatorType == TokenType_Concat && (isLeftError || isRightError) {
-		return c.compileErrorConcat(b, left, right)
+		resultReg, err := c.compileErrorConcat(b, left, right)
+		if err != nil {
+			return 0, err
+		}
+		if operandNever {
+			b.markNever(resultReg)
+		}
+		return resultReg, nil
 	}
 
 	if isLeftError && isRightError {
 		switch operation.OperatorType {
 		case TokenType_DoubleEqual:
-			return c.compileErrorIs(b, left, right), nil
+			resultReg := c.compileErrorIs(b, left, right)
+			if operandNever {
+				b.markNever(resultReg)
+			}
+			return resultReg, nil
 		case TokenType_NotEqual:
 			isReg := c.compileErrorIs(b, left, right)
 			notReg := b.declareRegister(ir.MakeValueBool(false))
 			b.addInstruction(ir.MakeInstructionNot(notReg, isReg))
+			if operandNever {
+				b.markNever(notReg)
+			}
 			return notReg, nil
 		}
 	}
@@ -3556,6 +4512,9 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 	}
 
 	b.addInstruction(instr)
+	if operandNever {
+		b.markNever(instr.Param1)
+	}
 	return instr.Param1, nil
 }
 
@@ -3590,14 +4549,28 @@ func (c *Compiler) compileListLiteralConcat(b *blockBuilder, operation Operation
 		if literalRegs, err = c.compileListLiteralValues(b, leftLiteral); err != nil {
 			return 0, err
 		}
-		if otherReg, err = c.compileExpr(b, operation.Right); err != nil {
+		if slices.ContainsFunc(literalRegs, b.isNever) {
+			otherReg, err = c.compileDeadExpr(b, operation.Right)
+		} else {
+			otherReg, err = c.compileExpr(b, operation.Right)
+		}
+		if err != nil {
 			return 0, err
 		}
 	} else {
 		if otherReg, err = c.compileExpr(b, operation.Left); err != nil {
 			return 0, err
 		}
-		if literalRegs, err = c.compileListLiteralValues(b, operation.Right.(ListLiteral)); err != nil {
+		if b.isNever(otherReg) {
+			var deadRegs []int
+			b.dead++
+			deadRegs, err = c.compileListLiteralValues(b, operation.Right.(ListLiteral))
+			b.dead--
+			literalRegs = deadRegs
+		} else {
+			literalRegs, err = c.compileListLiteralValues(b, operation.Right.(ListLiteral))
+		}
+		if err != nil {
 			return 0, err
 		}
 	}
@@ -3632,12 +4605,22 @@ func (c *Compiler) compileListLiteralConcat(b *blockBuilder, operation Operation
 
 func (c *Compiler) compileListLiteralValues(b *blockBuilder, literal ListLiteral) ([]int, error) {
 	regNums := make([]int, len(literal.Values))
+	unreachable := false
 	for i, value := range literal.Values {
-		reg, err := c.compileExpr(b, value)
+		var reg int
+		var err error
+		if unreachable {
+			reg, err = c.compileDeadExpr(b, value)
+		} else {
+			reg, err = c.compileExpr(b, value)
+		}
 		if err != nil {
 			return nil, err
 		}
 		regNums[i] = reg
+		if !unreachable && b.isNever(reg) {
+			unreachable = true
+		}
 	}
 
 	return regNums, nil
@@ -3674,6 +4657,13 @@ func (c *Compiler) compileListConcat(b *blockBuilder, leftReg int, rightReg int)
 	b.addInstruction(ir.MakeInstructionAdd(counterReg, counterReg, oneReg))
 	b.addInstruction(ir.MakeInstructionJump(loopLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	if b.isNever(leftReg) || b.isNever(rightReg) {
+		b.markNever(resultReg)
+		b.consumeInFlight(leftReg)
+		b.consumeInFlight(rightReg)
+	} else {
+		b.transferInFlight([]int{leftReg, rightReg}, resultReg)
+	}
 	return resultReg, nil
 }
 
@@ -3682,8 +4672,9 @@ func (c *Compiler) compileLogicalOperation(b *blockBuilder, operation Operation)
 	if err != nil {
 		return 0, err
 	}
+	leftNever := b.isNever(left)
 
-	if b.isNever(left) {
+	if leftNever {
 		left = b.declareNever(ir.MakeValueBool(false).Kind)
 	}
 
@@ -3703,17 +4694,24 @@ func (c *Compiler) compileLogicalOperation(b *blockBuilder, operation Operation)
 	b.addInstruction(ir.MakeInstructionLineLabel(rightLabel))
 
 	routinesBefore := b.snapshotRoutines()
-	right, err := c.compileExpr(b, operation.Right)
+	inFlightBefore := b.snapshotInFlight()
+	var right int
+	if leftNever {
+		right, err = c.compileDeadExpr(b, operation.Right)
+	} else {
+		right, err = c.compileExpr(b, operation.Right)
+	}
 	if err != nil {
 		return 0, err
 	}
 
-	if !maps.Equal(b.liveRoutines, routinesBefore) {
-		return 0, shared.ErrRoutineMaybeWaited
-	}
-
 	if b.isNever(right) {
+		// The right side never falls through; only the short-circuited path reaches after the operation.
+		b.restoreRoutines(routinesBefore)
+		b.restoreInFlight(inFlightBefore)
 		right = b.declareNever(ir.MakeValueBool(false).Kind)
+	} else if b.dead == 0 && (!maps.Equal(b.liveRoutines, routinesBefore) || !maps.Equal(b.inFlightRoutines, inFlightBefore)) {
+		return 0, shared.ErrRoutineMaybeWaited
 	}
 
 	if b.getRegisterKind(right).KindType != ir.Kind_Bool {
@@ -3722,6 +4720,9 @@ func (c *Compiler) compileLogicalOperation(b *blockBuilder, operation Operation)
 
 	b.addInstruction(ir.MakeInstructionCopy(resultReg, right))
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	if leftNever {
+		b.markNever(resultReg)
+	}
 	return resultReg, nil
 }
 
@@ -3730,8 +4731,9 @@ func (c *Compiler) compileNot(b *blockBuilder, not Not) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	valueNever := b.isNever(valueReg)
 
-	if b.isNever(valueReg) {
+	if valueNever {
 		valueReg = b.declareNever(ir.MakeValueBool(false).Kind)
 	}
 
@@ -3741,5 +4743,8 @@ func (c *Compiler) compileNot(b *blockBuilder, not Not) (int, error) {
 
 	resultReg := b.declareRegister(ir.MakeValueBool(false))
 	b.addInstruction(ir.MakeInstructionNot(resultReg, valueReg))
+	if valueNever {
+		b.markNever(resultReg)
+	}
 	return resultReg, nil
 }

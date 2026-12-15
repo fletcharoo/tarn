@@ -791,6 +791,291 @@ func Test_Compile_whileMatchesInterpreter(t *testing.T) {
 			`,
 			expected: runResult{stdout: "8\n"},
 		},
+		"logical_right_exits_after_wait": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number>, b bool -> number> = [
+					b and (wait(h); 1!)
+					wait(h)
+				]
+				h1 = spawn double(2)
+				a = f(h1, false)
+				h2 = spawn double(3)
+				b = f(h2, true)
+				(tostring(a)..","..tostring(b)):sys.println()
+			`,
+			expected: runResult{stdout: "4,1\n"},
+		},
+		"while_body_exits_after_wait": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number>, b bool -> number> = [
+					while b [wait(h)!]
+					wait(h)
+				]
+				h1 = spawn double(2)
+				a = f(h1, false)
+				h2 = spawn double(3)
+				b = f(h2, true)
+				(tostring(a)..","..tostring(b)):sys.println()
+			`,
+			expected: runResult{stdout: "4,6\n"},
+		},
+		"while_body_branch_exits_after_wait": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				f function<h routine<number>, b bool -> number> = [
+					while b [
+						match b [
+							true wait(h)!
+							false none
+						]
+					]
+					wait(h)
+				]
+				h1 = spawn double(2)
+				a = f(h1, false)
+				h2 = spawn double(3)
+				b = f(h2, true)
+				(tostring(a)..","..tostring(b)):sys.println()
+			`,
+			expected: runResult{stdout: "4,6\n"},
+		},
+		"routine_mutable_reassigned_in_call_arg": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					h mutable = spawn double(2)
+					consume(h, (h = spawn double(3); wait(h); 42))
+				]
+				tostring(f()):sys.println()
+			`,
+			expected: runResult{stdout: "46\n"},
+		},
+		"routine_mutable_reuse_in_loop_arg": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					h mutable = spawn double(2)
+					consume(h, (each i in 1 to 3 [h = spawn double(3); wait(h); break]; 5))
+				]
+				tostring(f()):sys.println()
+			`,
+			expected: runResult{stdout: "9\n"},
+		},
+		"while_condition_exit_body_routine": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					while 1! [h = spawn double(2)]
+					0
+				]
+				tostring(f()):sys.println()
+			`,
+			expected: runResult{stdout: "1\n"},
+		},
+		"each_range_start_exit_body_routine": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					each i in 1! to 3 [h = spawn double(2)]
+					0
+				]
+				tostring(f()):sys.println()
+			`,
+			expected: runResult{stdout: "1\n"},
+		},
+		"break_exit_with_in_flight_routine": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				consume function<h routine<number>, n number -> number> = [wait(h) + n]
+				f function<-> number> = [
+					h mutable = spawn double(2)
+					consume(h, (each i in 1 to 3 [break?]; 5))
+				]
+				tostring(f()):sys.println()
+			`,
+			expected: runResult{stdout: "9\n"},
+		},
+		"generic_never_args": {
+			body: `
+				same function<a *T, b *T -> *T> = [a]
+				ignore function<x *T -> number> = [1]
+				f function<-> number> = [
+					same(1!, 2!)
+				]
+				g function<-> number> = [
+					ignore(1!)
+				]
+				(tostring(f())..","..tostring(g())):sys.println()
+			`,
+			expected: runResult{stdout: "1,1\n"},
+		},
+		"context_parenthesized_record_exit": {
+			body: `
+				point record = [x number = 1]
+				f function<-> point or error> = [({x = 1})!]
+				tostring(match f() [
+					p point p.x
+					e error 0
+				]):sys.println()
+			`,
+			expected: runResult{stdout: "1\n"},
+		},
+		"success_propagate_success_and_error_branches": {
+			body: `
+				errBad error = "bad"
+				source function<ok bool -> number or error> = [
+					match ok [
+						true 7
+						false errBad
+					]
+				]
+				f function<ok bool -> number or error> = [
+					e = source(ok)!
+					e
+				]
+				show function<ok bool -> string> = [
+					match f(ok) [
+						n number "ok:"..tostring(n)
+						e error "err:"..tostring(e)
+					]
+				]
+				(show(true).."|"..show(false)):sys.println()
+			`,
+			expected: runResult{stdout: "ok:7|err:bad\n"},
+		},
+		"success_propagate_plain_literal": {
+			body: `
+				f function<-> number or error> = [
+					1!
+					"ignored"
+				]
+				match f() [
+					n number tostring(n)
+					e error "err"
+				]:sys.println()
+			`,
+			expected: runResult{stdout: "1\n"},
+		},
+		"success_propagate_non_error_union": {
+			body: `
+				pick function<which number -> number or string> = [
+					v number or string = match which [
+						0 1
+						_ "hi"
+					]
+					v!
+				]
+				show function<which number -> string> = [
+					match pick(which) [
+						n number tostring(n)
+						s string s
+					]
+				]
+				(show(0).."|"..show(1)):sys.println()
+			`,
+			expected: runResult{stdout: "1|hi\n"},
+		},
+		"success_propagate_none": {
+			body: `
+				errBad error = "bad"
+				source function<ok bool -> none or error> = [
+					match ok [
+						true none
+						false errBad
+					]
+				]
+				f function<ok bool -> none or error> = [
+					e = source(ok)!
+					e
+				]
+				show function<ok bool -> string> = [
+					match f(ok) [
+						z none "nothing"
+						e error "err:"..tostring(e)
+					]
+				]
+				(show(true).."|"..show(false)):sys.println()
+			`,
+			expected: runResult{stdout: "nothing|err:bad\n"},
+		},
+		"success_propagate_error_continuation": {
+			body: `
+				errBad error = "bad"
+				f function<-> string> = [
+					e = errBad!
+					"caught:"..tostring(e)
+				]
+				g function<-> error> = [errBad!]
+				(f().."|"..tostring(g())):sys.println()
+			`,
+			expected: runResult{stdout: "caught:bad|bad\n"},
+		},
+		"success_propagate_nearest_function": {
+			body: `
+				errBad error = "bad"
+				inner function<ok bool -> number or error> = [
+					match ok [
+						true 5!
+						false errBad
+					]
+				]
+				outer function<ok bool -> string> = [
+					match inner(ok) [
+						n number "got:"..tostring(n)
+						e error "err:"..tostring(e)
+					]
+				]
+				(outer(true).."|"..outer(false)):sys.println()
+			`,
+			expected: runResult{stdout: "got:5|err:bad\n"},
+		},
+		"success_propagate_evaluates_once": {
+			body: `
+				calls mutable = 0
+				errBad error = "bad"
+				source function<ok bool -> number or error> = [
+					calls = calls + 1
+					match ok [
+						true 7
+						false errBad
+					]
+				]
+				f function<ok bool -> number or error> = [
+					v = source(ok)!
+					v
+				]
+				show function<ok bool -> string> = [
+					match f(ok) [
+						n number tostring(n)
+						e error "err:"..tostring(e)
+					]
+				]
+				(show(true).."|"..show(false).."|"..tostring(calls)):sys.println()
+			`,
+			expected: runResult{stdout: "7|err:bad|2\n"},
+		},
+		"success_propagate_first_success_fallback": {
+			body: `
+				parse function<s string -> number or error> = [tonumber(s)]
+				firstNumber function<a string, b string -> number or error> = [
+					first = parse(a)!
+					second = parse(b)!
+					second
+				]
+				show function<a string, b string -> string> = [
+					match firstNumber(a, b) [
+						n number "got:"..tostring(n)
+						e error "err:"..tostring(e)
+					]
+				]
+				(show("abc", "42").."|"..show("abc", "xyz")):sys.println()
+			`,
+			expected: runResult{stdout: "got:42|err:invalid number: xyz\n"},
+		},
 	}
 
 	for name, tc := range testCases {

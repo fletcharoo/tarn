@@ -67,6 +67,203 @@ func Test_Parser_While(t *testing.T) {
 	}
 }
 
+func Test_Parser_SuccessPropagate(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected Expr
+	}{
+		"standalone_bang": {
+			input: "x!",
+			expected: SuccessPropagate{
+				Position: shared.Position{Line: 1, Column: 2},
+				Value:    VariableReturn{Position: shared.Position{Line: 1, Column: 1}, Label: "x"},
+			},
+		},
+		"bang_after_call": {
+			input: "f(x)!",
+			expected: SuccessPropagate{
+				Position: shared.Position{Line: 1, Column: 5},
+				Value: Call{
+					Position: shared.Position{Line: 1, Column: 1},
+					Target:   VariableReturn{Position: shared.Position{Line: 1, Column: 1}, Label: "f"},
+					Args:     []Expr{VariableReturn{Position: shared.Position{Line: 1, Column: 3}, Label: "x"}},
+				},
+			},
+		},
+		"bang_before_call": {
+			input: "x!()",
+			expected: Call{
+				Position: shared.Position{Line: 1, Column: 1},
+				Target: SuccessPropagate{
+					Position: shared.Position{Line: 1, Column: 2},
+					Value:    VariableReturn{Position: shared.Position{Line: 1, Column: 1}, Label: "x"},
+				},
+			},
+		},
+		"bang_chain": {
+			input: "x!!",
+			expected: SuccessPropagate{
+				Position: shared.Position{Line: 1, Column: 3},
+				Value: SuccessPropagate{
+					Position: shared.Position{Line: 1, Column: 2},
+					Value:    VariableReturn{Position: shared.Position{Line: 1, Column: 1}, Label: "x"},
+				},
+			},
+		},
+		"bang_then_question": {
+			input: "x!?",
+			expected: ErrorPropagate{
+				Position: shared.Position{Line: 1, Column: 3},
+				Value: SuccessPropagate{
+					Position: shared.Position{Line: 1, Column: 2},
+					Value:    VariableReturn{Position: shared.Position{Line: 1, Column: 1}, Label: "x"},
+				},
+			},
+		},
+		"question_then_bang": {
+			input: "x?!",
+			expected: SuccessPropagate{
+				Position: shared.Position{Line: 1, Column: 3},
+				Value: ErrorPropagate{
+					Position: shared.Position{Line: 1, Column: 2},
+					Value:    VariableReturn{Position: shared.Position{Line: 1, Column: 1}, Label: "x"},
+				},
+			},
+		},
+		"bang_around_field_access": {
+			input: "x!.y!",
+			expected: SuccessPropagate{
+				Position: shared.Position{Line: 1, Column: 5},
+				Value: FieldAccess{
+					Position: shared.Position{Line: 1, Column: 3},
+					Target: SuccessPropagate{
+						Position: shared.Position{Line: 1, Column: 2},
+						Value:    VariableReturn{Position: shared.Position{Line: 1, Column: 1}, Label: "x"},
+					},
+					Field: "y",
+				},
+			},
+		},
+		"bang_after_pipe": {
+			input: "x:f()!",
+			expected: SuccessPropagate{
+				Position: shared.Position{Line: 1, Column: 6},
+				Value: Call{
+					Position: shared.Position{Line: 1, Column: 3},
+					Target:   VariableReturn{Position: shared.Position{Line: 1, Column: 3}, Label: "f"},
+					Args:     []Expr{VariableReturn{Position: shared.Position{Line: 1, Column: 1}, Label: "x"}},
+				},
+			},
+		},
+		"bang_in_parentheses": {
+			input: "(x!)!",
+			expected: SuccessPropagate{
+				Position: shared.Position{Line: 1, Column: 5},
+				Value: BlockEval{
+					Position: shared.Position{Line: 1, Column: 1},
+					Expressions: []Expr{
+						SuccessPropagate{
+							Position: shared.Position{Line: 1, Column: 3},
+							Value:    VariableReturn{Position: shared.Position{Line: 1, Column: 2}, Label: "x"},
+						},
+					},
+				},
+			},
+		},
+		"bang_under_not": {
+			input: "not x!",
+			expected: Not{
+				Position: shared.Position{Line: 1, Column: 1},
+				Value: SuccessPropagate{
+					Position: shared.Position{Line: 1, Column: 6},
+					Value:    VariableReturn{Position: shared.Position{Line: 1, Column: 5}, Label: "x"},
+				},
+			},
+		},
+		"not_equal_still_compares": {
+			input: "a != b",
+			expected: Operation{
+				Position:     shared.Position{Line: 1, Column: 3},
+				OperatorType: TokenType_NotEqual,
+				Left:         VariableReturn{Position: shared.Position{Line: 1, Column: 1}, Label: "a"},
+				Right:        VariableReturn{Position: shared.Position{Line: 1, Column: 6}, Label: "b"},
+			},
+		},
+		"bang_then_not_equal": {
+			input: "a!!=b",
+			expected: Operation{
+				Position:     shared.Position{Line: 1, Column: 3},
+				OperatorType: TokenType_NotEqual,
+				Left: SuccessPropagate{
+					Position: shared.Position{Line: 1, Column: 2},
+					Value:    VariableReturn{Position: shared.Position{Line: 1, Column: 1}, Label: "a"},
+				},
+				Right: VariableReturn{Position: shared.Position{Line: 1, Column: 5}, Label: "b"},
+			},
+		},
+		"bang_positions_across_lines": {
+			input: "x!\n\ty!",
+			expected: SuccessPropagate{
+				Position: shared.Position{Line: 2, Column: 3},
+				Value:    VariableReturn{Position: shared.Position{Line: 2, Column: 2}, Label: "y"},
+			},
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			block, err := Parse(NewLexer(tc.input))
+			require.NoError(t, err)
+			require.NotEmpty(t, block.Expressions)
+			assert.Equal(t, tc.expected, block.Expressions[len(block.Expressions)-1])
+		})
+	}
+}
+
+func Test_Parser_SuccessPropagateMalformed(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected error
+		position shared.Position
+	}{
+		"prefix_bang": {
+			input:    "!x",
+			expected: shared.ErrUnexpectedToken,
+			position: shared.Position{Line: 1, Column: 1},
+		},
+		"lone_bang": {
+			input:    "!",
+			expected: shared.ErrUnexpectedToken,
+			position: shared.Position{Line: 1, Column: 1},
+		},
+		"bang_before_operator": {
+			input:    "! = 1",
+			expected: shared.ErrUnexpectedToken,
+			position: shared.Position{Line: 1, Column: 1},
+		},
+		"bang_assignment": {
+			input:    "x! = 1",
+			expected: shared.ErrInvalidAssignment,
+			position: shared.Position{Line: 1, Column: 7},
+		},
+		"missing_not_equal_operand": {
+			input:    "x != ",
+			expected: shared.ErrUnexpectedToken,
+			position: shared.Position{Line: 1, Column: 6},
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse(NewLexer(tc.input))
+			require.ErrorIs(t, err, tc.expected)
+			var positioned shared.PositionError
+			require.True(t, errors.As(err, &positioned))
+			assert.Equal(t, tc.position, positioned.Position)
+		})
+	}
+}
+
 func Test_Parser_WhileMalformed(t *testing.T) {
 	testCases := map[string]struct {
 		input    string

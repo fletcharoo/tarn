@@ -25,7 +25,7 @@ import (
 // enumDef    = LABEL "public"? "enum" "=" "[" NEWLINE? ( LABEL NEWLINE? )+ "]"
 // expression = unary ( operator unary )*
 // unary      = "not" unary | "spawn" postfix | postfix
-// postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget )*
+// postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget | "?" | "!" )*
 // pipeTarget = "match" "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
 //            | "each" binding "," binding "[" statements "]"
 //            | base ( ".(" expression ")" | "." LABEL | "(" NEWLINE? args? ")" )*
@@ -64,6 +64,8 @@ import (
 // "%(" in a string splits it into STRING_PART, expression and STRING_END, and "a%(x)b" is "a" .. tostring(x) .. "b".
 // Operators have no precedence; they apply left to right.
 // "not" applies only to the unary after it, so "not a == b" is "(not a) == b".
+// "?" and "!" are postfix and chain left to right, so "x?!" is "!" applied to "x?".
+// "!=" is one token, never "!" then "=", so "a != b" compares and "a! = b" is an invalid assignment.
 // "==" and "!=" deeply compare two values of the same kind. A value containing a function can't be compared.
 // "<", "<=", ">" and ">=" compare two numbers.
 // "and" and "or" take two bools and short-circuit: the right side is only evaluated if the left side doesn't decide the result.
@@ -676,6 +678,11 @@ func (p *Parser) parsePostfix() Expr {
 
 		if p.match(TokenType_Question) {
 			expr = ErrorPropagate{Position: position, Value: expr}
+			continue
+		}
+
+		if p.match(TokenType_Bang) {
+			expr = SuccessPropagate{Position: position, Value: expr}
 			continue
 		}
 
