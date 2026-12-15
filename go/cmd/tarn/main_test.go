@@ -174,8 +174,8 @@ func Test_Execute(t *testing.T) {
 					`,
 				"g.tarn": `
 					point public record = [
-						x number = 7
-						y number = 1
+						x public number = 7
+						y public number = 1
 					]
 					`,
 			},
@@ -188,7 +188,7 @@ func Test_Execute(t *testing.T) {
 					p g.point = {y = 2}
 					p.x + p.y
 					`,
-				"g.tarn": `point public record = [x number = 7 y number = 1]`,
+				"g.tarn": `point public record = [x public number = 7 y public number = 1]`,
 			},
 			expected: 9,
 		},
@@ -199,7 +199,7 @@ func Test_Execute(t *testing.T) {
 					g.sum({y = 2})
 					`,
 				"g.tarn": `
-					point public record = [x number = 7 y number = 1]
+					point public record = [x public number = 7 y public number = 1]
 					sum public function<p point -> number> = [p.x + p.y]
 					`,
 			},
@@ -215,7 +215,7 @@ func Test_Execute(t *testing.T) {
 					b = use "./b.tarn"
 					getX public function<p b.point -> number> = [p.x]
 					`,
-				"b.tarn": `point public record = [x number = 7 y number = 1]`,
+				"b.tarn": `point public record = [x public number = 7 y public number = 1]`,
 			},
 			expected: 7,
 		},
@@ -227,7 +227,7 @@ func Test_Execute(t *testing.T) {
 					b box
 					b.p.x
 					`,
-				"g.tarn": `point public record = [x number = 7]`,
+				"g.tarn": `point public record = [x public number = 7]`,
 			},
 			expected: 7,
 		},
@@ -242,7 +242,7 @@ func Test_Execute(t *testing.T) {
 					v point3
 					v.x + v.z
 					`,
-				"g.tarn": `point public record = [x number = 7]`,
+				"g.tarn": `point public record = [x public number = 7]`,
 			},
 			expected: 8,
 		},
@@ -256,7 +256,7 @@ func Test_Execute(t *testing.T) {
 						n number n
 					]
 					`,
-				"g.tarn": `point public record = [x number = 7]`,
+				"g.tarn": `point public record = [x public number = 7]`,
 			},
 			expected: 5,
 		},
@@ -267,7 +267,7 @@ func Test_Execute(t *testing.T) {
 					getX function<p g.point -> number> = [p.x]
 					getX({x = 3})
 					`,
-				"g.tarn": `point public record = [x number = 7]`,
+				"g.tarn": `point public record = [x public number = 7]`,
 			},
 			expected: 3,
 		},
@@ -279,7 +279,7 @@ func Test_Execute(t *testing.T) {
 					p.x + g.origin.x
 					`,
 				"g.tarn": `
-					point public record = [x number = 7]
+					point public record = [x public number = 7]
 					origin public point = {x = 1}
 					`,
 			},
@@ -398,7 +398,7 @@ func Test_Execute(t *testing.T) {
 					b.getX(a.origin)
 					`,
 				"a.tarn": `
-					point public record = [x number = 7]
+					point public record = [x public number = 7]
 					origin public point = {x = 6}
 					`,
 				"b.tarn": `
@@ -1338,4 +1338,407 @@ func Test_RunCommand_Stdout(t *testing.T) {
 	assert.Equal(t, 0, runCommand([]string{"run", filepath.Join(folder, "app", "main.tarn")}, &stdout, &stderr))
 	assert.Equal(t, "hello\n", stdout.String())
 	assert.Empty(t, stderr.String())
+}
+
+// userModule declares a record with one public and one private field.
+const userModule = `
+	user public record = [
+		name public string
+		hash string
+	]
+
+	make public function<name string, hash string -> user> = [
+		{name = name, hash = hash}
+	]
+
+	reveal public function<u user -> string> = [u.hash]
+	`
+
+func Test_Execute_RecordFields(t *testing.T) {
+	testCases := map[string]struct {
+		files    map[string]string
+		expected int
+	}{
+		"public_field_read": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					length(g.make("ann", "abc").name)
+					`,
+				"g.tarn": userModule,
+			},
+			expected: 3,
+		},
+		"public_field_assign_and_with": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					u mutable = g.make("ann", "abc")
+					u.name = "bo"
+					v = u with {name = "carol"}
+					match [
+						(u.name == "bo") and ((v.name == "carol") and (g.reveal(v) == "abc")) 1
+						_ 0
+					]
+					`,
+				"g.tarn": userModule,
+			},
+			expected: 1,
+		},
+		"literal_outside_module_uses_private_default": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					u g.user = {name = "cat"}
+					match [
+						(u.name == "cat") and (g.reveal(u) == "secret") 1
+						_ 0
+					]
+					`,
+				"g.tarn": `
+					user public record = [
+						name public string
+						hash string = "secret"
+					]
+					reveal public function<u user -> string> = [u.hash]
+					`,
+			},
+			expected: 1,
+		},
+		"declaration_outside_module_uses_private_zero_value": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					u g.user
+					length(g.reveal(u))
+					`,
+				"g.tarn": userModule,
+			},
+			expected: 0,
+		},
+		"equality_and_tostring_include_private_fields": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					a = g.make("ann", "x")
+					b = g.make("ann", "y")
+					match [
+						(a != b) and (tostring(a) == "user{name=\"ann\", hash=\"x\"}") 1
+						_ 0
+					]
+					`,
+				"g.tarn": userModule,
+			},
+			expected: 1,
+		},
+		"private_field_in_nested_function_of_owner": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					g.outer()
+					`,
+				"g.tarn": `
+					point record = [x number = 4]
+					outer public function<-> number> = [
+						inner function<-> number> = [
+							p mutable point
+							p.x = p.x + 1
+							p.x
+						]
+						inner()
+					]
+					`,
+			},
+			expected: 5,
+		},
+		"generic_checks_access_as_its_own_module": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					g.count({1, 2, 3})
+					`,
+				"g.tarn": `
+					box record = [size number]
+					count public function<xs list<*T> -> number> = [
+						b box = {size = length(xs)}
+						b.size
+					]
+					`,
+			},
+			expected: 3,
+		},
+		"private_recursive_record": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					g.build().value
+					`,
+				"g.tarn": `
+					node public record = [
+						value public number
+						children list<node>
+					]
+					build public function<-> node> = [
+						leaf node = {value = 1}
+						root node = {value = 2, children = {leaf}}
+						root
+					]
+					`,
+			},
+			expected: 2,
+		},
+		"same_named_records_form_a_union": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a.tarn"
+					b = use "./b.tarn"
+					v a.point or b.point = b.origin
+					match v [
+						p a.point 1
+						q b.point q.x
+					]
+					`,
+				"a.tarn": `
+					point public record = [x public number]
+					`,
+				"b.tarn": `
+					point public record = [x public number]
+					origin public point = {x = 2}
+					`,
+			},
+			expected: 2,
+		},
+		"embedded_public_fields_are_accessible": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					admin record = [
+						embed g.user
+						level number
+					]
+					a admin = {name = "bo", level = 3}
+					length(a.name) + a.level
+					`,
+				"g.tarn": userModule,
+			},
+			expected: 5,
+		},
+		"embedded_private_fields_are_copied": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					admin record = [embed g.user]
+					a admin
+					match [
+						tostring(a) == "admin{name=\"\", hash=\"secret\"}" 1
+						_ 0
+					]
+					`,
+				"g.tarn": `
+					user public record = [
+						name public string
+						hash string = "secret"
+					]
+					`,
+			},
+			expected: 1,
+		},
+		"embed_of_embed_keeps_public_fields": {
+			files: map[string]string{
+				"main.tarn": `
+					b = use "./b.tarn"
+					c record = [embed b.middle]
+					v c
+					v.x + v.y
+					`,
+				"a.tarn": `
+					base public record = [x public number = 1]
+					`,
+				"b.tarn": `
+					a = use "./a.tarn"
+					middle public record = [
+						embed a.base
+						y public number = 2
+					]
+					`,
+			},
+			expected: 3,
+		},
+		"embed_within_owner_keeps_access": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					g.read()
+					`,
+				"g.tarn": `
+					base record = [x number = 6]
+					wide record = [embed base]
+					read public function<-> number> = [
+						w wide
+						w.x
+					]
+					`,
+			},
+			expected: 6,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			actual, err := execute(fileSystem(tc.files), "main.tarn", nil, io.Discard, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
+func Test_Execute_RecordFieldErrors(t *testing.T) {
+	// withUser builds a program that runs body against userModule.
+	withUser := func(body string) map[string]string {
+		return map[string]string{
+			"main.tarn": "g = use \"./g.tarn\"\nu mutable = g.make(\"ann\", \"abc\")\n" + body + "\n0",
+			"g.tarn":    userModule,
+		}
+	}
+	nested := func(body string) map[string]string {
+		return map[string]string{
+			"main.tarn": "g = use \"./g.tarn\"\nv mutable g.outer\n" + body + "\n0",
+			"g.tarn": `
+				inner public record = [
+					x public number
+					secret number
+				]
+				outer public record = [
+					open public inner
+					closed inner
+					tags list<string>
+				]
+				`,
+		}
+	}
+
+	testCases := map[string]struct {
+		files    map[string]string
+		expected error
+		contains string
+	}{
+		"read": {
+			files:    withUser(`u.hash`),
+			expected: shared.ErrRecordFieldNotPublic,
+			contains: "record field is not public: hash",
+		},
+		"assign": {
+			files:    withUser(`u.hash = "x"`),
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"with": {
+			files:    withUser(`u with {hash = "x"}`),
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"literal": {
+			files:    withUser(`w g.user = {hash = "x"}`),
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"argument_literal": {
+			files:    withUser(`g.reveal({hash = "x"})`),
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"nested_read": {
+			files:    nested(`v.open.secret`),
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"nested_read_through_private": {
+			files:    nested(`v.closed.x`),
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"nested_assign_through_private": {
+			files:    nested(`v.closed.x = 1`),
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"nested_with_path": {
+			files:    nested(`v with {open.secret = 1}`),
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"index_assign_into_private": {
+			files:    nested(`v.tags.(0) = "a"`),
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"generic_reads_other_modules_private_field": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a.tarn"
+					0
+					`,
+				"a.tarn": `
+					g = use "./g.tarn"
+					peek public function<x *T -> string> = [
+						u g.user
+						u.hash
+					]
+					`,
+				"g.tarn": userModule,
+			},
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"embedder_reads_embedded_private_field": {
+			files:    withUser("admin record = [embed g.user]\na admin\na.hash"),
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"embedder_sets_embedded_private_field": {
+			files:    withUser("admin record = [embed g.user]\na admin = {hash = \"x\"}"),
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"same_shape_is_a_different_type": {
+			files:    withUser("user record = [\nname string\nhash string\n]\nm user = g.make(\"a\", \"b\")"),
+			expected: shared.ErrTypeMismatch,
+			contains: "expected record user, got record user (g.tarn)",
+		},
+		"same_shape_across_modules_is_a_different_type": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a.tarn"
+					b = use "./b.tarn"
+					p a.point = b.origin
+					0
+					`,
+				"a.tarn": `point public record = [x number]`,
+				"b.tarn": `
+					point public record = [x number]
+					origin public point = {x = 2}
+					`,
+			},
+			expected: shared.ErrTypeMismatch,
+			contains: "expected record point (a.tarn), got record point (b.tarn)",
+		},
+		"public_field_in_function_body": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					0
+					`,
+				"g.tarn": `
+					f public function<-> number> = [
+						p record = [x public number]
+						1
+					]
+					`,
+			},
+			expected: shared.ErrPublicNotModuleTopLevel,
+			contains: "p.x",
+		},
+		"public_mutable_field": {
+			files: map[string]string{
+				"main.tarn": "p record = [x public mutable number]\n0",
+			},
+			expected: shared.ErrRecordFieldMutable,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			_, err := execute(fileSystem(tc.files), "main.tarn", nil, io.Discard, io.Discard)
+			require.ErrorIs(t, err, tc.expected)
+			assert.Contains(t, err.Error(), tc.contains)
+		})
+	}
 }

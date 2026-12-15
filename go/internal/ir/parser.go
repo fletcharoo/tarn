@@ -13,7 +13,7 @@ type Parser struct {
 	buffer            *Token
 	lineLabelsCounter int
 	lineLabels        map[string]int
-	enclosingRecords  []string
+	enclosingRecords  []KindInfo
 }
 
 func (p *Parser) fail(err error, params ...any) {
@@ -572,23 +572,29 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 		return unionKind
 	case TokenType_RecordType:
 		p.expect(TokenType_LeftPointy, shared.ErrUnexpectedToken)
-		kindName := p.expect(TokenType_Identifier, shared.ErrUnexpectedToken).Value
+		recordKind := MakeKindRecord(p.expect(TokenType_Identifier, shared.ErrUnexpectedToken).Value, nil)
+		kindName := recordKind.KindName
+		recordKind.Module = p.parseModuleQualifier("")
 		if p.match(TokenType_RightPointy) {
-			if !slices.Contains(p.enclosingRecords, kindName) {
+			if !slices.ContainsFunc(p.enclosingRecords, func(enclosing KindInfo) bool {
+				return enclosing.KindName == kindName && enclosing.Module == recordKind.Module
+			}) {
 				p.fail(shared.ErrRecordUnknownReference, kindName)
 			}
-			return MakeKindRecord(kindName, nil)
+			return recordKind
 		}
 		p.expect(TokenType_EqualSign, shared.ErrUnexpectedToken)
-		p.enclosingRecords = append(p.enclosingRecords, kindName)
-		recordKind := MakeKindRecord(kindName, make([]KindInfo, 0))
+		p.enclosingRecords = append(p.enclosingRecords, recordKind)
+		recordKind.Params = make([]KindInfo, 0)
 		for !p.match(TokenType_RightPointy) {
 			fieldName := p.expect(TokenType_FieldLabel, shared.ErrUnexpectedToken).Value
 			if RecordFieldIndex(recordKind, fieldName) != -1 {
 				p.fail(shared.ErrRecordDuplicateField, fieldName)
 			}
+			fieldOwner := p.parseModuleQualifier(recordKind.Module)
 			field := p.parseKind(p.next().Type)
 			field.FieldName = fieldName
+			field.FieldOwner = fieldOwner
 			recordKind.Params = append(recordKind.Params, field)
 			p.match(TokenType_Comma)
 		}
@@ -596,7 +602,7 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 		if len(recordKind.Params) < 1 {
 			p.fail(shared.ErrRecordNoFields)
 		}
-		LinkRecordReferences(recordKind.Params, kindName, recordKind.Params, make(map[*KindInfo]bool))
+		LinkRecordReferences(recordKind.Params, recordKind, make(map[*KindInfo]bool))
 		if len(p.enclosingRecords) == 0 {
 			p.checkRecordsInhabited(recordKind, make(map[*KindInfo]bool))
 		}
@@ -636,11 +642,22 @@ func (p *Parser) parseKind(typ tokenType) KindInfo {
 	return KindInfo{}
 }
 
-func LinkRecordReferences(kinds []KindInfo, recordName string, recordFields []KindInfo, linked map[*KindInfo]bool) {
+// parseModuleQualifier reads the optional quoted module path after a record
+// name or field label.
+func (p *Parser) parseModuleQualifier(fallback string) string {
+	if !p.check(TokenType_StringLiteral) {
+		return fallback
+	}
+
+	return p.next().Value
+}
+
+// LinkRecordReferences points every by-name reference to record at its fields.
+func LinkRecordReferences(kinds []KindInfo, record KindInfo, linked map[*KindInfo]bool) {
 	for i := range kinds {
 		kind := &kinds[i]
-		if kind.KindType == Kind_Record && kind.KindName == recordName && len(kind.Params) == 0 {
-			kind.Params = recordFields
+		if kind.KindType == Kind_Record && kind.KindName == record.KindName && kind.Module == record.Module && len(kind.Params) == 0 {
+			kind.Params = record.Params
 			continue
 		}
 
@@ -651,7 +668,7 @@ func LinkRecordReferences(kinds []KindInfo, recordName string, recordFields []Ki
 			linked[identity] = true
 		}
 
-		LinkRecordReferences(kind.Params, recordName, recordFields, linked)
+		LinkRecordReferences(kind.Params, record, linked)
 	}
 }
 

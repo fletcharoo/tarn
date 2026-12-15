@@ -168,6 +168,7 @@ var (
 	ErrModuleBodyNotDeclaration = errors.New("module statement is not a declaration; a module file's top level can only declare variables, functions, errors, externs, records, and uses")
 	ErrModuleMemberNotFound     = errors.New("module has no member with this name")
 	ErrModuleMemberNotPublic    = errors.New("module member is not public")
+	ErrRecordFieldNotPublic     = errors.New("record field is not public")
 	ErrModuleNotValue           = errors.New("module can only be used to reach its public members, not as a value")
 	ErrLabelAlreadyDeclared     = errors.New("label is already declared")
 	ErrEntryResultNotNumber     = errors.New("entry file result is not a number; the result is the exit code")

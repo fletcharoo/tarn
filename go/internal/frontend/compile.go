@@ -19,7 +19,10 @@ type Compiler struct {
 	modules      map[string]*moduleInfo
 	moduleOrder  []*moduleInfo
 	imports      map[string]*moduleInfo
-	checking     int
+	// currentModule is the path of the module whose code is being compiled,
+	// "" for the entry file.
+	currentModule string
+	checking      int
 }
 
 type moduleInfo struct {
@@ -48,6 +51,7 @@ func CompileProgram(loaded LoadedProgram, externErrors map[string]shared.ExternE
 
 	b.scopes, b.typeScopes, b.hoistedRecords = nil, nil, nil
 	b.pushScope()
+	c.currentModule = ""
 	result, err := c.compileFile(b, loaded.Entry, nil)
 	if err != nil {
 		return ir.Program{}, err
@@ -74,6 +78,7 @@ func isUseModule(expr Expr) bool {
 
 func (c *Compiler) compileModule(b *blockBuilder, module File) error {
 	info := &moduleInfo{public: map[string]bool{}}
+	c.currentModule = module.Path
 	b.scopes, b.typeScopes, b.hoistedRecords = nil, nil, nil
 	b.pushScope()
 	if _, err := c.compileFile(b, module, info); err != nil {
@@ -170,9 +175,7 @@ func (c *Compiler) compileModuleStatement(b *blockBuilder, statement Expr, modul
 		return err
 	case RecordDefinition:
 		module.public[s.Label] = s.Public
-		s.Public = false
-		_, err := c.compileExpr(b, s)
-		return err
+		return c.defineRecord(b, s)
 	case EnumDefinition:
 		module.public[s.Label] = s.Public
 		s.Public = false
@@ -313,6 +316,22 @@ func (b *blockBuilder) rootDepth() int {
 		depth++
 	}
 	return depth
+}
+
+func (b *blockBuilder) currentModule() string {
+	compiler := b.root().compiler
+	if compiler == nil {
+		return ""
+	}
+
+	return compiler.currentModule
+}
+
+// makeRecordKind makes the kind of a record declared by the current module.
+func (b *blockBuilder) makeRecordKind(label string, fields []ir.KindInfo) ir.KindInfo {
+	kind := ir.MakeKindRecord(label, fields)
+	kind.Module = b.currentModule()
+	return kind
 }
 
 func (b *blockBuilder) importedModule(label string) (*moduleInfo, bool) {
@@ -490,6 +509,9 @@ func (b *blockBuilder) convertToKind(kind ir.KindInfo, valueReg int) (int, error
 	}
 
 	if !isUnionMember(kind, valueKind) {
+		if kind.KindType == ir.Kind_Record && valueKind.KindType == ir.Kind_Record {
+			return 0, fmt.Errorf("%w: expected %s, got %s", shared.ErrTypeMismatch, kindTypeName(kind), kindTypeName(valueKind))
+		}
 		return 0, shared.ErrTypeMismatch
 	}
 
@@ -725,6 +747,12 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err er
 	case RecordDefinition:
 		if e.Public {
 			return 0, fmt.Errorf("%w: %s", shared.ErrPublicNotModuleTopLevel, e.Label)
+		}
+		for _, field := range e.Fields {
+			if field.Public {
+				err := fmt.Errorf("%w: %s.%s", shared.ErrPublicNotModuleTopLevel, e.Label, field.Name)
+				return 0, shared.AtPosition(err, field.Position)
+			}
 		}
 		return 0, c.defineRecord(b, e)
 	case EnumDefinition:
@@ -1444,7 +1472,7 @@ func (c *Compiler) compileRecordLiteral(b *blockBuilder, literal RecordLiteral, 
 		}
 		setFields = append(setFields, field.Name)
 
-		fieldIndex, fieldKind, err := recordField(kind, field.Name)
+		fieldIndex, fieldKind, err := b.accessField(kind, field.Name)
 		if err != nil {
 			return 0, err
 		}
@@ -1471,7 +1499,23 @@ func recordField(recordKind ir.KindInfo, fieldName string) (int, ir.KindInfo, er
 	}
 
 	fieldKind := recordKind.Params[fieldIndex]
-	fieldKind.FieldName = ""
+	fieldKind.FieldName, fieldKind.FieldOwner, fieldKind.Public = "", "", false
+	return fieldIndex, fieldKind, nil
+}
+
+// accessField is recordField for code that names a field, which may only use a
+// field that is public or owned by the current module.
+func (b *blockBuilder) accessField(recordKind ir.KindInfo, fieldName string) (int, ir.KindInfo, error) {
+	fieldIndex, fieldKind, err := recordField(recordKind, fieldName)
+	if err != nil {
+		return 0, ir.KindInfo{}, err
+	}
+
+	field := recordKind.Params[fieldIndex]
+	if !field.Public && field.FieldOwner != b.currentModule() {
+		return 0, ir.KindInfo{}, fmt.Errorf("%w: %s", shared.ErrRecordFieldNotPublic, fieldName)
+	}
+
 	return fieldIndex, fieldKind, nil
 }
 
@@ -1536,7 +1580,7 @@ func (c *Compiler) compileFieldAccess(b *blockBuilder, access FieldAccess) (int,
 		return 0, err
 	}
 
-	fieldIndex, fieldKind, err := recordField(b.getRegisterKind(targetReg), access.Field)
+	fieldIndex, fieldKind, err := b.accessField(b.getRegisterKind(targetReg), access.Field)
 	if err != nil {
 		return 0, err
 	}
@@ -1586,7 +1630,7 @@ func overlappingWithPath(fields []RecordWithField) (string, bool) {
 }
 
 func (c *Compiler) compileFieldPathStore(b *blockBuilder, containerReg int, path []string, value Expr) error {
-	fieldIndex, fieldKind, err := recordField(b.getRegisterKind(containerReg), path[0])
+	fieldIndex, fieldKind, err := b.accessField(b.getRegisterKind(containerReg), path[0])
 	if err != nil {
 		return err
 	}
@@ -1816,7 +1860,7 @@ func (b *blockBuilder) hoistTypeKinds(exprs []Expr) error {
 		var kind ir.KindInfo
 		switch definition := expr.(type) {
 		case RecordDefinition:
-			label, kind = definition.Label, ir.MakeKindRecord(definition.Label, nil)
+			label, kind = definition.Label, b.makeRecordKind(definition.Label, nil)
 			records = append(records, definition)
 		case EnumDefinition:
 			label, kind = definition.Label, ir.MakeKindEnum(definition.Label, definition.Cases)
@@ -1843,17 +1887,17 @@ func (b *blockBuilder) hoistTypeKinds(exprs []Expr) error {
 			return err
 		}
 		recordFields[i] = fields
-		b.declareType(definition.Label, typeInfo{kind: ir.MakeKindRecord(definition.Label, fields)})
+		b.declareType(definition.Label, typeInfo{kind: b.makeRecordKind(definition.Label, fields)})
 	}
 
 	for i, definition := range records {
 		for _, fields := range recordFields {
-			ir.LinkRecordReferences(fields, definition.Label, recordFields[i], make(map[*ir.KindInfo]bool))
+			ir.LinkRecordReferences(fields, b.makeRecordKind(definition.Label, recordFields[i]), make(map[*ir.KindInfo]bool))
 		}
 	}
 
 	for i, definition := range records {
-		recordKind := ir.MakeKindRecord(definition.Label, recordFields[i])
+		recordKind := b.makeRecordKind(definition.Label, recordFields[i])
 		if !ir.IsInhabited(recordKind) {
 			return shared.AtPosition(fmt.Errorf("%w: %s", shared.ErrRecordNoBaseCase, definition.Label), definition.Position)
 		}
@@ -1876,7 +1920,7 @@ func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) er
 		if err != nil {
 			return err
 		}
-		recordKind = ir.MakeKindRecord(definition.Label, fields)
+		recordKind = b.makeRecordKind(definition.Label, fields)
 	}
 
 	defaultReg := b.declareRegister(ir.Value{Kind: recordKind})
@@ -1964,6 +2008,8 @@ func (b *blockBuilder) resolveRecordFieldKinds(field RecordField) (kinds []ir.Ki
 
 	if !field.Embedded {
 		kind.FieldName = field.Name
+		kind.FieldOwner = b.currentModule()
+		kind.Public = field.Public
 		return []ir.KindInfo{kind}, nil
 	}
 
@@ -2154,7 +2200,7 @@ func sortUnionMembers(members []ir.KindInfo) {
 
 func kindSortKey(kind ir.KindInfo) string {
 	if kind.KindType == ir.Kind_Record {
-		return fmt.Sprintf("{%d %s}", kind.KindType, kind.KindName)
+		return fmt.Sprintf("{%d %s %s}", kind.KindType, kind.KindName, kind.Module)
 	}
 
 	paramKeys := make([]string, len(kind.Params))
@@ -2518,7 +2564,7 @@ func assignableKind(b *blockBuilder, target Expr) (ir.KindInfo, error) {
 			return ir.KindInfo{}, err
 		}
 
-		_, fieldKind, err := recordField(containerKind, t.Field)
+		_, fieldKind, err := b.accessField(containerKind, t.Field)
 		return fieldKind, err
 	}
 
@@ -2637,7 +2683,7 @@ func (c *Compiler) compileIndexStore(b *blockBuilder, slot Index, containerReg i
 }
 
 func (c *Compiler) compileFieldStore(b *blockBuilder, slot FieldAccess, containerReg int, valueReg int) error {
-	fieldIndex, fieldKind, err := recordField(b.getRegisterKind(containerReg), slot.Field)
+	fieldIndex, fieldKind, err := b.accessField(b.getRegisterKind(containerReg), slot.Field)
 	if err != nil {
 		return err
 	}
@@ -3262,7 +3308,10 @@ func kindTypeName(kind ir.KindInfo) string {
 	case ir.Kind_Union:
 		return "union"
 	case ir.Kind_Record:
-		return "record"
+		if kind.Module != "" {
+			return fmt.Sprintf("record %s (%s)", kind.KindName, kind.Module)
+		}
+		return "record " + kind.KindName
 	case ir.Kind_Function:
 		return "function"
 	case ir.Kind_Error:

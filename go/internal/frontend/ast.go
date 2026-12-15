@@ -289,6 +289,7 @@ type RecordField struct {
 	Type     TypeAnnotation
 	Default  Expr
 	Embedded bool
+	Public   bool
 }
 
 type RecordLiteral struct {

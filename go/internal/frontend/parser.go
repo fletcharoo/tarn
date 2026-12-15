@@ -21,7 +21,7 @@ import (
 //            | expression ( "public"? "mutable"? type? "=" ( "extern" STRING | expression ) | "public"? "mutable"? type )?
 // destructure = target ( "," target )+ "=" expression
 // target     = "_" | LABEL "mutable"? type?
-// recordDef  = LABEL "public"? "record" "=" "[" NEWLINE? ( ( "embed" typeName | LABEL type ( "=" expression )? ) NEWLINE? )+ "]"
+// recordDef  = LABEL "public"? "record" "=" "[" NEWLINE? ( ( "embed" typeName | LABEL "public"? type ( "=" expression )? ) NEWLINE? )+ "]"
 // enumDef    = LABEL "public"? "enum" "=" "[" NEWLINE? ( LABEL NEWLINE? )+ "]"
 // expression = unary ( operator unary )*
 // unary      = "not" unary | "spawn" postfix | postfix
@@ -94,8 +94,10 @@ import (
 // A label names either a type or a variable, never both.
 // "extern" STRING is only valid as the value of a LABEL declared with a function type or error. STRING names the host function or error it refers to.
 // A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
+// A recordDef field is private to the module that declares it unless marked "public". A private field can't be read, assigned, or set in a record literal or "with" from another module.
+// A "public" field is only valid in a record declared at the top level of a module file.
 // A recordDef field's default is evaluated once where the record is defined.
-// A recordDef "embed" copies the named record's fields and defaults into the record where it appears. The copy is flat: there is no nested field, and the records are unrelated types.
+// A recordDef "embed" copies the named record's fields and defaults into the record where it appears. Each copied field keeps its visibility and stays owned by the module that declared it. The copy is flat: there is no nested field, and the records are unrelated types.
 // A field name can't repeat across a recordDef's own and "embed" fields.
 // A destructure assigns each value of a tuple to its target in order. The tuple's length must equal the number of targets.
 // A destructure LABEL target follows the same rules as assigning to a LABEL. A "_" target skips its value. A LABEL can't repeat across targets.
@@ -386,6 +388,7 @@ func (p *Parser) parseRecordFields() []RecordField {
 		}
 
 		name := p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value
+		public := p.match(TokenType_Public)
 		if p.check(TokenType_Mutable) {
 			p.fail(shared.ErrRecordFieldMutable, name)
 		}
@@ -398,6 +401,7 @@ func (p *Parser) parseRecordFields() []RecordField {
 			Position: start,
 			Name:     name,
 			Type:     p.parseType(),
+			Public:   public,
 		}
 		if p.match(TokenType_Equal) {
 			field.Default = p.parseExpression()

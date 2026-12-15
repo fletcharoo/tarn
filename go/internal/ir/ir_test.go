@@ -8995,3 +8995,83 @@ func Test_ir_RoutinePanic(t *testing.T) {
 	require.NoError(t, program.Validate())
 	assert.PanicsWithValue(t, shared.ProgramPanic{Message: "boom"}, func() { program.Run() })
 }
+
+func Test_ir_RecordModules(t *testing.T) {
+	input := `
+		start @0
+		  result record<point "a.tarn" = .x num, .y "b.tarn" str, .next list<record<point "a.tarn">>>
+		  local record<point "a.tarn" = .x num, .y "b.tarn" str, .next list<record<point "a.tarn">>>
+		  local union<record<point "a.tarn" = .x num>, record<point "b.tarn" = .x num>>
+		  exit %0
+		end
+	`
+
+	program, err := Parse(NewLexer(input))
+	require.NoError(t, err)
+	program.Preprocess()
+	require.NoError(t, program.Validate())
+
+	record := program.Blocks[0].Declarations[0].Kind
+	assert.Equal(t, "a.tarn", record.Module)
+	assert.Equal(t, "a.tarn", record.Params[0].FieldOwner)
+	assert.Equal(t, "b.tarn", record.Params[1].FieldOwner)
+	assert.Equal(t, record.Params, record.Params[2].Params[0].Params)
+
+	union := program.Blocks[0].Declarations[1].Kind
+	assert.False(t, IsSameKind(union.Params[0], union.Params[1]))
+}
+
+func Test_ir_IsSameKindRecordModules(t *testing.T) {
+	record := func(module, owner string, public bool) KindInfo {
+		field := MakeKindNumber()
+		field.FieldName, field.FieldOwner, field.Public = "x", owner, public
+		kind := MakeKindRecord("point", []KindInfo{field})
+		kind.Module = module
+		return kind
+	}
+
+	assert.True(t, IsSameKind(record("a", "a", false), record("a", "a", true)))
+	assert.False(t, IsSameKind(record("a", "a", false), record("b", "a", false)))
+	assert.False(t, IsSameKind(record("a", "a", false), record("a", "b", false)))
+}
+
+func Test_ir_RecordModuleErrors(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected error
+	}{
+		"back_reference_to_another_module": {
+			input: `
+				start @0
+				  result record<node "a.tarn" = .next list<record<node "b.tarn">>>
+				  local record<node "a.tarn" = .next list<record<node "b.tarn">>>
+				  exit %0
+				end
+			`,
+			expected: shared.ErrRecordUnknownReference,
+		},
+		"copy_between_modules": {
+			input: `
+				start @0
+				  result record<point "a.tarn" = .x num>
+				  local record<point "b.tarn" = .x num>
+				  local record<point "a.tarn" = .x num>
+				  copy %0 %1
+				  exit %0
+				end
+			`,
+			expected: shared.ErrRegistersNotSameKind,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			program, err := Parse(NewLexer(tc.input))
+			if err == nil {
+				program.Preprocess()
+				err = program.Validate()
+			}
+			require.ErrorIs(t, err, tc.expected)
+		})
+	}
+}

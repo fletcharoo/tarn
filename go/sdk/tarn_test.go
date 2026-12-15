@@ -9487,6 +9487,14 @@ func Test_Run_Error(t *testing.T) {
 			input:    `x public number; x`,
 			expected: shared.ErrPublicNotModuleTopLevel,
 		},
+		"public_record_field_in_entry": {
+			input:    `p record = [x public number]; 1`,
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"public_record_field_in_block": {
+			input:    `(p record = [x public number]; 1)`,
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
 		"public_record_in_entry": {
 			input:    `p public record = [x number]; 1`,
 			expected: shared.ErrPublicNotModuleTopLevel,

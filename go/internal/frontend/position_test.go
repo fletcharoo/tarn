@@ -178,6 +178,22 @@ func Test_ErrorPosition_Modules(t *testing.T) {
 			prefix:   "m.tarn:2:2: ",
 			expected: shared.ErrMapKeyKind,
 		},
+		"private_record_field": {
+			files: map[string]string{
+				"main.tarn": "m = use \"./m.tarn\"\np m.point\np.x",
+				"m.tarn":    `point public record = [x number]`,
+			},
+			prefix:   "main.tarn:3:2: ",
+			expected: shared.ErrRecordFieldNotPublic,
+		},
+		"public_field_in_block": {
+			files: map[string]string{
+				"main.tarn": `m = use "./m.tarn"; 1`,
+				"m.tarn":    "x public number = (\n\tp record = [y public number]\n\t1\n)",
+			},
+			prefix:   "m.tarn:2:14: ",
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
 		"module_not_found": {
 			files: map[string]string{
 				"main.tarn": "x = 1\nm = use \"./m.tarn\"",

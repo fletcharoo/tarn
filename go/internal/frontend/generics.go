@@ -17,6 +17,7 @@ type genericFunction struct {
 	declaring    *blockBuilder
 	view         *blockBuilder
 	imports      map[string]*moduleInfo
+	module       string
 	typeVarNames []string
 	instances    []genericInstance
 	firstErrorID int
@@ -103,6 +104,7 @@ func (c *Compiler) compileGenericFunctionAssign(b *blockBuilder, assign Variable
 		body:         assign.Value.(BlockDefer),
 		declaring:    b,
 		imports:      c.imports,
+		module:       c.currentModule,
 		typeVarNames: typeVarNames,
 		firstErrorID: c.nextErrorID,
 	}
@@ -375,12 +377,12 @@ func (c *Compiler) instantiateGeneric(generic *genericFunction, bindings map[str
 	}
 	generic.instances = append(generic.instances, instance)
 
-	imports, nextErrorID := c.imports, c.nextErrorID
-	c.imports, c.nextErrorID = generic.imports, generic.firstErrorID
+	imports, module, nextErrorID := c.imports, c.currentModule, c.nextErrorID
+	c.imports, c.currentModule, c.nextErrorID = generic.imports, generic.module, generic.firstErrorID
 	generic.compiling++
 	_, err := c.compileFunctionBlock(generic.view, generic.annotation, functionKind, generic.body, bindings)
 	generic.compiling--
-	c.imports, c.nextErrorID = imports, nextErrorID
+	c.imports, c.currentModule, c.nextErrorID = imports, module, nextErrorID
 	if err != nil {
 		return genericInstance{}, fmt.Errorf("%w: instantiating %s with %s", err, generic.label, describeBindings(generic.typeVarNames, bindingKinds))
 	}

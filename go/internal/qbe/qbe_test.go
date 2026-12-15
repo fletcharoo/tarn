@@ -629,7 +629,11 @@ func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 }
 
 func compileSource(t *testing.T, source string, args []string, stdout, stderr io.Writer) ir.Program {
-	loaded, err := frontend.Load(coreFileSystem(t, source), "app/main.tarn")
+	return compileFileSystem(t, coreFileSystem(t, source), args, stdout, stderr)
+}
+
+func compileFileSystem(t *testing.T, fsys fstest.MapFS, args []string, stdout, stderr io.Writer) ir.Program {
+	loaded, err := frontend.Load(fsys, "app/main.tarn")
 	require.NoError(t, err)
 
 	program, err := frontend.CompileProgram(loaded, externs.Errors())
@@ -691,4 +695,38 @@ func runCompiled(t *testing.T, source string, args []string) runResult {
 		require.NoError(t, err)
 	}
 	return runResult{exitCode: exitCode, stdout: stdout.String(), stderr: stderr.String()}
+}
+
+func Test_Compile_recordModules(t *testing.T) {
+	if !toolsAvailable() {
+		t.Skip("qbe or cc not on PATH")
+	}
+
+	fsys := coreFileSystem(t, `
+		sys = use "../core/sys.tarn"
+		g = use "./g.tarn"
+		point record = [x number]
+		u g.point or point = g.origin
+		match u [
+			p g.point sys.println(p)
+			q point sys.println(q)
+		]
+		0
+		`)
+	fsys["app/g.tarn"] = &fstest.MapFile{Data: []byte(`
+		point public record = [x number]
+		origin public point = {x = 3}
+		`)}
+
+	var interpreted, interpretedErr bytes.Buffer
+	program := compileFileSystem(t, fsys, nil, &interpreted, &interpretedErr)
+	require.Equal(t, 0, runInterpreter(program, &interpretedErr), interpretedErr.String())
+
+	binaryPath := filepath.Join(t.TempDir(), "program")
+	require.NoError(t, Compile(compileFileSystem(t, fsys, nil, io.Discard, io.Discard), externs.Errors(), binaryPath))
+	compiled, err := exec.Command(binaryPath).Output()
+	require.NoError(t, err)
+
+	assert.Equal(t, "point{x=3}\n", interpreted.String())
+	assert.Equal(t, interpreted.String(), string(compiled))
 }

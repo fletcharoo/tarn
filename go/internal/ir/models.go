@@ -355,6 +355,14 @@ type KindInfo struct {
 	KindName  string
 	FieldName string
 	Params    []KindInfo
+	// Module is the module that declares a record type, "" for the entry file.
+	Module string
+	// FieldOwner is the module that declared this record field. It differs
+	// from the record's Module when the field was copied in by "embed".
+	FieldOwner string
+	// Public marks a record field as accessible outside its owner. Only the
+	// front end uses it; it isn't part of a kind's identity.
+	Public bool
 }
 
 type recordPair [2]*KindInfo
@@ -376,7 +384,7 @@ func isSameKind(k1, k2 KindInfo, comparing map[recordPair]bool) bool {
 		return false
 	}
 
-	if k1.KindName != k2.KindName {
+	if k1.KindName != k2.KindName || k1.Module != k2.Module {
 		return false
 	}
 
@@ -393,7 +401,7 @@ func isSameKind(k1, k2 KindInfo, comparing map[recordPair]bool) bool {
 	}
 
 	for i := range len(k1.Params) {
-		if k1.Params[i].FieldName != k2.Params[i].FieldName {
+		if k1.Params[i].FieldName != k2.Params[i].FieldName || k1.Params[i].FieldOwner != k2.Params[i].FieldOwner {
 			return false
 		}
 
