@@ -1,0 +1,39 @@
+{
+  "name": "tarn-lsp",
+  "displayName": "Tarn",
+  "description": "Minimal Tarn language support using tarn-lsp",
+  "publisher": "local",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "activationEvents": [
+    "onLanguage:tarn"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "tarn",
+        "aliases": [
+          "Tarn",
+          "tarn"
+        ],
+        "extensions": [
+          ".tarn"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "configuration": {
+      "title": "Tarn",
+      "properties": {
+        "tarn.server.path": {
+          "type": "string",
+          "default": "tarn-lsp",
+          "description": "Path to the tarn-lsp executable."
+        }
+      }
+    }
+  }
+}
