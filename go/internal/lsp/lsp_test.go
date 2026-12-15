@@ -47,6 +47,14 @@ func TestValidateDocument(t *testing.T) {
 	assert.Equal(t, 1, diagnostics[0].position.Column)
 }
 
+func TestValidateGenericComparison(t *testing.T) {
+	root, fsPath := splitRoot("/tmp/tarn-lsp-test/main.tarn")
+	diagnostics := validateDocument(root, fsPath, map[string]string{
+		fsPath: "same function<a *T, b *T -> bool> = [a == b]\nsame(1, 1)\n",
+	})
+	assert.Empty(t, diagnostics)
+}
+
 func TestValidateEntryWithMutableReassignment(t *testing.T) {
 	root, fsPath := splitRoot("/tmp/tarn-lsp-test/main.tarn")
 	diagnostics := validateDocument(root, fsPath, map[string]string{
