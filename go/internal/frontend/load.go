@@ -72,7 +72,7 @@ func (l *loader) loadFile(filePath string) (File, error) {
 			return File{}, fmt.Errorf("%s: %w: %s", filePath, shared.ErrModuleOutsideRoot, use.Path)
 		}
 
-		file.Imports[use.Label] = modulePath + ".tarn"
+		file.Imports[use.Label] = modulePath
 	}
 
 	return file, nil

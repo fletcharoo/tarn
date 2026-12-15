@@ -444,10 +444,10 @@ func Test_Compile_matchesInterpreter(t *testing.T) {
 			0
 		`,
 		"core_libraries": `
-			lists = use "../core/lists"
-			maps = use "../core/maps"
-			math = use "../core/math"
-			strings = use "../core/strings"
+			lists = use "../core/lists.tarn"
+			maps = use "../core/maps.tarn"
+			math = use "../core/math.tarn"
+			strings = use "../core/strings.tarn"
 			inserted = match lists.insert({1, 3}, 1, 2) [
 				xs list<number> tostring(xs)
 				e error tostring(e)
@@ -465,7 +465,7 @@ func Test_Compile_matchesInterpreter(t *testing.T) {
 
 	for name, body := range testCases {
 		t.Run(name, func(t *testing.T) {
-			source := "sys = use \"../core/sys\"\n" + body + "\n"
+			source := "sys = use \"../core/sys.tarn\"\n" + body + "\n"
 			program := compileSource(t, source, nil, io.Discard, io.Discard)
 			_, err := generateIL(program)
 			require.NoError(t, err)
@@ -482,8 +482,8 @@ func Test_Compile_matchesInterpreter(t *testing.T) {
 
 func Test_Compile_fileMatchesInterpreter(t *testing.T) {
 	source := `
-		sys = use "../core/sys"
-		file = use "../core/file"
+		sys = use "../core/sys.tarn"
+		file = use "../core/file.tarn"
 		tostring(file.write("DIR/a.txt", "hello")):sys.println()
 		tostring(file.append("DIR/a.txt", " world")):sys.println()
 		tostring(file.append("DIR/b.txt", "new")):sys.println()
@@ -548,8 +548,8 @@ not found
 
 func Test_Compile_envMatchesInterpreter(t *testing.T) {
 	source := `
-		sys = use "../core/sys"
-		env = use "../core/env"
+		sys = use "../core/sys.tarn"
+		env = use "../core/env.tarn"
 		tostring(env.args()):sys.println()
 		tostring(env.get("TARN_TEST_SET")):sys.println()
 		tostring(env.get("TARN_TEST_EMPTY")):sys.println()

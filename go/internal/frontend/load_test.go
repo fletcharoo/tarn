@@ -38,7 +38,7 @@ func Test_Load(t *testing.T) {
 		},
 		"relative_to_file": {
 			files: map[string]string{
-				"app/main.tarn":     `g = use "./geometry"; 1`,
+				"app/main.tarn":     `g = use "./geometry.tarn"; 1`,
 				"app/geometry.tarn": `x public = 1`,
 			},
 			entry:    "app/main.tarn",
@@ -46,7 +46,7 @@ func Test_Load(t *testing.T) {
 		},
 		"parent_folder": {
 			files: map[string]string{
-				"app/main.tarn":     `g = use "../lib/geometry"; 1`,
+				"app/main.tarn":     `g = use "../lib/geometry.tarn"; 1`,
 				"lib/geometry.tarn": `x public = 1`,
 			},
 			entry:    "app/main.tarn",
@@ -54,8 +54,8 @@ func Test_Load(t *testing.T) {
 		},
 		"module_import_relative_to_module_file": {
 			files: map[string]string{
-				"main.tarn":  `a = use "./lib/a"; 1`,
-				"lib/a.tarn": `b = use "../b"; x public = 1`,
+				"main.tarn":  `a = use "./lib/a.tarn"; 1`,
+				"lib/a.tarn": `b = use "../b.tarn"; x public = 1`,
 				"b.tarn":     `y public = 1`,
 			},
 			entry:    "main.tarn",
@@ -63,8 +63,8 @@ func Test_Load(t *testing.T) {
 		},
 		"module_import_sibling_file": {
 			files: map[string]string{
-				"main.tarn":  `a = use "lib/a"; 1`,
-				"lib/a.tarn": `b = use "./b"; x public = 1`,
+				"main.tarn":  `a = use "lib/a.tarn"; 1`,
+				"lib/a.tarn": `b = use "./b.tarn"; x public = 1`,
 				"lib/b.tarn": `y public = 1`,
 			},
 			entry:    "main.tarn",
@@ -72,8 +72,8 @@ func Test_Load(t *testing.T) {
 		},
 		"dependencies_first": {
 			files: map[string]string{
-				"main.tarn": `a = use "./a"; b = use "./b"; 1`,
-				"a.tarn":    `b = use "./b"; x public = 1`,
+				"main.tarn": `a = use "./a.tarn"; b = use "./b.tarn"; 1`,
+				"a.tarn":    `b = use "./b.tarn"; x public = 1`,
 				"b.tarn":    `y public = 1`,
 			},
 			entry:    "main.tarn",
@@ -81,7 +81,7 @@ func Test_Load(t *testing.T) {
 		},
 		"sorted_by_path": {
 			files: map[string]string{
-				"main.tarn": `z = use "./z"; y = use "./y"; 1`,
+				"main.tarn": `z = use "./z.tarn"; y = use "./y.tarn"; 1`,
 				"z.tarn":    `x public = 1`,
 				"y.tarn":    `x public = 1`,
 			},
@@ -90,9 +90,9 @@ func Test_Load(t *testing.T) {
 		},
 		"loaded_once": {
 			files: map[string]string{
-				"main.tarn": `a = use "./a"; b = use "./b"; c = use "./c"; 1`,
-				"a.tarn":    `c = use "./c"; x public = 1`,
-				"b.tarn":    `c = use "./c"; x public = 1`,
+				"main.tarn": `a = use "./a.tarn"; b = use "./b.tarn"; c = use "./c.tarn"; 1`,
+				"a.tarn":    `c = use "./c.tarn"; x public = 1`,
+				"b.tarn":    `c = use "./c.tarn"; x public = 1`,
 				"c.tarn":    `x public = 1`,
 			},
 			entry:    "main.tarn",
@@ -100,7 +100,7 @@ func Test_Load(t *testing.T) {
 		},
 		"same_file_two_labels": {
 			files: map[string]string{
-				"main.tarn": `a = use "./a"; b = use "a"; 1`,
+				"main.tarn": `a = use "./a.tarn"; b = use "a.tarn"; 1`,
 				"a.tarn":    `x public = 1`,
 			},
 			entry:    "main.tarn",
@@ -120,9 +120,9 @@ func Test_Load(t *testing.T) {
 
 func Test_Load_Imports(t *testing.T) {
 	fsys := fileSystem(map[string]string{
-		"main.tarn": `geometry = use "./lib/geometry"; 1`,
+		"main.tarn": `geometry = use "./lib/geometry.tarn"; 1`,
 		"lib/geometry.tarn": `
-			util = use "./util"
+			util = use "./util.tarn"
 			x public = 1
 			`,
 		"lib/util.tarn": `y public = 1`,
@@ -143,54 +143,54 @@ func Test_Load_Error(t *testing.T) {
 	}{
 		"cycle": {
 			files: map[string]string{
-				"main.tarn": `a = use "./a"; 1`,
-				"a.tarn":    `b = use "./b"; x public = 1`,
-				"b.tarn":    `a = use "./a"; y public = 1`,
+				"main.tarn": `a = use "./a.tarn"; 1`,
+				"a.tarn":    `b = use "./b.tarn"; x public = 1`,
+				"b.tarn":    `a = use "./a.tarn"; y public = 1`,
 			},
 			expected: shared.ErrImportCycle,
 			contains: "main.tarn → a.tarn → b.tarn → a.tarn",
 		},
 		"self_import": {
 			files: map[string]string{
-				"main.tarn": `a = use "./a"; 1`,
-				"a.tarn":    `a = use "./a"; x public = 1`,
+				"main.tarn": `a = use "./a.tarn"; 1`,
+				"a.tarn":    `a = use "./a.tarn"; x public = 1`,
 			},
 			expected: shared.ErrImportCycle,
 			contains: "main.tarn → a.tarn → a.tarn",
 		},
 		"entry_import": {
 			files: map[string]string{
-				"main.tarn": `m = use "./main"; 1`,
+				"main.tarn": `m = use "./main.tarn"; 1`,
 			},
 			expected: shared.ErrImportCycle,
 			contains: "main.tarn → main.tarn",
 		},
 		"entry_import_from_module": {
 			files: map[string]string{
-				"app/main.tarn":  `a = use "./lib/a"; 1`,
-				"app/lib/a.tarn": `app = use "../main"; x public = 1`,
+				"app/main.tarn":  `a = use "./lib/a.tarn"; 1`,
+				"app/lib/a.tarn": `app = use "../main.tarn"; x public = 1`,
 			},
 			expected: shared.ErrImportCycle,
 			contains: "app/main.tarn → app/lib/a.tarn → app/main.tarn",
 		},
 		"not_found": {
 			files: map[string]string{
-				"main.tarn": `m = use "./missing"; 1`,
+				"main.tarn": `m = use "./missing.tarn"; 1`,
 			},
 			expected: shared.ErrModuleNotFound,
 			contains: "missing.tarn",
 		},
-		"extension_written": {
+		"extension_omitted": {
 			files: map[string]string{
-				"main.tarn": `m = use "./m.tarn"; 1`,
+				"main.tarn": `m = use "./m"; 1`,
 				"m.tarn":    `x public = 1`,
 			},
 			expected: shared.ErrModuleNotFound,
-			contains: "m.tarn.tarn",
+			contains: "does not exist: m",
 		},
 		"folder": {
 			files: map[string]string{
-				"main.tarn": `m = use "./m"; 1`,
+				"main.tarn": `m = use "./m.tarn"; 1`,
 				"m/m.tarn":  `x public = 1`,
 			},
 			expected: shared.ErrModuleNotFound,
@@ -198,7 +198,7 @@ func Test_Load_Error(t *testing.T) {
 		},
 		"outside_root": {
 			files: map[string]string{
-				"main.tarn": `m = use "../m"; 1`,
+				"main.tarn": `m = use "../m.tarn"; 1`,
 			},
 			expected: shared.ErrModuleOutsideRoot,
 		},
@@ -211,7 +211,7 @@ func Test_Load_Error(t *testing.T) {
 		},
 		"module_parse_error": {
 			files: map[string]string{
-				"main.tarn": `m = use "./m"; 1`,
+				"main.tarn": `m = use "./m.tarn"; 1`,
 				"m.tarn":    `x public = )`,
 			},
 			expected: shared.ErrUnexpectedToken,
@@ -219,8 +219,8 @@ func Test_Load_Error(t *testing.T) {
 		},
 		"nested_module_error": {
 			files: map[string]string{
-				"main.tarn": `a = use "./a"; 1`,
-				"a.tarn":    `b = use "./b"; x public = 1`,
+				"main.tarn": `a = use "./a.tarn"; 1`,
+				"a.tarn":    `b = use "./b.tarn"; x public = 1`,
 			},
 			expected: shared.ErrModuleNotFound,
 		},

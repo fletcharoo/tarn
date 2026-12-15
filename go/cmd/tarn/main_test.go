@@ -32,7 +32,7 @@ func Test_Execute(t *testing.T) {
 		"public_enum": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					c g.colors = g.colors.green
 					match c [
 						g.colors.red 1
@@ -46,7 +46,7 @@ func Test_Execute(t *testing.T) {
 		"public_enum_used_inside_module": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					match g.next(g.colors.red) [
 						g.colors.red 1
 						g.colors.green 2
@@ -71,7 +71,7 @@ func Test_Execute(t *testing.T) {
 		"public_function": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.double(4)
 					`,
 				"g.tarn": `double public function<n number -> number> = [n * 2]`,
@@ -81,7 +81,7 @@ func Test_Execute(t *testing.T) {
 		"public_generic_function": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					length(g.wrap(g.wrap(1)))
 					`,
 				"g.tarn": `
@@ -95,11 +95,11 @@ func Test_Execute(t *testing.T) {
 		"public_generic_function_uses_module_import": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.pairWithTen("a").(1)
 					`,
 				"g.tarn": `
-					h = use "./h"
+					h = use "./h.tarn"
 					pairWithTen public function<v *T -> tuple<*T, number>> = [(v, h.ten)]
 					`,
 				"h.tarn": `ten public number = 10`,
@@ -109,7 +109,7 @@ func Test_Execute(t *testing.T) {
 		"public_value": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.ten
 					`,
 				"g.tarn": `ten public number = 10`,
@@ -119,7 +119,7 @@ func Test_Execute(t *testing.T) {
 		"public_error": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					match g.check(5) [
 						n number n
 						e error match [
@@ -138,7 +138,7 @@ func Test_Execute(t *testing.T) {
 		"private_function_used_inside_module": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.quadruple(2)
 					`,
 				"g.tarn": `
@@ -151,7 +151,7 @@ func Test_Execute(t *testing.T) {
 		"private_mutable_state": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.bump()
 					g.bump()
 					`,
@@ -168,7 +168,7 @@ func Test_Execute(t *testing.T) {
 		"record_declaration_default": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					p g.point
 					p.x
 					`,
@@ -184,7 +184,7 @@ func Test_Execute(t *testing.T) {
 		"record_literal_default": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					p g.point = {y = 2}
 					p.x + p.y
 					`,
@@ -195,7 +195,7 @@ func Test_Execute(t *testing.T) {
 		"record_literal_arg_default": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.sum({y = 2})
 					`,
 				"g.tarn": `
@@ -208,11 +208,11 @@ func Test_Execute(t *testing.T) {
 		"record_default_from_module_not_imported": {
 			files: map[string]string{
 				"main.tarn": `
-					a = use "./a"
+					a = use "./a.tarn"
 					a.getX({y = 1})
 					`,
 				"a.tarn": `
-					b = use "./b"
+					b = use "./b.tarn"
 					getX public function<p b.point -> number> = [p.x]
 					`,
 				"b.tarn": `point public record = [x number = 7 y number = 1]`,
@@ -222,7 +222,7 @@ func Test_Execute(t *testing.T) {
 		"nested_record_default": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					box record = [p g.point]
 					b box
 					b.p.x
@@ -234,7 +234,7 @@ func Test_Execute(t *testing.T) {
 		"embed_qualified_record": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					point3 record = [
 						embed g.point
 						z number = 1
@@ -249,7 +249,7 @@ func Test_Execute(t *testing.T) {
 		"match_qualified_type_arm": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					v g.point or number = 5
 					match v [
 						p g.point p.x
@@ -263,7 +263,7 @@ func Test_Execute(t *testing.T) {
 		"function_type_with_qualified_type": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					getX function<p g.point -> number> = [p.x]
 					getX({x = 3})
 					`,
@@ -274,7 +274,7 @@ func Test_Execute(t *testing.T) {
 		"with_on_module_record": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					p = g.origin with {x = 4}
 					p.x + g.origin.x
 					`,
@@ -288,7 +288,7 @@ func Test_Execute(t *testing.T) {
 		"pipe_into_module_function": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					4:g.double()
 					`,
 				"g.tarn": `double public function<n number -> number> = [n * 2]`,
@@ -298,7 +298,7 @@ func Test_Execute(t *testing.T) {
 		"module_function_value": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					f function<n number -> number> = g.double
 					f(5)
 					`,
@@ -309,7 +309,7 @@ func Test_Execute(t *testing.T) {
 		"module_member_in_nested_function": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					outer function<-> number> = [
 						inner function<-> number> = [g.double(g.three)]
 						inner()
@@ -326,7 +326,7 @@ func Test_Execute(t *testing.T) {
 		"tail_call_module_function": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					f function<n number -> number> = [g.double(n)]
 					f(6)
 					`,
@@ -337,11 +337,11 @@ func Test_Execute(t *testing.T) {
 		"dependencies_initialised_first": {
 			files: map[string]string{
 				"main.tarn": `
-					a = use "./a"
+					a = use "./a.tarn"
 					a.value
 					`,
 				"a.tarn": `
-					b = use "./b"
+					b = use "./b.tarn"
 					value public number = b.start * 2
 					`,
 				"b.tarn": `start public number = 3`,
@@ -351,7 +351,7 @@ func Test_Execute(t *testing.T) {
 		"module_path_without_dot": {
 			files: map[string]string{
 				"main.tarn": `
-					a = use "lib/a"
+					a = use "lib/a.tarn"
 					a.x
 					`,
 				"lib/a.tarn": `x public number = 4`,
@@ -361,11 +361,11 @@ func Test_Execute(t *testing.T) {
 		"module_uses_sibling_file": {
 			files: map[string]string{
 				"main.tarn": `
-					a = use "./lib/a"
+					a = use "./lib/a.tarn"
 					a.x
 					`,
 				"lib/a.tarn": `
-					b = use "./b"
+					b = use "./b.tarn"
 					x public number = b.y + 1
 					`,
 				"lib/b.tarn": `y public number = 2`,
@@ -375,8 +375,8 @@ func Test_Execute(t *testing.T) {
 		"two_modules_same_private_names": {
 			files: map[string]string{
 				"main.tarn": `
-					a = use "./a"
-					b = use "./b"
+					a = use "./a.tarn"
+					b = use "./b.tarn"
 					a.get() + b.get()
 					`,
 				"a.tarn": `
@@ -393,8 +393,8 @@ func Test_Execute(t *testing.T) {
 		"record_type_shared_across_modules": {
 			files: map[string]string{
 				"main.tarn": `
-					a = use "./a"
-					b = use "./b"
+					a = use "./a.tarn"
+					b = use "./b.tarn"
 					b.getX(a.origin)
 					`,
 				"a.tarn": `
@@ -402,7 +402,7 @@ func Test_Execute(t *testing.T) {
 					origin public point = {x = 6}
 					`,
 				"b.tarn": `
-					a = use "./a"
+					a = use "./a.tarn"
 					getX public function<p a.point -> number> = [p.x]
 					`,
 			},
@@ -411,8 +411,8 @@ func Test_Execute(t *testing.T) {
 		"two_modules_same_names": {
 			files: map[string]string{
 				"main.tarn": `
-					a = use "./a"
-					b = use "./b"
+					a = use "./a.tarn"
+					b = use "./b.tarn"
 					a.x + b.x
 					`,
 				"a.tarn": `x public number = 1`,
@@ -423,16 +423,16 @@ func Test_Execute(t *testing.T) {
 		"module_imported_by_two_modules": {
 			files: map[string]string{
 				"main.tarn": `
-					a = use "./a"
-					b = use "./b"
+					a = use "./a.tarn"
+					b = use "./b.tarn"
 					a.x + b.x
 					`,
 				"a.tarn": `
-					c = use "./c"
+					c = use "./c.tarn"
 					x public number = c.x
 					`,
 				"b.tarn": `
-					c = use "./c"
+					c = use "./c.tarn"
 					x public number = c.x * 2
 					`,
 				"c.tarn": `x public number = 3`,
@@ -442,7 +442,7 @@ func Test_Execute(t *testing.T) {
 		"unused_use": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					1
 					`,
 				"g.tarn": `x public number = 1`,
@@ -452,7 +452,7 @@ func Test_Execute(t *testing.T) {
 		"module_destructure": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.sum
 					`,
 				"g.tarn": `
@@ -465,8 +465,8 @@ func Test_Execute(t *testing.T) {
 		"module_errors_do_not_collide": {
 			files: map[string]string{
 				"main.tarn": `
-					a = use "./a"
-					b = use "./b"
+					a = use "./a.tarn"
+					b = use "./b.tarn"
 					match [
 						a.err == b.err 1
 						_ 0
@@ -507,7 +507,7 @@ func Test_Execute_Error(t *testing.T) {
 		"private_enum_case": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.colors.red
 					0
 					`,
@@ -518,7 +518,7 @@ func Test_Execute_Error(t *testing.T) {
 		"private_enum_type": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					c g.colors
 					0
 					`,
@@ -529,7 +529,7 @@ func Test_Execute_Error(t *testing.T) {
 		"private_member": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.secret
 					`,
 				"g.tarn": `secret number = 1`,
@@ -540,7 +540,7 @@ func Test_Execute_Error(t *testing.T) {
 		"private_function": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.double(1)
 					`,
 				"g.tarn": `double function<n number -> number> = [n * 2]`,
@@ -550,7 +550,7 @@ func Test_Execute_Error(t *testing.T) {
 		"private_type": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					p g.point
 					1
 					`,
@@ -561,7 +561,7 @@ func Test_Execute_Error(t *testing.T) {
 		"missing_member": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.missing
 					`,
 				"g.tarn": `x public number = 1`,
@@ -571,7 +571,7 @@ func Test_Execute_Error(t *testing.T) {
 		"type_as_member_value": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					x = g.point
 					1
 					`,
@@ -582,7 +582,7 @@ func Test_Execute_Error(t *testing.T) {
 		"missing_type": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					p g.missing
 					1
 					`,
@@ -593,7 +593,7 @@ func Test_Execute_Error(t *testing.T) {
 		"value_as_type": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					p g.x
 					1
 					`,
@@ -604,7 +604,7 @@ func Test_Execute_Error(t *testing.T) {
 		"qualified_type_params": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					p g.point<number>
 					1
 					`,
@@ -615,7 +615,7 @@ func Test_Execute_Error(t *testing.T) {
 		"module_as_value": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					x = g
 					1
 					`,
@@ -626,7 +626,7 @@ func Test_Execute_Error(t *testing.T) {
 		"assign_module_member": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.x = 2
 					1
 					`,
@@ -637,7 +637,7 @@ func Test_Execute_Error(t *testing.T) {
 		"assign_module_member_index": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g.l.(0) = 2
 					1
 					`,
@@ -648,7 +648,7 @@ func Test_Execute_Error(t *testing.T) {
 		"redeclare_import_label": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g = 1
 					g
 					`,
@@ -659,7 +659,7 @@ func Test_Execute_Error(t *testing.T) {
 		"import_label_as_param": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					f function<g number -> number> = [g]
 					f(1)
 					`,
@@ -670,7 +670,7 @@ func Test_Execute_Error(t *testing.T) {
 		"import_label_as_record": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
+					g = use "./g.tarn"
 					g record = [x number]
 					1
 					`,
@@ -681,8 +681,8 @@ func Test_Execute_Error(t *testing.T) {
 		"duplicate_import_label": {
 			files: map[string]string{
 				"main.tarn": `
-					g = use "./g"
-					g = use "./h"
+					g = use "./g.tarn"
+					g = use "./h.tarn"
 					1
 					`,
 				"g.tarn": `x public number = 1`,
@@ -693,7 +693,7 @@ func Test_Execute_Error(t *testing.T) {
 		"import_label_builtin": {
 			files: map[string]string{
 				"main.tarn": `
-					length = use "./g"
+					length = use "./g.tarn"
 					1
 					`,
 				"g.tarn": `x public number = 1`,
@@ -704,7 +704,7 @@ func Test_Execute_Error(t *testing.T) {
 			files: map[string]string{
 				"main.tarn": `
 					x = 1
-					g = use "./g"
+					g = use "./g.tarn"
 					x
 					`,
 				"g.tarn": `x public number = 1`,
@@ -714,12 +714,12 @@ func Test_Execute_Error(t *testing.T) {
 		"use_after_statement_in_module": {
 			files: map[string]string{
 				"main.tarn": `
-					m = use "./m"
+					m = use "./m.tarn"
 					1
 					`,
 				"m.tarn": `
 					x number = 1
-					g = use "./g"
+					g = use "./g.tarn"
 					`,
 				"g.tarn": `x public number = 1`,
 			},
@@ -728,7 +728,7 @@ func Test_Execute_Error(t *testing.T) {
 		"module_cannot_see_entry": {
 			files: map[string]string{
 				"main.tarn": `
-					m = use "./m"
+					m = use "./m.tarn"
 					1
 					`,
 				"m.tarn": `y public number = x`,
@@ -738,8 +738,8 @@ func Test_Execute_Error(t *testing.T) {
 		"module_cannot_see_other_module": {
 			files: map[string]string{
 				"main.tarn": `
-					a = use "./a"
-					b = use "./b"
+					a = use "./a.tarn"
+					b = use "./b.tarn"
 					1
 					`,
 				"a.tarn": `x number = 1`,
@@ -750,7 +750,7 @@ func Test_Execute_Error(t *testing.T) {
 		"module_expression_statement": {
 			files: map[string]string{
 				"main.tarn": `
-					m = use "./m"
+					m = use "./m.tarn"
 					1
 					`,
 				"m.tarn": `1 + 2`,
@@ -761,7 +761,7 @@ func Test_Execute_Error(t *testing.T) {
 		"module_call_statement": {
 			files: map[string]string{
 				"main.tarn": `
-					m = use "./m"
+					m = use "./m.tarn"
 					1
 					`,
 				"m.tarn": `
@@ -774,7 +774,7 @@ func Test_Execute_Error(t *testing.T) {
 		"module_reassignment": {
 			files: map[string]string{
 				"main.tarn": `
-					m = use "./m"
+					m = use "./m.tarn"
 					1
 					`,
 				"m.tarn": `
@@ -787,7 +787,7 @@ func Test_Execute_Error(t *testing.T) {
 		"module_destructure_reassignment": {
 			files: map[string]string{
 				"main.tarn": `
-					m = use "./m"
+					m = use "./m.tarn"
 					1
 					`,
 				"m.tarn": `
@@ -800,7 +800,7 @@ func Test_Execute_Error(t *testing.T) {
 		"public_mutable_in_module": {
 			files: map[string]string{
 				"main.tarn": `
-					m = use "./m"
+					m = use "./m.tarn"
 					1
 					`,
 				"m.tarn": `x public mutable number = 1`,
@@ -810,7 +810,7 @@ func Test_Execute_Error(t *testing.T) {
 		"public_in_module_function": {
 			files: map[string]string{
 				"main.tarn": `
-					m = use "./m"
+					m = use "./m.tarn"
 					1
 					`,
 				"m.tarn": `f function<-> number> = [x public = 1; x]`,
@@ -829,7 +829,7 @@ func Test_Execute_Error(t *testing.T) {
 		"extern_not_linked": {
 			files: map[string]string{
 				"main.tarn": `
-					m = use "./m"
+					m = use "./m.tarn"
 					1
 					`,
 				"m.tarn": `missing function<s string -> number> = extern "io.missing"`,
@@ -839,17 +839,17 @@ func Test_Execute_Error(t *testing.T) {
 		"import_cycle": {
 			files: map[string]string{
 				"main.tarn": `
-					a = use "./a"
+					a = use "./a.tarn"
 					1
 					`,
-				"a.tarn": `b = use "./b"`,
-				"b.tarn": `a = use "./a"`,
+				"a.tarn": `b = use "./b.tarn"`,
+				"b.tarn": `a = use "./a.tarn"`,
 			},
 			expected: shared.ErrImportCycle,
 		},
 		"entry_only_uses": {
 			files: map[string]string{
-				"main.tarn": `g = use "./g"`,
+				"main.tarn": `g = use "./g.tarn"`,
 				"g.tarn":    `x public number = 1`,
 			},
 			expected: shared.ErrEmptyBlock,
@@ -889,7 +889,7 @@ func Test_Execute_Error(t *testing.T) {
 func Test_Execute_Panic(t *testing.T) {
 	fsys := fileSystem(map[string]string{
 		"main.tarn": `
-			g = use "./g"
+			g = use "./g.tarn"
 			g.fail()
 			`,
 		"g.tarn": `fail public function<-> number> = [panic("boom")]`,
@@ -902,7 +902,7 @@ func Test_Execute_Panic(t *testing.T) {
 func Test_RunCommand(t *testing.T) {
 	folder := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("lib = use \"../lib\"\nlib.code\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("lib = use \"../lib.tarn\"\nlib.code\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "lib.tarn"), []byte("code public number = 42\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "panic.tarn"), []byte("panic(\"boom\")\n1\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "bad.tarn"), []byte("\"text\"\n"), 0o644))
@@ -1006,7 +1006,7 @@ func Test_RunCommand_Build(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(folder, "core"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "core", "sys.tarn"), sysSource, 0o644))
-	source := "sys = use \"../core/sys\"\nsys.println(\"hello\")\n7\n"
+	source := "sys = use \"../core/sys.tarn\"\nsys.println(\"hello\")\n7\n"
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte(source), 0o644))
 	binaryPath := filepath.Join(folder, "main")
 
@@ -1090,7 +1090,7 @@ func Test_Execute_Math(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			source := "sys = use \"../core/sys\"\nmath = use \"../core/math\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			source := "sys = use \"../core/sys.tarn\"\nmath = use \"../core/math.tarn\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
 			var stdout bytes.Buffer
 			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
 			require.NoError(t, err)
@@ -1122,7 +1122,7 @@ func Test_Execute_Lists(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			source := "sys = use \"../core/sys\"\nlists = use \"../core/lists\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			source := "sys = use \"../core/sys.tarn\"\nlists = use \"../core/lists.tarn\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
 			var stdout bytes.Buffer
 			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
 			require.NoError(t, err)
@@ -1145,7 +1145,7 @@ func Test_Execute_Maps(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			source := "sys = use \"../core/sys\"\nmaps = use \"../core/maps\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			source := "sys = use \"../core/sys.tarn\"\nmaps = use \"../core/maps.tarn\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
 			var stdout bytes.Buffer
 			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
 			require.NoError(t, err)
@@ -1171,7 +1171,7 @@ func Test_Execute_Strings(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			source := "sys = use \"../core/sys\"\nstrings = use \"../core/strings\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			source := "sys = use \"../core/sys.tarn\"\nstrings = use \"../core/strings.tarn\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
 			var stdout bytes.Buffer
 			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
 			require.NoError(t, err)
@@ -1185,8 +1185,8 @@ func Test_Execute_File(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.txt")
 	source := strings.ReplaceAll(`
-		sys = use "../core/sys"
-		file = use "../core/file"
+		sys = use "../core/sys.tarn"
+		file = use "../core/file.tarn"
 		writeAndRead function<path string -> string or error> = [
 			file.write(path, "hello")?
 			file.append(path, " world")?
@@ -1217,37 +1217,37 @@ func Test_Execute_Stdout(t *testing.T) {
 		stdout   string
 	}{
 		"println": {
-			source:   "sys = use \"../core/sys\"\nsys.println(\"hello world\")\n0\n",
+			source:   "sys = use \"../core/sys.tarn\"\nsys.println(\"hello world\")\n0\n",
 			expected: 0,
 			stdout:   "hello world\n",
 		},
 		"print_has_no_newline": {
-			source:   "sys = use \"../core/sys\"\nsys.print(\"a\")\nsys.print(\"b\")\n0\n",
+			source:   "sys = use \"../core/sys.tarn\"\nsys.print(\"a\")\nsys.print(\"b\")\n0\n",
 			expected: 0,
 			stdout:   "ab",
 		},
 		"prints_in_order": {
-			source:   "sys = use \"../core/sys\"\nsys.println(\"one\")\nsys.print(\"two\")\nsys.println(\"three\")\n0\n",
+			source:   "sys = use \"../core/sys.tarn\"\nsys.println(\"one\")\nsys.print(\"two\")\nsys.println(\"three\")\n0\n",
 			expected: 0,
 			stdout:   "one\ntwothree\n",
 		},
 		"println_returns_input": {
-			source:   "sys = use \"../core/sys\"\n\"x\":sys.println():length()\n",
+			source:   "sys = use \"../core/sys.tarn\"\n\"x\":sys.println():length()\n",
 			expected: 1,
 			stdout:   "x\n",
 		},
 		"print_returns_input": {
-			source:   "sys = use \"../core/sys\"\n\"abc\":sys.print():length()\n",
+			source:   "sys = use \"../core/sys.tarn\"\n\"abc\":sys.print():length()\n",
 			expected: 3,
 			stdout:   "abc",
 		},
 		"tostring_number": {
-			source:   "sys = use \"../core/sys\"\ntostring(5):sys.println()\n0\n",
+			source:   "sys = use \"../core/sys.tarn\"\ntostring(5):sys.println()\n0\n",
 			expected: 0,
 			stdout:   "5\n",
 		},
 		"println_in_routine": {
-			source:   "sys = use \"../core/sys\"\nsys.println(\"before\")\nh = spawn sys.println(\"inside\")\nwait(h)\nsys.println(\"after\")\n0\n",
+			source:   "sys = use \"../core/sys.tarn\"\nsys.println(\"before\")\nh = spawn sys.println(\"inside\")\nwait(h)\nsys.println(\"after\")\n0\n",
 			expected: 0,
 			stdout:   "before\ninside\nafter\n",
 		},
@@ -1274,7 +1274,7 @@ func Test_Execute_Stdout(t *testing.T) {
 }
 
 func Test_Execute_StdoutFails(t *testing.T) {
-	fsys := coreFileSystem(t, "sys = use \"../core/sys\"\nsys.println(\"hello\")\n0\n")
+	fsys := coreFileSystem(t, "sys = use \"../core/sys.tarn\"\nsys.println(\"hello\")\n0\n")
 
 	_, err := execute(fsys, "app/main.tarn", nil, failingWriter{}, io.Discard)
 	assert.Equal(t, shared.ProgramPanic{Message: "failed to write: disk full"}, err)
@@ -1297,7 +1297,7 @@ func Test_Execute_Env(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			source := "sys = use \"../core/sys\"\nenv = use \"../core/env\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			source := "sys = use \"../core/sys.tarn\"\nenv = use \"../core/env.tarn\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
 
 			var stdout bytes.Buffer
 			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", tc.args, &stdout, io.Discard)
@@ -1317,7 +1317,7 @@ func Test_RunCommand_Args(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(filepath.Join(folder, "core", module+".tarn"), source, 0o644))
 	}
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("sys = use \"../core/sys\"\nenv = use \"../core/env\"\ntostring(env.args()):sys.println()\n0\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("sys = use \"../core/sys.tarn\"\nenv = use \"../core/env.tarn\"\ntostring(env.args()):sys.println()\n0\n"), 0o644))
 
 	var stdout, stderr bytes.Buffer
 	assert.Equal(t, 0, runCommand([]string{"run", filepath.Join(folder, "app", "main.tarn"), "a", "b c"}, &stdout, &stderr))
@@ -1332,7 +1332,7 @@ func Test_RunCommand_Stdout(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(folder, "core"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "core", "sys.tarn"), sysSource, 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("sys = use \"../core/sys\"\nsys.println(\"hello\")\n0\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("sys = use \"../core/sys.tarn\"\nsys.println(\"hello\")\n0\n"), 0o644))
 
 	var stdout, stderr bytes.Buffer
 	assert.Equal(t, 0, runCommand([]string{"run", filepath.Join(folder, "app", "main.tarn")}, &stdout, &stderr))
