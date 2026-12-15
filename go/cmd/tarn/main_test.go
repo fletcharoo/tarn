@@ -502,7 +502,7 @@ func Test_Execute_Error(t *testing.T) {
 					`,
 			},
 			expected: shared.ErrOperatorKindMismatch,
-			contains: "main.tarn: operator kind mismatch: < got string and string, expects number and number",
+			contains: "main.tarn:2:10: operator kind mismatch: < got string and string, expects number and number",
 		},
 		"private_enum_case": {
 			files: map[string]string{
@@ -535,7 +535,7 @@ func Test_Execute_Error(t *testing.T) {
 				"g.tarn": `secret number = 1`,
 			},
 			expected: shared.ErrModuleMemberNotPublic,
-			contains: "main.tarn: ",
+			contains: "main.tarn:3:7: ",
 		},
 		"private_function": {
 			files: map[string]string{
@@ -756,7 +756,7 @@ func Test_Execute_Error(t *testing.T) {
 				"m.tarn": `1 + 2`,
 			},
 			expected: shared.ErrModuleBodyNotDeclaration,
-			contains: "m.tarn: ",
+			contains: "m.tarn:1:3: ",
 		},
 		"module_call_statement": {
 			files: map[string]string{

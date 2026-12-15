@@ -54,11 +54,11 @@ func CompileProgram(loaded LoadedProgram, externErrors map[string]shared.ExternE
 	}
 
 	if err := b.checkScopeRoutines(); err != nil {
-		return ir.Program{}, err
+		return ir.Program{}, fileEndError(loaded.Entry, err)
 	}
 
 	if isLinearKind(b.block.Declarations[result].Kind) {
-		return ir.Program{}, shared.ErrRoutineNotWaited
+		return ir.Program{}, fileEndError(loaded.Entry, shared.ErrRoutineNotWaited)
 	}
 
 	b.block.ResultKind = b.block.Declarations[result].Kind
@@ -81,7 +81,7 @@ func (c *Compiler) compileModule(b *blockBuilder, module File) error {
 	}
 
 	if err := b.checkScopeRoutines(); err != nil {
-		return err
+		return fileEndError(module, err)
 	}
 
 	info.variables, info.types = b.scopes[0], b.typeScopes[0]
@@ -124,14 +124,17 @@ func (c *Compiler) compileFile(b *blockBuilder, file File, module *moduleInfo) (
 }
 
 func fileError(file File, err error) error {
-	if err == nil || file.Path == "" {
-		return err
-	}
-
-	return fmt.Errorf("%s: %w", file.Path, err)
+	return shared.LocateError(err, file.Path)
 }
 
-func (c *Compiler) declareImport(b *blockBuilder, use UseModule, modulePath string) error {
+func fileEndError(file File, err error) error {
+	lastStatement := file.Body.Expressions[len(file.Body.Expressions)-1]
+	return fileError(file, shared.AtPosition(err, lastStatement.SourcePosition()))
+}
+
+func (c *Compiler) declareImport(b *blockBuilder, use UseModule, modulePath string) (err error) {
+	defer func() { err = shared.AtPosition(err, use.Position) }()
+
 	if isBuiltinName(use.Label) {
 		return fmt.Errorf("%w: %s", shared.ErrBuiltinReserved, use.Label)
 	}
@@ -152,7 +155,9 @@ func (c *Compiler) declareImport(b *blockBuilder, use UseModule, modulePath stri
 	return nil
 }
 
-func (c *Compiler) compileModuleStatement(b *blockBuilder, statement Expr, module *moduleInfo) error {
+func (c *Compiler) compileModuleStatement(b *blockBuilder, statement Expr, module *moduleInfo) (err error) {
+	defer func() { err = shared.AtPosition(err, statement.SourcePosition()) }()
+
 	switch s := statement.(type) {
 	case VariableAssign:
 		if _, ok := b.lookupVariable(s.Label); ok {
@@ -575,7 +580,9 @@ func (c *Compiler) compileExprs(b *blockBuilder, exprs []Expr) (int, error) {
 	return result, nil
 }
 
-func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
+func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err error) {
+	defer func() { err = shared.AtPosition(err, expr.SourcePosition()) }()
+
 	switch e := expr.(type) {
 	case NumberLiteral:
 		return b.declareRegister(ir.MakeValueNumber(e.Value)), nil
@@ -706,9 +713,9 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (int, error) {
 	case Slice:
 		return c.compileSlice(b, e)
 	case IndexSet:
-		return c.compileAssignSet(b, Index{Target: e.Target, Index: e.Index}, e.Value)
+		return c.compileAssignSet(b, Index{Position: e.Position, Target: e.Target, Index: e.Index}, e.Value)
 	case FieldSet:
-		return c.compileAssignSet(b, FieldAccess{Target: e.Target, Field: e.Field}, e.Value)
+		return c.compileAssignSet(b, FieldAccess{Position: e.Position, Target: e.Target, Field: e.Field}, e.Value)
 	case Match:
 		return c.compileMatch(b, e)
 	case EachList:
@@ -1050,7 +1057,9 @@ func (c *Compiler) compileTailExprs(b *blockBuilder, exprs []Expr) (ir.KindInfo,
 	return c.compileTailExpr(b, last)
 }
 
-func (c *Compiler) compileTailExpr(b *blockBuilder, expr Expr) (ir.KindInfo, int, error) {
+func (c *Compiler) compileTailExpr(b *blockBuilder, expr Expr) (kind ir.KindInfo, register int, err error) {
+	defer func() { err = shared.AtPosition(err, expr.SourcePosition()) }()
+
 	switch e := expr.(type) {
 	case Call:
 		if !isBuiltinCall(e) {
@@ -1379,7 +1388,9 @@ func (b *blockBuilder) narrowUnionWithout(unionReg int, removedKind ir.KindInfo)
 	return narrowedReg
 }
 
-func (c *Compiler) compileValueAs(b *blockBuilder, expr Expr, kind ir.KindInfo) (int, error) {
+func (c *Compiler) compileValueAs(b *blockBuilder, expr Expr, kind ir.KindInfo) (register int, err error) {
+	defer func() { err = shared.AtPosition(err, expr.SourcePosition()) }()
+
 	value, err := c.compileExprFor(b, expr, kind)
 	if err != nil {
 		return 0, err
@@ -1388,7 +1399,9 @@ func (c *Compiler) compileValueAs(b *blockBuilder, expr Expr, kind ir.KindInfo) 
 	return b.convertToKind(kind, value)
 }
 
-func (c *Compiler) compileExprFor(b *blockBuilder, expr Expr, kind ir.KindInfo) (int, error) {
+func (c *Compiler) compileExprFor(b *blockBuilder, expr Expr, kind ir.KindInfo) (register int, err error) {
+	defer func() { err = shared.AtPosition(err, expr.SourcePosition()) }()
+
 	if literal, ok := expr.(RecordLiteral); ok {
 		return c.compileRecordLiteral(b, literal, kind)
 	}
@@ -1812,11 +1825,11 @@ func (b *blockBuilder) hoistTypeKinds(exprs []Expr) error {
 		}
 
 		if slices.Contains(labels, label) {
-			return fmt.Errorf("%w: %s", shared.ErrTypeAlreadyDefined, label)
+			return shared.AtPosition(fmt.Errorf("%w: %s", shared.ErrTypeAlreadyDefined, label), expr.SourcePosition())
 		}
 
 		if err := b.checkTypeLabel(label); err != nil {
-			return err
+			return shared.AtPosition(err, expr.SourcePosition())
 		}
 
 		labels = append(labels, label)
@@ -1842,7 +1855,7 @@ func (b *blockBuilder) hoistTypeKinds(exprs []Expr) error {
 	for i, definition := range records {
 		recordKind := ir.MakeKindRecord(definition.Label, recordFields[i])
 		if !ir.IsInhabited(recordKind) {
-			return fmt.Errorf("%w: %s", shared.ErrRecordNoBaseCase, definition.Label)
+			return shared.AtPosition(fmt.Errorf("%w: %s", shared.ErrRecordNoBaseCase, definition.Label), definition.Position)
 		}
 		b.hoistedRecords[len(b.hoistedRecords)-1][definition.Label] = recordKind
 	}
@@ -1937,7 +1950,9 @@ func (b *blockBuilder) copyEmbeddedDefaults(field RecordField, recordKind ir.Kin
 	return nil
 }
 
-func (b *blockBuilder) resolveRecordFieldKinds(field RecordField) ([]ir.KindInfo, error) {
+func (b *blockBuilder) resolveRecordFieldKinds(field RecordField) (kinds []ir.KindInfo, err error) {
+	defer func() { err = shared.AtPosition(err, field.Position) }()
+
 	kind, err := b.resolveType(field.Type)
 	if err != nil {
 		return nil, err
@@ -2030,15 +2045,26 @@ func (b *blockBuilder) unifyKinds(regNums []int, mixedErr error) (ir.KindInfo, e
 }
 
 func checkMapLiteralKeys(literal MapLiteral) error {
-	seen := map[Expr]bool{}
+	seen := map[any]bool{}
 	for _, entry := range literal.Entries {
-		switch entry.Key.(type) {
-		case StringLiteral, NumberLiteral, BoolLiteralTrue, BoolLiteralFalse:
-			if seen[entry.Key] {
-				return fmt.Errorf("%w: %v", shared.ErrMapDuplicateKey, entry.Key)
-			}
-			seen[entry.Key] = true
+		var value any
+		switch key := entry.Key.(type) {
+		case StringLiteral:
+			value = key.Value
+		case NumberLiteral:
+			value = key.Value
+		case BoolLiteralTrue:
+			value = true
+		case BoolLiteralFalse:
+			value = false
+		default:
+			continue
 		}
+
+		if seen[value] {
+			return fmt.Errorf("%w: %v", shared.ErrMapDuplicateKey, value)
+		}
+		seen[value] = true
 	}
 
 	return nil
@@ -2642,7 +2668,9 @@ func (c *Compiler) compileMatchSubject(b *blockBuilder, match Match) (int, ir.Ki
 	return subjectReg, b.getRegisterKind(subjectReg), nil
 }
 
-func (c *Compiler) compileMatchArmEntry(b *blockBuilder, arm MatchArm, subjectReg int, nextLabel int) error {
+func (c *Compiler) compileMatchArmEntry(b *blockBuilder, arm MatchArm, subjectReg int, nextLabel int) (err error) {
+	defer func() { err = shared.AtPosition(err, arm.Position) }()
+
 	if arm.Default {
 		return nil
 	}
@@ -2856,7 +2884,9 @@ func (c *Compiler) compileMatchTypeCondition(b *blockBuilder, arm MatchArm, subj
 	return b.declareRegister(ir.MakeValueBool(true)), nil
 }
 
-func (b *blockBuilder) compileMatchArmBinding(arm MatchArm, subjectReg int) (int, error) {
+func (b *blockBuilder) compileMatchArmBinding(arm MatchArm, subjectReg int) (register int, err error) {
+	defer func() { err = shared.AtPosition(err, arm.Position) }()
+
 	armKind, err := b.resolveType(*arm.Type)
 	if err != nil {
 		return 0, err
@@ -2918,16 +2948,21 @@ func (c *Compiler) compileTailMatchArmBody(b *blockBuilder, arm MatchArm, subjec
 func enumArmCases(b *blockBuilder, match Match) []int {
 	var cases []int
 	for _, arm := range match.Arms {
-		access, ok := arm.Pattern.(FieldAccess)
-		if !ok {
-			continue
-		}
-
-		if _, caseIndex, isEnumCase, _ := b.resolveEnumCase(access); isEnumCase {
+		if caseIndex, ok := enumArmCase(b, arm); ok {
 			cases = append(cases, caseIndex)
 		}
 	}
 	return cases
+}
+
+func enumArmCase(b *blockBuilder, arm MatchArm) (int, bool) {
+	access, ok := arm.Pattern.(FieldAccess)
+	if !ok {
+		return 0, false
+	}
+
+	_, caseIndex, isEnumCase, _ := b.resolveEnumCase(access)
+	return caseIndex, isEnumCase
 }
 
 func checkRedundantArms(b *blockBuilder, match Match, subjectKind ir.KindInfo) error {
@@ -2936,16 +2971,22 @@ func checkRedundantArms(b *blockBuilder, match Match, subjectKind ir.KindInfo) e
 	}
 
 	var covered []int
-	for _, caseIndex := range enumArmCases(b, match) {
+	for _, arm := range match.Arms {
+		caseIndex, ok := enumArmCase(b, arm)
+		if !ok {
+			continue
+		}
+
 		if slices.Contains(covered, caseIndex) {
-			return fmt.Errorf("%w: %s.%s", shared.ErrMatchRedundantArm, subjectKind.KindName, subjectKind.Params[caseIndex].FieldName)
+			err := fmt.Errorf("%w: %s.%s", shared.ErrMatchRedundantArm, subjectKind.KindName, subjectKind.Params[caseIndex].FieldName)
+			return shared.AtPosition(err, arm.Position)
 		}
 		covered = append(covered, caseIndex)
 	}
 
-	hasDefault := match.Arms[len(match.Arms)-1].Default
-	if hasDefault && len(covered) == len(subjectKind.Params) {
-		return fmt.Errorf("%w: _", shared.ErrMatchRedundantArm)
+	lastArm := match.Arms[len(match.Arms)-1]
+	if lastArm.Default && len(covered) == len(subjectKind.Params) {
+		return shared.AtPosition(fmt.Errorf("%w: _", shared.ErrMatchRedundantArm), lastArm.Position)
 	}
 
 	return nil

@@ -1,6 +1,10 @@
 package frontend
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/fletcharoo/tarn/go/internal/shared"
+)
 
 const (
 	ExprType_Undefined = iota
@@ -41,6 +45,7 @@ const (
 
 type Expr interface {
 	Type() int
+	SourcePosition() shared.Position
 }
 
 func (BlockEval) Type() int         { return ExprType_BlockEval }
@@ -78,30 +83,40 @@ func (EnumDefinition) Type() int    { return ExprType_EnumDefinition }
 func (Spawn) Type() int             { return ExprType_Spawn }
 
 type BlockEval struct {
+	shared.Position
 	Expressions []Expr
 }
 
 type BlockDefer struct {
+	shared.Position
 	Expressions []Expr
 }
 
 type NumberLiteral struct {
+	shared.Position
 	Value float64
 }
 
 type StringLiteral struct {
+	shared.Position
 	Value string
 }
 
-type BoolLiteralTrue struct{}
+type BoolLiteralTrue struct {
+	shared.Position
+}
 
-type BoolLiteralFalse struct{}
+type BoolLiteralFalse struct {
+	shared.Position
+}
 
 type VariableReturn struct {
+	shared.Position
 	Label string
 }
 
 type VariableAssign struct {
+	shared.Position
 	Label      string
 	Value      Expr
 	Mutable    bool
@@ -110,6 +125,7 @@ type VariableAssign struct {
 }
 
 type DestructureAssign struct {
+	shared.Position
 	Targets []DestructureTarget
 	Value   Expr
 }
@@ -177,15 +193,18 @@ func (t TypeAnnotation) String() string {
 }
 
 type Call struct {
+	shared.Position
 	Target Expr
 	Args   []Expr
 }
 
 type ListLiteral struct {
+	shared.Position
 	Values []Expr
 }
 
 type MapLiteral struct {
+	shared.Position
 	Entries []MapEntry
 }
 
@@ -195,32 +214,38 @@ type MapEntry struct {
 }
 
 type TupleLiteral struct {
+	shared.Position
 	Values []Expr
 }
 
 type Index struct {
+	shared.Position
 	Target Expr
 	Index  Expr
 }
 
 type Slice struct {
+	shared.Position
 	Target Expr
 	From   Expr
 	To     Expr
 }
 
 type IndexSet struct {
+	shared.Position
 	Target Expr
 	Index  Expr
 	Value  Expr
 }
 
 type Match struct {
+	shared.Position
 	Subject Expr
 	Arms    []MatchArm
 }
 
 type MatchArm struct {
+	shared.Position
 	Default bool
 	Pattern Expr
 	Binding string
@@ -229,6 +254,7 @@ type MatchArm struct {
 }
 
 type EachList struct {
+	shared.Position
 	Index string
 	Value string
 	List  Expr
@@ -236,6 +262,7 @@ type EachList struct {
 }
 
 type EachRange struct {
+	shared.Position
 	Value string
 	From  Expr
 	To    Expr
@@ -243,18 +270,21 @@ type EachRange struct {
 }
 
 type RecordDefinition struct {
+	shared.Position
 	Label  string
 	Public bool
 	Fields []RecordField
 }
 
 type EnumDefinition struct {
+	shared.Position
 	Label  string
 	Public bool
 	Cases  []string
 }
 
 type RecordField struct {
+	shared.Position
 	Name     string
 	Type     TypeAnnotation
 	Default  Expr
@@ -262,6 +292,7 @@ type RecordField struct {
 }
 
 type RecordLiteral struct {
+	shared.Position
 	Fields []RecordLiteralField
 }
 
@@ -271,17 +302,20 @@ type RecordLiteralField struct {
 }
 
 type FieldAccess struct {
+	shared.Position
 	Target Expr
 	Field  string
 }
 
 type FieldSet struct {
+	shared.Position
 	Target Expr
 	Field  string
 	Value  Expr
 }
 
 type RecordWith struct {
+	shared.Position
 	Target Expr
 	Fields []RecordWithField
 }
@@ -312,34 +346,43 @@ var validOperationSymbols map[tokenType]struct{} = map[tokenType]struct{}{
 }
 
 type Operation struct {
+	shared.Position
 	OperatorType tokenType
 	Left         Expr
 	Right        Expr
 }
 
 type Not struct {
+	shared.Position
 	Value Expr
 }
 
 type ErrorPropagate struct {
+	shared.Position
 	Value Expr
 }
 
-type Break struct{}
+type Break struct {
+	shared.Position
+}
 
 type Spawn struct {
+	shared.Position
 	Call Call
 }
 
 type ExternFunction struct {
+	shared.Position
 	Name string
 }
 
 type ExternError struct {
+	shared.Position
 	Name string
 }
 
 type UseModule struct {
+	shared.Position
 	Label string
 	Path  string
 }

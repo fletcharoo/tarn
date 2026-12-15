@@ -12306,6 +12306,29 @@ func Test_Run_RoutineError(t *testing.T) {
 	}
 }
 
+func Test_Run_ErrorPosition(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		expected string
+	}{
+		"parse_error": {
+			input:    "x = )",
+			expected: "1:5: unexpected token: CloseParan",
+		},
+		"compile_error": {
+			input:    "x = 1\ny",
+			expected: "2:1: variable is not defined: y",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Run(tc.input, testExterns())
+			assert.EqualError(t, err, tc.expected)
+		})
+	}
+}
+
 func Test_Run_RoutinePanic(t *testing.T) {
 	testCases := map[string]struct {
 		input    string

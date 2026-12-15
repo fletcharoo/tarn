@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"unicode"
 
 	"github.com/fletcharoo/tarn/go/internal/shared"
@@ -80,6 +81,7 @@ const (
 type Token struct {
 	Type  tokenType
 	Value string
+	shared.Position
 }
 
 func (t Token) String() string {
@@ -210,8 +212,17 @@ func isLabelRune(r rune) bool {
 }
 
 func NewLexer(input string) *Lexer {
+	runes := []rune(input)
+	lineStarts := []int{0}
+	for i, r := range runes {
+		if r == '\n' {
+			lineStarts = append(lineStarts, i+1)
+		}
+	}
+
 	return &Lexer{
-		input: []rune(input),
+		input:      runes,
+		lineStarts: lineStarts,
 	}
 }
 
@@ -220,6 +231,9 @@ type Lexer struct {
 	index                    int
 	buf                      *Token
 	interpolationParenDepths []int
+	path                     string
+	lineStarts               []int
+	tokenStart               int
 }
 
 func (l *Lexer) getRune() (rune, error) {
@@ -240,19 +254,35 @@ func (l *Lexer) peekRune() (rune, error) {
 	return l.input[l.index], nil
 }
 
+func (l *Lexer) positionAt(index int) shared.Position {
+	line, isLineStart := slices.BinarySearch(l.lineStarts, index)
+	if !isLineStart {
+		line--
+	}
+
+	return shared.Position{Path: l.path, Line: line + 1, Column: index - l.lineStarts[line] + 1}
+}
+
 func (l *Lexer) GetToken() (Token, error) {
-	tok := Token{}
 	if l.buf != nil {
-		tok = *l.buf
+		tok := *l.buf
 		l.buf = nil
 		return tok, nil
 	}
 
+	tok, err := l.readToken()
+	tok.Position = l.positionAt(l.tokenStart)
+	return tok, err
+}
+
+func (l *Lexer) readToken() (Token, error) {
+	tok := Token{}
 	var r rune
 	var err error
 	var ok bool
 
 	for {
+		l.tokenStart = l.index
 		r, err = l.peekRune()
 		if err == io.EOF {
 			return Token{Type: TokenType_EOF}, nil

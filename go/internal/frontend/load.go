@@ -55,9 +55,11 @@ func (l *loader) loadFile(filePath string) (File, error) {
 		return File{}, fmt.Errorf("%s: %w", filePath, err)
 	}
 
-	body, err := Parse(NewLexer(string(source)))
+	lexer := NewLexer(string(source))
+	lexer.path = filePath
+	body, err := Parse(lexer)
 	if err != nil {
-		return File{}, fmt.Errorf("%s: %w", filePath, err)
+		return File{}, shared.LocateError(err, filePath)
 	}
 
 	file := File{Path: filePath, Body: body, Imports: map[string]string{}}
@@ -69,7 +71,8 @@ func (l *loader) loadFile(filePath string) (File, error) {
 
 		modulePath := path.Join(path.Dir(filePath), use.Path)
 		if modulePath == ".." || strings.HasPrefix(modulePath, "../") {
-			return File{}, fmt.Errorf("%s: %w: %s", filePath, shared.ErrModuleOutsideRoot, use.Path)
+			err := fmt.Errorf("%w: %s", shared.ErrModuleOutsideRoot, use.Path)
+			return File{}, shared.LocateError(shared.AtPosition(err, use.Position), filePath)
 		}
 
 		file.Imports[use.Label] = modulePath
@@ -81,7 +84,7 @@ func (l *loader) loadFile(filePath string) (File, error) {
 func (l *loader) loadImports(file File, chain []string) error {
 	modulePaths := slices.Compact(slices.Sorted(maps.Values(file.Imports)))
 	for _, modulePath := range modulePaths {
-		if err := l.loadModule(modulePath, append(slices.Clone(chain), modulePath)); err != nil {
+		if err := l.loadModule(modulePath, append(slices.Clone(chain), modulePath), file.usePosition(modulePath)); err != nil {
 			return err
 		}
 	}
@@ -89,9 +92,20 @@ func (l *loader) loadImports(file File, chain []string) error {
 	return nil
 }
 
-func (l *loader) loadModule(modulePath string, chain []string) error {
+func (f File) usePosition(modulePath string) shared.Position {
+	for _, statement := range f.Body.Expressions {
+		if use, ok := statement.(UseModule); ok && f.Imports[use.Label] == modulePath {
+			return use.Position
+		}
+	}
+
+	return shared.Position{}
+}
+
+func (l *loader) loadModule(modulePath string, chain []string, usePosition shared.Position) error {
 	if l.loading[modulePath] {
-		return fmt.Errorf("%w: %s", shared.ErrImportCycle, strings.Join(chain, " → "))
+		err := fmt.Errorf("%w: %s", shared.ErrImportCycle, strings.Join(chain, " → "))
+		return shared.LocateError(shared.AtPosition(err, usePosition), "")
 	}
 
 	if l.loaded[modulePath] {
@@ -99,7 +113,7 @@ func (l *loader) loadModule(modulePath string, chain []string) error {
 	}
 
 	l.loading[modulePath] = true
-	module, err := l.readModule(modulePath)
+	module, err := l.readModule(modulePath, usePosition)
 	if err != nil {
 		return err
 	}
@@ -114,10 +128,11 @@ func (l *loader) loadModule(modulePath string, chain []string) error {
 	return nil
 }
 
-func (l *loader) readModule(modulePath string) (File, error) {
+func (l *loader) readModule(modulePath string, usePosition shared.Position) (File, error) {
 	_, err := fs.Stat(l.fsys, modulePath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return File{}, fmt.Errorf("%w: %s", shared.ErrModuleNotFound, modulePath)
+		err := fmt.Errorf("%w: %s", shared.ErrModuleNotFound, modulePath)
+		return File{}, shared.LocateError(shared.AtPosition(err, usePosition), "")
 	}
 	if err != nil {
 		return File{}, fmt.Errorf("%s: %w", modulePath, err)

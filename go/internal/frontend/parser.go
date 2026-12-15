@@ -146,8 +146,9 @@ func ParseType(l *Lexer) (t TypeAnnotation, err error) {
 }
 
 type Parser struct {
-	lexer  *Lexer
-	buffer *Token
+	lexer    *Lexer
+	buffer   *Token
+	position shared.Position
 }
 
 func (p *Parser) parseProgram() BlockEval {
@@ -190,18 +191,19 @@ func (p *Parser) endStatement() {
 }
 
 func (p *Parser) parseStatement() Expr {
+	start := p.peek().Position
 	if p.match(TokenType_Underscore) {
-		return p.parseDestructure(DestructureTarget{Label: "_"})
+		return p.parseDestructure(start, DestructureTarget{Label: "_"})
 	}
 
-	return p.finishStatement(p.parseExpression())
+	return p.finishStatement(start, p.parseExpression())
 }
 
-func (p *Parser) finishStatement(target Expr) Expr {
+func (p *Parser) finishStatement(start shared.Position, target Expr) Expr {
 	public := p.match(TokenType_Public)
 	mutable := p.match(TokenType_Mutable)
 	if public && mutable {
-		p.fail(shared.ErrPublicMutable, target)
+		p.fail(shared.ErrPublicMutable)
 	}
 
 	var annotation *TypeAnnotation
@@ -212,30 +214,30 @@ func (p *Parser) finishStatement(target Expr) Expr {
 
 	if p.check(TokenType_Comma) {
 		if public {
-			p.fail(shared.ErrInvalidAssignment, target)
+			p.fail(shared.ErrInvalidAssignment)
 		}
-		return p.parseDestructure(p.destructureTarget(target, mutable, annotation))
+		return p.parseDestructure(start, p.destructureTarget(target, mutable, annotation))
 	}
 
 	if annotation != nil && isRecordAnnotation(*annotation) {
-		return p.parseRecordDefinition(target, mutable, public)
+		return p.parseRecordDefinition(start, target, mutable, public)
 	}
 
 	if annotation != nil && isEnumAnnotation(*annotation) {
-		return p.parseEnumDefinition(target, mutable, public)
+		return p.parseEnumDefinition(start, target, mutable, public)
 	}
 
 	if annotation != nil && !p.check(TokenType_Equal) {
-		return p.parseDeclaration(target, mutable, public, annotation)
+		return p.parseDeclaration(start, target, mutable, public, annotation)
 	}
 
 	if mutable || public || annotation != nil {
 		p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
-		return p.parseAssignment(target, mutable, public, annotation)
+		return p.parseAssignment(start, target, mutable, public, annotation)
 	}
 
 	if p.match(TokenType_Equal) {
-		return p.parseAssignment(target, false, false, nil)
+		return p.parseAssignment(start, target, false, false, nil)
 	}
 
 	return target
@@ -302,7 +304,7 @@ func (p *Parser) parseTypeName() TypeAnnotation {
 
 func (p *Parser) closeTypeParams() {
 	if p.check(TokenType_GreaterThanEqual) {
-		p.buffer = &Token{Type: TokenType_Equal}
+		p.buffer = &Token{Type: TokenType_Equal, Position: nextColumn(p.peek().Position)}
 		return
 	}
 
@@ -348,22 +350,23 @@ func isRecordAnnotation(t TypeAnnotation) bool {
 	return t.Name == "record" && len(t.Params) == 0 && len(t.Members) == 0
 }
 
-func (p *Parser) parseRecordDefinition(target Expr, mutable bool, public bool) Expr {
+func (p *Parser) parseRecordDefinition(start shared.Position, target Expr, mutable bool, public bool) Expr {
 	if mutable {
 		p.fail(shared.ErrRecordMutable)
 	}
 
 	variable, ok := target.(VariableReturn)
 	if !ok {
-		p.fail(shared.ErrInvalidAssignment, target)
+		p.fail(shared.ErrInvalidAssignment)
 	}
 
 	p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
 	p.expect(TokenType_OpenBracket, shared.ErrUnexpectedToken)
 	return RecordDefinition{
-		Label:  variable.Label,
-		Public: public,
-		Fields: p.parseRecordFields(),
+		Position: start,
+		Label:    variable.Label,
+		Public:   public,
+		Fields:   p.parseRecordFields(),
 	}
 }
 
@@ -371,8 +374,10 @@ func (p *Parser) parseRecordFields() []RecordField {
 	var fields []RecordField
 	p.skipNewlines()
 	for !p.match(TokenType_CloseBracket) {
+		start := p.peek().Position
 		if p.match(TokenType_Embed) {
 			fields = append(fields, RecordField{
+				Position: start,
 				Type:     p.parseTypeName(),
 				Embedded: true,
 			})
@@ -390,8 +395,9 @@ func (p *Parser) parseRecordFields() []RecordField {
 		}
 
 		field := RecordField{
-			Name: name,
-			Type: p.parseType(),
+			Position: start,
+			Name:     name,
+			Type:     p.parseType(),
 		}
 		if p.match(TokenType_Equal) {
 			field.Default = p.parseExpression()
@@ -412,14 +418,14 @@ func isEnumAnnotation(t TypeAnnotation) bool {
 	return t.Name == "enum" && len(t.Params) == 0 && len(t.Members) == 0
 }
 
-func (p *Parser) parseEnumDefinition(target Expr, mutable bool, public bool) Expr {
+func (p *Parser) parseEnumDefinition(start shared.Position, target Expr, mutable bool, public bool) Expr {
 	if mutable {
 		p.fail(shared.ErrEnumMutable)
 	}
 
 	variable, ok := target.(VariableReturn)
 	if !ok {
-		p.fail(shared.ErrInvalidAssignment, target)
+		p.fail(shared.ErrInvalidAssignment)
 	}
 
 	p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
@@ -440,19 +446,21 @@ func (p *Parser) parseEnumDefinition(target Expr, mutable bool, public bool) Exp
 	}
 
 	return EnumDefinition{
-		Label:  variable.Label,
-		Public: public,
-		Cases:  cases,
+		Position: start,
+		Label:    variable.Label,
+		Public:   public,
+		Cases:    cases,
 	}
 }
 
-func (p *Parser) parseDeclaration(target Expr, mutable bool, public bool, annotation *TypeAnnotation) Expr {
+func (p *Parser) parseDeclaration(start shared.Position, target Expr, mutable bool, public bool, annotation *TypeAnnotation) Expr {
 	variable, ok := target.(VariableReturn)
 	if !ok {
-		p.fail(shared.ErrInvalidAssignment, target)
+		p.fail(shared.ErrInvalidAssignment)
 	}
 
 	return VariableAssign{
+		Position:   start,
 		Label:      variable.Label,
 		Mutable:    mutable,
 		Public:     public,
@@ -460,19 +468,20 @@ func (p *Parser) parseDeclaration(target Expr, mutable bool, public bool, annota
 	}
 }
 
-func (p *Parser) parseAssignment(target Expr, mutable bool, public bool, annotation *TypeAnnotation) Expr {
+func (p *Parser) parseAssignment(start shared.Position, target Expr, mutable bool, public bool, annotation *TypeAnnotation) Expr {
 	if p.match(TokenType_Extern) {
-		return p.parseExternAssignment(target, mutable, public, annotation)
+		return p.parseExternAssignment(start, target, mutable, public, annotation)
 	}
 
 	if p.match(TokenType_Use) {
-		return p.parseUse(target, mutable || public || annotation != nil)
+		return p.parseUse(start, target, mutable || public || annotation != nil)
 	}
 
 	value := p.parseExpression()
 	switch t := target.(type) {
 	case VariableReturn:
 		return VariableAssign{
+			Position:   start,
 			Label:      t.Label,
 			Value:      value,
 			Mutable:    mutable,
@@ -481,53 +490,57 @@ func (p *Parser) parseAssignment(target Expr, mutable bool, public bool, annotat
 		}
 	case Index:
 		if mutable || public || annotation != nil {
-			p.fail(shared.ErrInvalidAssignment, target, t)
+			p.fail(shared.ErrInvalidAssignment)
 		}
 		return IndexSet{
-			Target: t.Target,
-			Index:  t.Index,
-			Value:  value,
+			Position: start,
+			Target:   t.Target,
+			Index:    t.Index,
+			Value:    value,
 		}
 	case FieldAccess:
 		if mutable || public || annotation != nil {
-			p.fail(shared.ErrInvalidAssignment, target, t)
+			p.fail(shared.ErrInvalidAssignment)
 		}
 		return FieldSet{
-			Target: t.Target,
-			Field:  t.Field,
-			Value:  value,
+			Position: start,
+			Target:   t.Target,
+			Field:    t.Field,
+			Value:    value,
 		}
 	}
 
-	p.fail(shared.ErrInvalidAssignment, target)
+	p.fail(shared.ErrInvalidAssignment)
 	return nil
 }
 
-func (p *Parser) parseUse(target Expr, hasModifiers bool) Expr {
+func (p *Parser) parseUse(start shared.Position, target Expr, hasModifiers bool) Expr {
 	variable, ok := target.(VariableReturn)
 	if !ok || hasModifiers {
-		p.fail(shared.ErrInvalidAssignment, target)
+		p.fail(shared.ErrInvalidAssignment)
 	}
 
 	return UseModule{
-		Label: variable.Label,
-		Path:  p.expect(TokenType_StringLiteral, shared.ErrUnexpectedToken).Value,
+		Position: start,
+		Label:    variable.Label,
+		Path:     p.expect(TokenType_StringLiteral, shared.ErrUnexpectedToken).Value,
 	}
 }
 
-func (p *Parser) parseExternAssignment(target Expr, mutable bool, public bool, annotation *TypeAnnotation) Expr {
+func (p *Parser) parseExternAssignment(start shared.Position, target Expr, mutable bool, public bool, annotation *TypeAnnotation) Expr {
 	variable, ok := target.(VariableReturn)
 	if !ok || annotation == nil || (len(annotation.Outputs) == 0 && !isErrorAnnotation(*annotation)) {
-		p.fail(shared.ErrExternInvalidType, target)
+		p.fail(shared.ErrExternInvalidType)
 	}
 
-	name := p.expect(TokenType_StringLiteral, shared.ErrUnexpectedToken).Value
-	var value Expr = ExternFunction{Name: name}
+	name := p.expect(TokenType_StringLiteral, shared.ErrUnexpectedToken)
+	var value Expr = ExternFunction{Position: name.Position, Name: name.Value}
 	if isErrorAnnotation(*annotation) {
-		value = ExternError{Name: name}
+		value = ExternError{Position: name.Position, Name: name.Value}
 	}
 
 	return VariableAssign{
+		Position:   start,
 		Label:      variable.Label,
 		Value:      value,
 		Mutable:    mutable,
@@ -541,7 +554,7 @@ func isErrorAnnotation(annotation TypeAnnotation) bool {
 		len(annotation.Inputs) == 0 && len(annotation.Outputs) == 0
 }
 
-func (p *Parser) parseDestructure(first DestructureTarget) Expr {
+func (p *Parser) parseDestructure(start shared.Position, first DestructureTarget) Expr {
 	targets := []DestructureTarget{first}
 	p.expect(TokenType_Comma, shared.ErrUnexpectedToken)
 	for {
@@ -558,8 +571,9 @@ func (p *Parser) parseDestructure(first DestructureTarget) Expr {
 
 	p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
 	return DestructureAssign{
-		Targets: targets,
-		Value:   p.parseExpression(),
+		Position: start,
+		Targets:  targets,
+		Value:    p.parseExpression(),
 	}
 }
 
@@ -583,7 +597,7 @@ func (p *Parser) parseDestructureTarget() DestructureTarget {
 func (p *Parser) destructureTarget(target Expr, mutable bool, annotation *TypeAnnotation) DestructureTarget {
 	variable, ok := target.(VariableReturn)
 	if !ok || (annotation != nil && isRecordAnnotation(*annotation)) {
-		p.fail(shared.ErrInvalidAssignment, target)
+		p.fail(shared.ErrInvalidAssignment)
 	}
 
 	return DestructureTarget{
@@ -599,6 +613,7 @@ func (p *Parser) parseExpression() Expr {
 		operator := p.nextOperator()
 		right := p.parseUnary()
 		left = Operation{
+			Position:     operator.Position,
 			OperatorType: operator.Type,
 			Left:         left,
 			Right:        right,
@@ -609,9 +624,11 @@ func (p *Parser) parseExpression() Expr {
 }
 
 func (p *Parser) parseUnary() Expr {
+	start := p.peek().Position
 	if p.match(TokenType_Not) {
 		return Not{
-			Value: p.parseUnary(),
+			Position: start,
+			Value:    p.parseUnary(),
 		}
 	}
 
@@ -620,24 +637,27 @@ func (p *Parser) parseUnary() Expr {
 		if !ok {
 			p.fail(shared.ErrSpawnNotCall)
 		}
-		return Spawn{Call: call}
+		return Spawn{Position: start, Call: call}
 	}
 
 	return p.parsePostfix()
 }
 
 func (p *Parser) parsePostfix() Expr {
+	start := p.peek().Position
 	expr := p.parseBase()
 	for {
-		if next, ok := p.parseAccessOrCall(expr); ok {
+		if next, ok := p.parseAccessOrCall(start, expr); ok {
 			expr = next
 			continue
 		}
 
+		position := p.peek().Position
 		if p.match(TokenType_With) {
 			expr = RecordWith{
-				Target: expr,
-				Fields: p.parseRecordWithFields(),
+				Position: position,
+				Target:   expr,
+				Fields:   p.parseRecordWithFields(),
 			}
 			continue
 		}
@@ -648,7 +668,7 @@ func (p *Parser) parsePostfix() Expr {
 		}
 
 		if p.match(TokenType_Question) {
-			expr = ErrorPropagate{Value: expr}
+			expr = ErrorPropagate{Position: position, Value: expr}
 			continue
 		}
 
@@ -657,20 +677,21 @@ func (p *Parser) parsePostfix() Expr {
 }
 
 func (p *Parser) parsePipe(subject Expr) Expr {
+	start := p.peek().Position
 	if p.match(TokenType_Match) {
-		return p.parseMatchArms(subject)
+		return p.parseMatchArms(start, subject)
 	}
 
 	if p.match(TokenType_Each) {
 		index := p.parseBinding()
 		p.expect(TokenType_Comma, shared.ErrUnexpectedToken)
 		value := p.parseBinding()
-		return p.parseEachListBody(index, value, subject)
+		return p.parseEachListBody(start, index, value, subject)
 	}
 
 	target := p.parseBase()
 	for {
-		next, ok := p.parseAccessOrCall(target)
+		next, ok := p.parseAccessOrCall(start, target)
 		if !ok {
 			break
 		}
@@ -707,37 +728,42 @@ func pipeIntoLastCall(subject Expr, target Expr) (Expr, bool) {
 	return target, false
 }
 
-func (p *Parser) parseAccessOrCall(expr Expr) (Expr, bool) {
+func (p *Parser) parseAccessOrCall(start shared.Position, expr Expr) (Expr, bool) {
+	position := p.peek().Position
 	if p.match(TokenType_OpenListIndex) {
 		index := p.parseExpression()
 		if p.match(TokenType_To) {
 			to := p.parseExpression()
 			p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
 			return Slice{
-				Target: expr,
-				From:   index,
-				To:     to,
+				Position: position,
+				Target:   expr,
+				From:     index,
+				To:       to,
 			}, true
 		}
 
 		p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
 		return Index{
-			Target: expr,
-			Index:  index,
+			Position: position,
+			Target:   expr,
+			Index:    index,
 		}, true
 	}
 
 	if p.match(TokenType_Period) {
 		return FieldAccess{
-			Target: expr,
-			Field:  p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
+			Position: position,
+			Target:   expr,
+			Field:    p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
 		}, true
 	}
 
 	if p.match(TokenType_OpenParan) {
 		return Call{
-			Target: expr,
-			Args:   p.parseCallArgs(),
+			Position: start,
+			Target:   expr,
+			Args:     p.parseCallArgs(),
 		}, true
 	}
 
@@ -770,32 +796,35 @@ func (p *Parser) parseBase() Expr {
 		return p.parseNumber(tok)
 	case TokenType_StringLiteral:
 		return StringLiteral{
-			Value: tok.Value,
+			Position: tok.Position,
+			Value:    tok.Value,
 		}
 	case TokenType_StringPart:
 		return p.parseInterpolatedString(tok)
 	case TokenType_BoolTrue:
-		return BoolLiteralTrue{}
+		return BoolLiteralTrue{Position: tok.Position}
 	case TokenType_BoolFalse:
-		return BoolLiteralFalse{}
+		return BoolLiteralFalse{Position: tok.Position}
 	case TokenType_Label:
 		return VariableReturn{
-			Label: tok.Value,
+			Position: tok.Position,
+			Label:    tok.Value,
 		}
 	case TokenType_OpenParan:
-		return p.parseParen()
+		return p.parseParen(tok.Position)
 	case TokenType_OpenBracket:
 		return BlockDefer{
+			Position:    tok.Position,
 			Expressions: p.parseStatements(TokenType_CloseBracket),
 		}
 	case TokenType_OpenBrace:
-		return p.parseList()
+		return p.parseList(tok.Position)
 	case TokenType_Match:
-		return p.parseMatch()
+		return p.parseMatch(tok.Position)
 	case TokenType_Each:
-		return p.parseEach()
+		return p.parseEach(tok.Position)
 	case TokenType_Break:
-		return Break{}
+		return Break{Position: tok.Position}
 	default:
 		p.fail(shared.ErrUnexpectedToken, tok.Type)
 	}
@@ -803,7 +832,7 @@ func (p *Parser) parseBase() Expr {
 }
 
 func (p *Parser) parseInterpolatedString(part Token) Expr {
-	var expr Expr = StringLiteral{Value: part.Value}
+	var expr Expr = StringLiteral{Position: part.Position, Value: part.Value}
 	for part.Type == TokenType_StringPart {
 		p.skipNewlines()
 		value := p.parseExpression()
@@ -813,13 +842,14 @@ func (p *Parser) parseInterpolatedString(part Token) Expr {
 		}
 
 		expr = concatExpr(expr, Call{
-			Target: VariableReturn{Label: "tostring"},
-			Args:   []Expr{value},
+			Position: value.SourcePosition(),
+			Target:   VariableReturn{Position: value.SourcePosition(), Label: "tostring"},
+			Args:     []Expr{value},
 		})
 
 		part = p.next()
 		if part.Value != "" {
-			expr = concatExpr(expr, StringLiteral{Value: part.Value})
+			expr = concatExpr(expr, StringLiteral{Position: part.Position, Value: part.Value})
 		}
 	}
 
@@ -828,38 +858,43 @@ func (p *Parser) parseInterpolatedString(part Token) Expr {
 
 func concatExpr(left Expr, right Expr) Expr {
 	return Operation{
+		Position:     right.SourcePosition(),
 		OperatorType: TokenType_Concat,
 		Left:         left,
 		Right:        right,
 	}
 }
 
-func (p *Parser) parseParen() Expr {
+func (p *Parser) parseParen(position shared.Position) Expr {
 	p.skipNewlines()
 	if p.check(TokenType_CloseParan) || p.check(TokenType_EOF) || p.check(TokenType_CloseBracket) {
 		return BlockEval{
+			Position:    position,
 			Expressions: p.parseStatements(TokenType_CloseParan),
 		}
 	}
 
+	start := p.peek().Position
 	first := p.parseExpression()
 	if p.match(TokenType_Comma) {
-		return p.parseTuple(first)
+		return p.parseTuple(position, first)
 	}
 
-	statements := []Expr{p.finishStatement(first)}
+	statements := []Expr{p.finishStatement(start, first)}
 	p.endStatement()
 	return BlockEval{
+		Position:    position,
 		Expressions: append(statements, p.parseStatements(TokenType_CloseParan)...),
 	}
 }
 
-func (p *Parser) parseTuple(first Expr) Expr {
+func (p *Parser) parseTuple(position shared.Position, first Expr) Expr {
 	values := []Expr{first}
 	p.skipNewlines()
 	if p.match(TokenType_CloseParan) {
 		return TupleLiteral{
-			Values: values,
+			Position: position,
+			Values:   values,
 		}
 	}
 
@@ -873,19 +908,20 @@ func (p *Parser) parseTuple(first Expr) Expr {
 
 	p.expect(TokenType_CloseParan, shared.ErrUnexpectedToken)
 	return TupleLiteral{
-		Values: values,
+		Position: position,
+		Values:   values,
 	}
 }
 
-func (p *Parser) parseList() Expr {
+func (p *Parser) parseList(position shared.Position) Expr {
 	p.skipNewlines()
 	first := p.parseExpression()
 	if variable, ok := first.(VariableReturn); ok && p.match(TokenType_Equal) {
-		return p.parseRecordLiteral(variable.Label)
+		return p.parseRecordLiteral(position, variable.Label)
 	}
 
 	if p.match(TokenType_Equal) {
-		return p.parseMapLiteral(first)
+		return p.parseMapLiteral(position, first)
 	}
 
 	values := []Expr{first}
@@ -898,11 +934,12 @@ func (p *Parser) parseList() Expr {
 
 	p.expect(TokenType_CloseBrace, shared.ErrUnexpectedToken)
 	return ListLiteral{
-		Values: values,
+		Position: position,
+		Values:   values,
 	}
 }
 
-func (p *Parser) parseMapLiteral(firstKey Expr) Expr {
+func (p *Parser) parseMapLiteral(position shared.Position, firstKey Expr) Expr {
 	entries := []MapEntry{p.parseMapEntryValue(firstKey)}
 	p.skipNewlines()
 	for p.match(TokenType_Comma) {
@@ -915,7 +952,8 @@ func (p *Parser) parseMapLiteral(firstKey Expr) Expr {
 
 	p.expect(TokenType_CloseBrace, shared.ErrUnexpectedToken)
 	return MapLiteral{
-		Entries: entries,
+		Position: position,
+		Entries:  entries,
 	}
 }
 
@@ -932,7 +970,7 @@ func (p *Parser) parseMapEntryValue(key Expr) MapEntry {
 	}
 }
 
-func (p *Parser) parseRecordLiteral(firstName string) Expr {
+func (p *Parser) parseRecordLiteral(position shared.Position, firstName string) Expr {
 	fields := []RecordLiteralField{{
 		Name:  firstName,
 		Value: p.parseExpression(),
@@ -951,7 +989,8 @@ func (p *Parser) parseRecordLiteral(firstName string) Expr {
 
 	p.expect(TokenType_CloseBrace, shared.ErrUnexpectedToken)
 	return RecordLiteral{
-		Fields: fields,
+		Position: position,
+		Fields:   fields,
 	}
 }
 
@@ -983,16 +1022,16 @@ func (p *Parser) parseRecordWithField() RecordWithField {
 	}
 }
 
-func (p *Parser) parseMatch() Expr {
+func (p *Parser) parseMatch(position shared.Position) Expr {
 	var subject Expr
 	if !p.check(TokenType_OpenBracket) {
 		subject = p.parseExpression()
 	}
 
-	return p.parseMatchArms(subject)
+	return p.parseMatchArms(position, subject)
 }
 
-func (p *Parser) parseMatchArms(subject Expr) Expr {
+func (p *Parser) parseMatchArms(position shared.Position, subject Expr) Expr {
 	p.expect(TokenType_OpenBracket, shared.ErrUnexpectedToken)
 	p.skipNewlines()
 
@@ -1013,49 +1052,56 @@ func (p *Parser) parseMatchArms(subject Expr) Expr {
 	}
 
 	return Match{
-		Subject: subject,
-		Arms:    arms,
+		Position: position,
+		Subject:  subject,
+		Arms:     arms,
 	}
 }
 
 func (p *Parser) parseMatchArm(hasSubject bool) MatchArm {
+	start := p.peek().Position
 	if p.match(TokenType_Underscore) {
 		return MatchArm{
-			Default: true,
-			Body:    p.parseExpression(),
+			Position: start,
+			Default:  true,
+			Body:     p.parseExpression(),
 		}
 	}
 
 	if !hasSubject {
 		guard := p.parseExpression()
 		return MatchArm{
-			Pattern: guard,
-			Body:    p.parseExpression(),
+			Position: start,
+			Pattern:  guard,
+			Body:     p.parseExpression(),
 		}
 	}
 
 	switch pattern := p.parseBase().(type) {
 	case NumberLiteral, StringLiteral, BoolLiteralTrue, BoolLiteralFalse:
 		return MatchArm{
-			Pattern: pattern,
-			Body:    p.parseExpression(),
+			Position: start,
+			Pattern:  pattern,
+			Body:     p.parseExpression(),
 		}
 	case VariableReturn:
 		if p.check(TokenType_Period) {
 			return MatchArm{
-				Pattern: p.parseEnumCasePattern(pattern),
-				Body:    p.parseExpression(),
+				Position: start,
+				Pattern:  p.parseEnumCasePattern(pattern),
+				Body:     p.parseExpression(),
 			}
 		}
 
 		t := p.parseType()
 		return MatchArm{
-			Binding: pattern.Label,
-			Type:    &t,
-			Body:    p.parseExpression(),
+			Position: start,
+			Binding:  pattern.Label,
+			Type:     &t,
+			Body:     p.parseExpression(),
 		}
 	default:
-		p.fail(shared.ErrMatchInvalidPattern, pattern)
+		p.fail(shared.ErrMatchInvalidPattern)
 	}
 
 	return MatchArm{}
@@ -1064,28 +1110,30 @@ func (p *Parser) parseMatchArm(hasSubject bool) MatchArm {
 func (p *Parser) parseEnumCasePattern(first VariableReturn) Expr {
 	var pattern Expr = first
 	for range 2 {
+		position := p.peek().Position
 		if !p.match(TokenType_Period) {
 			break
 		}
 		pattern = FieldAccess{
-			Target: pattern,
-			Field:  p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
+			Position: position,
+			Target:   pattern,
+			Field:    p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
 		}
 	}
 
 	if _, ok := pattern.(FieldAccess); !ok {
-		p.fail(shared.ErrMatchInvalidPattern, first)
+		p.fail(shared.ErrMatchInvalidPattern)
 	}
 
 	return pattern
 }
 
-func (p *Parser) parseEach() Expr {
+func (p *Parser) parseEach(position shared.Position) Expr {
 	first := p.parseBinding()
 	if p.match(TokenType_Comma) {
 		second := p.parseBinding()
 		p.expect(TokenType_In, shared.ErrUnexpectedToken)
-		return p.parseEachListBody(first, second, p.parseExpression())
+		return p.parseEachListBody(position, first, second, p.parseExpression())
 	}
 
 	p.expect(TokenType_In, shared.ErrUnexpectedToken)
@@ -1093,19 +1141,21 @@ func (p *Parser) parseEach() Expr {
 	p.expect(TokenType_To, shared.ErrUnexpectedToken)
 	to := p.parseExpression()
 	return EachRange{
-		Value: first,
-		From:  from,
-		To:    to,
-		Body:  p.parseEachBody(),
+		Position: position,
+		Value:    first,
+		From:     from,
+		To:       to,
+		Body:     p.parseEachBody(),
 	}
 }
 
-func (p *Parser) parseEachListBody(index string, value string, list Expr) Expr {
+func (p *Parser) parseEachListBody(position shared.Position, index string, value string, list Expr) Expr {
 	return EachList{
-		Index: index,
-		Value: value,
-		List:  list,
-		Body:  p.parseEachBody(),
+		Position: position,
+		Index:    index,
+		Value:    value,
+		List:     list,
+		Body:     p.parseEachBody(),
 	}
 }
 
@@ -1129,7 +1179,8 @@ func (p *Parser) parseNumber(tok Token) Expr {
 	}
 
 	return NumberLiteral{
-		Value: value,
+		Position: tok.Position,
+		Value:    value,
 	}
 }
 
@@ -1142,12 +1193,13 @@ func (p *Parser) fail(err error, params ...any) {
 			err = fmt.Errorf("%w: %v", err, e)
 		}
 	}
-	panic(shared.ParseError{Err: err})
+	panic(shared.ParseError{Err: shared.AtPosition(err, p.position)})
 }
 
 func (p *Parser) peek() Token {
 	if p.buffer == nil {
 		tok, err := p.lexer.GetToken()
+		p.position = tok.Position
 		if err != nil {
 			p.fail(shared.ErrFailPeekToken, err)
 		}
@@ -1155,6 +1207,7 @@ func (p *Parser) peek() Token {
 		p.buffer = &tok
 	}
 
+	p.position = p.buffer.Position
 	return *p.buffer
 }
 
@@ -1202,10 +1255,15 @@ func (p *Parser) isNegativeNumber() bool {
 
 func (p *Parser) nextOperator() Token {
 	if p.isNegativeNumber() {
-		positive := Token{Type: TokenType_NumberLiteral, Value: strings.TrimPrefix(p.peek().Value, "-")}
-		p.buffer = &positive
-		return Token{Type: TokenType_Hyphen}
+		negative := p.peek()
+		p.buffer = &Token{Type: TokenType_NumberLiteral, Value: strings.TrimPrefix(negative.Value, "-"), Position: nextColumn(negative.Position)}
+		return Token{Type: TokenType_Hyphen, Position: negative.Position}
 	}
 
 	return p.next()
+}
+
+func nextColumn(position shared.Position) shared.Position {
+	position.Column++
+	return position
 }

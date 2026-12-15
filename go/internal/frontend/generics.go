@@ -244,7 +244,9 @@ func inputTypes(inputs []FunctionInput) []TypeAnnotation {
 	return types
 }
 
-func (c *Compiler) compileGenericArg(b *blockBuilder, generic *genericFunction, arg Expr, paramAnnotation TypeAnnotation, bindings map[string]ir.KindInfo) (int, error) {
+func (c *Compiler) compileGenericArg(b *blockBuilder, generic *genericFunction, arg Expr, paramAnnotation TypeAnnotation, bindings map[string]ir.KindInfo) (register int, err error) {
+	defer func() { err = shared.AtPosition(err, arg.SourcePosition()) }()
+
 	if len(generic.view.unboundTypeVars(paramAnnotation, bindings)) == 0 {
 		kind, err := generic.view.resolveTypeWith(paramAnnotation, bindings)
 		if err != nil {

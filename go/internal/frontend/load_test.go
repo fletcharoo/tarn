@@ -207,7 +207,7 @@ func Test_Load_Error(t *testing.T) {
 				"main.tarn": `x = )`,
 			},
 			expected: shared.ErrUnexpectedToken,
-			contains: "main.tarn: ",
+			contains: "main.tarn:1:5: ",
 		},
 		"module_parse_error": {
 			files: map[string]string{
@@ -215,7 +215,7 @@ func Test_Load_Error(t *testing.T) {
 				"m.tarn":    `x public = )`,
 			},
 			expected: shared.ErrUnexpectedToken,
-			contains: "m.tarn: ",
+			contains: "m.tarn:1:12: ",
 		},
 		"nested_module_error": {
 			files: map[string]string{

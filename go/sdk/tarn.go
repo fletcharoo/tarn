@@ -46,7 +46,7 @@ func Run(input string, externs map[string]Extern) (result any, err error) {
 	lexer := frontend.NewLexer(input)
 	block, err := frontend.Parse(lexer)
 	if err != nil {
-		return nil, err
+		return nil, shared.LocateError(err, "")
 	}
 	externErrors, err := resolveExternErrors(externs)
 	if err != nil {
