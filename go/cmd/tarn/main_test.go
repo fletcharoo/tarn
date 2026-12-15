@@ -1,0 +1,1341 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/fletcharoo/tarn/go/internal/shared"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func fileSystem(files map[string]string) fstest.MapFS {
+	fsys := fstest.MapFS{}
+	for name, source := range files {
+		fsys[name] = &fstest.MapFile{Data: []byte(source)}
+	}
+	return fsys
+}
+
+func Test_Execute(t *testing.T) {
+	testCases := map[string]struct {
+		files    map[string]string
+		expected int
+	}{
+		"public_enum": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					c g.colors = g.colors.green
+					match c [
+						g.colors.red 1
+						g.colors.green 2
+					]
+					`,
+				"g.tarn": `colors public enum = [ red green ]`,
+			},
+			expected: 2,
+		},
+		"public_enum_used_inside_module": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					match g.next(g.colors.red) [
+						g.colors.red 1
+						g.colors.green 2
+					]
+					`,
+				"g.tarn": `
+					colors public enum = [ red green ]
+					next public function<c colors -> colors> = [
+						match c [
+							colors.red colors.green
+							colors.green colors.red
+						]
+					]
+					`,
+			},
+			expected: 2,
+		},
+		"no_modules": {
+			files:    map[string]string{"main.tarn": "7"},
+			expected: 7,
+		},
+		"public_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.double(4)
+					`,
+				"g.tarn": `double public function<n number -> number> = [n * 2]`,
+			},
+			expected: 8,
+		},
+		"public_generic_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					length(g.wrap(g.wrap(1)))
+					`,
+				"g.tarn": `
+					count number = 1
+					listOf function<v *T -> list<*T>> = [{v}]
+					wrap public function<v *T -> list<*T>> = [listOf(v)]
+					`,
+			},
+			expected: 1,
+		},
+		"public_generic_function_uses_module_import": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.pairWithTen("a").(1)
+					`,
+				"g.tarn": `
+					h = use "./h"
+					pairWithTen public function<v *T -> tuple<*T, number>> = [(v, h.ten)]
+					`,
+				"h.tarn": `ten public number = 10`,
+			},
+			expected: 10,
+		},
+		"public_value": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.ten
+					`,
+				"g.tarn": `ten public number = 10`,
+			},
+			expected: 10,
+		},
+		"public_error": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					match g.check(5) [
+						n number n
+						e error match [
+							e == g.errBad 3
+							_ 4
+						]
+					]
+					`,
+				"g.tarn": `
+					errBad public error = "bad"
+					check public function<n number -> number or error> = [errBad]
+					`,
+			},
+			expected: 3,
+		},
+		"private_function_used_inside_module": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.quadruple(2)
+					`,
+				"g.tarn": `
+					double function<n number -> number> = [n * 2]
+					quadruple public function<n number -> number> = [double(double(n))]
+					`,
+			},
+			expected: 8,
+		},
+		"private_mutable_state": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.bump()
+					g.bump()
+					`,
+				"g.tarn": `
+					count mutable = 0
+					bump public function<-> number> = [
+						count = count + 1
+						count
+					]
+					`,
+			},
+			expected: 2,
+		},
+		"record_declaration_default": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.point
+					p.x
+					`,
+				"g.tarn": `
+					point public record = [
+						x number = 7
+						y number = 1
+					]
+					`,
+			},
+			expected: 7,
+		},
+		"record_literal_default": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.point = {y = 2}
+					p.x + p.y
+					`,
+				"g.tarn": `point public record = [x number = 7 y number = 1]`,
+			},
+			expected: 9,
+		},
+		"record_literal_arg_default": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.sum({y = 2})
+					`,
+				"g.tarn": `
+					point public record = [x number = 7 y number = 1]
+					sum public function<p point -> number> = [p.x + p.y]
+					`,
+			},
+			expected: 9,
+		},
+		"record_default_from_module_not_imported": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					a.getX({y = 1})
+					`,
+				"a.tarn": `
+					b = use "./b"
+					getX public function<p b.point -> number> = [p.x]
+					`,
+				"b.tarn": `point public record = [x number = 7 y number = 1]`,
+			},
+			expected: 7,
+		},
+		"nested_record_default": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					box record = [p g.point]
+					b box
+					b.p.x
+					`,
+				"g.tarn": `point public record = [x number = 7]`,
+			},
+			expected: 7,
+		},
+		"embed_qualified_record": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					point3 record = [
+						embed g.point
+						z number = 1
+					]
+					v point3
+					v.x + v.z
+					`,
+				"g.tarn": `point public record = [x number = 7]`,
+			},
+			expected: 8,
+		},
+		"match_qualified_type_arm": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					v g.point or number = 5
+					match v [
+						p g.point p.x
+						n number n
+					]
+					`,
+				"g.tarn": `point public record = [x number = 7]`,
+			},
+			expected: 5,
+		},
+		"function_type_with_qualified_type": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					getX function<p g.point -> number> = [p.x]
+					getX({x = 3})
+					`,
+				"g.tarn": `point public record = [x number = 7]`,
+			},
+			expected: 3,
+		},
+		"with_on_module_record": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p = g.origin with {x = 4}
+					p.x + g.origin.x
+					`,
+				"g.tarn": `
+					point public record = [x number = 7]
+					origin public point = {x = 1}
+					`,
+			},
+			expected: 5,
+		},
+		"pipe_into_module_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					4:g.double()
+					`,
+				"g.tarn": `double public function<n number -> number> = [n * 2]`,
+			},
+			expected: 8,
+		},
+		"module_function_value": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					f function<n number -> number> = g.double
+					f(5)
+					`,
+				"g.tarn": `double public function<n number -> number> = [n * 2]`,
+			},
+			expected: 10,
+		},
+		"module_member_in_nested_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					outer function<-> number> = [
+						inner function<-> number> = [g.double(g.three)]
+						inner()
+					]
+					outer()
+					`,
+				"g.tarn": `
+					three public number = 3
+					double public function<n number -> number> = [n * 2]
+					`,
+			},
+			expected: 6,
+		},
+		"tail_call_module_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					f function<n number -> number> = [g.double(n)]
+					f(6)
+					`,
+				"g.tarn": `double public function<n number -> number> = [n * 2]`,
+			},
+			expected: 12,
+		},
+		"dependencies_initialised_first": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					a.value
+					`,
+				"a.tarn": `
+					b = use "./b"
+					value public number = b.start * 2
+					`,
+				"b.tarn": `start public number = 3`,
+			},
+			expected: 6,
+		},
+		"module_path_without_dot": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "lib/a"
+					a.x
+					`,
+				"lib/a.tarn": `x public number = 4`,
+			},
+			expected: 4,
+		},
+		"module_uses_sibling_file": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./lib/a"
+					a.x
+					`,
+				"lib/a.tarn": `
+					b = use "./b"
+					x public number = b.y + 1
+					`,
+				"lib/b.tarn": `y public number = 2`,
+			},
+			expected: 3,
+		},
+		"two_modules_same_private_names": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					b = use "./b"
+					a.get() + b.get()
+					`,
+				"a.tarn": `
+					base number = 1
+					get public function<-> number> = [base]
+					`,
+				"b.tarn": `
+					base number = 20
+					get public function<-> number> = [base]
+					`,
+			},
+			expected: 21,
+		},
+		"record_type_shared_across_modules": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					b = use "./b"
+					b.getX(a.origin)
+					`,
+				"a.tarn": `
+					point public record = [x number = 7]
+					origin public point = {x = 6}
+					`,
+				"b.tarn": `
+					a = use "./a"
+					getX public function<p a.point -> number> = [p.x]
+					`,
+			},
+			expected: 6,
+		},
+		"two_modules_same_names": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					b = use "./b"
+					a.x + b.x
+					`,
+				"a.tarn": `x public number = 1`,
+				"b.tarn": `x public number = 2`,
+			},
+			expected: 3,
+		},
+		"module_imported_by_two_modules": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					b = use "./b"
+					a.x + b.x
+					`,
+				"a.tarn": `
+					c = use "./c"
+					x public number = c.x
+					`,
+				"b.tarn": `
+					c = use "./c"
+					x public number = c.x * 2
+					`,
+				"c.tarn": `x public number = 3`,
+			},
+			expected: 9,
+		},
+		"unused_use": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					1
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: 1,
+		},
+		"module_destructure": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.sum
+					`,
+				"g.tarn": `
+					a, b = (1, 2)
+					sum public number = a + b
+					`,
+			},
+			expected: 3,
+		},
+		"module_errors_do_not_collide": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					b = use "./b"
+					match [
+						a.err == b.err 1
+						_ 0
+					]
+					`,
+				"a.tarn": `err public error = "same"`,
+				"b.tarn": `err public error = "same"`,
+			},
+			expected: 0,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			actual, err := execute(fileSystem(tc.files), "main.tarn", nil, io.Discard, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
+func Test_Execute_Error(t *testing.T) {
+	testCases := map[string]struct {
+		files    map[string]string
+		expected error
+		contains string
+	}{
+		"operator_kind_mismatch": {
+			files: map[string]string{
+				"main.tarn": `
+					"a" < "b"
+					0
+					`,
+			},
+			expected: shared.ErrOperatorKindMismatch,
+			contains: "main.tarn: operator kind mismatch: < got string and string, expects number and number",
+		},
+		"private_enum_case": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.colors.red
+					0
+					`,
+				"g.tarn": `colors enum = [ red green ]`,
+			},
+			expected: shared.ErrModuleMemberNotPublic,
+		},
+		"private_enum_type": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					c g.colors
+					0
+					`,
+				"g.tarn": `colors enum = [ red green ]`,
+			},
+			expected: shared.ErrModuleMemberNotPublic,
+		},
+		"private_member": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.secret
+					`,
+				"g.tarn": `secret number = 1`,
+			},
+			expected: shared.ErrModuleMemberNotPublic,
+			contains: "main.tarn: ",
+		},
+		"private_function": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.double(1)
+					`,
+				"g.tarn": `double function<n number -> number> = [n * 2]`,
+			},
+			expected: shared.ErrModuleMemberNotPublic,
+		},
+		"private_type": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.point
+					1
+					`,
+				"g.tarn": `point record = [x number]`,
+			},
+			expected: shared.ErrModuleMemberNotPublic,
+		},
+		"missing_member": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.missing
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrModuleMemberNotFound,
+		},
+		"type_as_member_value": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					x = g.point
+					1
+					`,
+				"g.tarn": `point public record = [x number]`,
+			},
+			expected: shared.ErrModuleMemberNotFound,
+		},
+		"missing_type": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.missing
+					1
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrUnknownType,
+		},
+		"value_as_type": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.x
+					1
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrUnknownType,
+		},
+		"qualified_type_params": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					p g.point<number>
+					1
+					`,
+				"g.tarn": `point public record = [x number]`,
+			},
+			expected: shared.ErrInvalidTypeParams,
+		},
+		"module_as_value": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					x = g
+					1
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrModuleNotValue,
+		},
+		"assign_module_member": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.x = 2
+					1
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrInvalidAssignment,
+		},
+		"assign_module_member_index": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g.l.(0) = 2
+					1
+					`,
+				"g.tarn": `l public = {1}`,
+			},
+			expected: shared.ErrInvalidAssignment,
+		},
+		"redeclare_import_label": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g = 1
+					g
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"import_label_as_param": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					f function<g number -> number> = [g]
+					f(1)
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"import_label_as_record": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g record = [x number]
+					1
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"duplicate_import_label": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g"
+					g = use "./h"
+					1
+					`,
+				"g.tarn": `x public number = 1`,
+				"h.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"import_label_builtin": {
+			files: map[string]string{
+				"main.tarn": `
+					length = use "./g"
+					1
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrBuiltinReserved,
+		},
+		"use_after_statement": {
+			files: map[string]string{
+				"main.tarn": `
+					x = 1
+					g = use "./g"
+					x
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrUseNotTopOfFile,
+		},
+		"use_after_statement_in_module": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m.tarn": `
+					x number = 1
+					g = use "./g"
+					`,
+				"g.tarn": `x public number = 1`,
+			},
+			expected: shared.ErrUseNotTopOfFile,
+		},
+		"module_cannot_see_entry": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m.tarn": `y public number = x`,
+			},
+			expected: shared.ErrVariableNotDefined,
+		},
+		"module_cannot_see_other_module": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					b = use "./b"
+					1
+					`,
+				"a.tarn": `x number = 1`,
+				"b.tarn": `y public number = x`,
+			},
+			expected: shared.ErrVariableNotDefined,
+		},
+		"module_expression_statement": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m.tarn": `1 + 2`,
+			},
+			expected: shared.ErrModuleBodyNotDeclaration,
+			contains: "m.tarn: ",
+		},
+		"module_call_statement": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m.tarn": `
+					f function<-> number> = [1]
+					f()
+					`,
+			},
+			expected: shared.ErrModuleBodyNotDeclaration,
+		},
+		"module_reassignment": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m.tarn": `
+					x mutable = 1
+					x = 2
+					`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"module_destructure_reassignment": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m.tarn": `
+					a mutable = 1
+					a, b = (2, 3)
+					`,
+			},
+			expected: shared.ErrLabelAlreadyDeclared,
+		},
+		"public_mutable_in_module": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m.tarn": `x public mutable number = 1`,
+			},
+			expected: shared.ErrPublicMutable,
+		},
+		"public_in_module_function": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m.tarn": `f function<-> number> = [x public = 1; x]`,
+			},
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"public_in_entry": {
+			files: map[string]string{
+				"main.tarn": `
+					x public = 1
+					x
+					`,
+			},
+			expected: shared.ErrPublicNotModuleTopLevel,
+		},
+		"extern_not_linked": {
+			files: map[string]string{
+				"main.tarn": `
+					m = use "./m"
+					1
+					`,
+				"m.tarn": `missing function<s string -> number> = extern "io.missing"`,
+			},
+			expected: shared.ErrExternNotFound,
+		},
+		"import_cycle": {
+			files: map[string]string{
+				"main.tarn": `
+					a = use "./a"
+					1
+					`,
+				"a.tarn": `b = use "./b"`,
+				"b.tarn": `a = use "./a"`,
+			},
+			expected: shared.ErrImportCycle,
+		},
+		"entry_only_uses": {
+			files: map[string]string{
+				"main.tarn": `g = use "./g"`,
+				"g.tarn":    `x public number = 1`,
+			},
+			expected: shared.ErrEmptyBlock,
+		},
+		"result_not_number": {
+			files:    map[string]string{"main.tarn": `"hello"`},
+			expected: shared.ErrEntryResultNotNumber,
+		},
+		"exit_code_negative": {
+			files:    map[string]string{"main.tarn": `0 - 1`},
+			expected: shared.ErrInvalidExitCode,
+			contains: "-1",
+		},
+		"exit_code_too_big": {
+			files:    map[string]string{"main.tarn": `256`},
+			expected: shared.ErrInvalidExitCode,
+		},
+		"exit_code_not_whole": {
+			files:    map[string]string{"main.tarn": `1.5`},
+			expected: shared.ErrInvalidExitCode,
+		},
+		"exit_code_nan": {
+			files:    map[string]string{"main.tarn": `0 / 0`},
+			expected: shared.ErrInvalidExitCode,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			_, err := execute(fileSystem(tc.files), "main.tarn", nil, io.Discard, io.Discard)
+			require.ErrorIs(t, err, tc.expected)
+			assert.ErrorContains(t, err, tc.contains)
+		})
+	}
+}
+
+func Test_Execute_Panic(t *testing.T) {
+	fsys := fileSystem(map[string]string{
+		"main.tarn": `
+			g = use "./g"
+			g.fail()
+			`,
+		"g.tarn": `fail public function<-> number> = [panic("boom")]`,
+	})
+
+	_, err := execute(fsys, "main.tarn", nil, io.Discard, io.Discard)
+	assert.Equal(t, shared.ProgramPanic{Message: "boom"}, err)
+}
+
+func Test_RunCommand(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("lib = use \"../lib\"\nlib.code\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "lib.tarn"), []byte("code public number = 42\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "panic.tarn"), []byte("panic(\"boom\")\n1\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "bad.tarn"), []byte("\"text\"\n"), 0o644))
+
+	testCases := map[string]struct {
+		args     []string
+		expected int
+		stderr   string
+	}{
+		"exit_code": {
+			args:     []string{"run", filepath.Join(folder, "app", "main.tarn")},
+			expected: 42,
+		},
+		"panic": {
+			args:     []string{"run", filepath.Join(folder, "panic.tarn")},
+			expected: 1,
+			stderr:   "panic: boom\n",
+		},
+		"error": {
+			args:     []string{"run", filepath.Join(folder, "bad.tarn")},
+			expected: 1,
+			stderr:   "error: " + shared.ErrEntryResultNotNumber.Error() + "\n",
+		},
+		"no_args": {
+			args:     []string{},
+			expected: 2,
+			stderr:   usage + "\n",
+		},
+		"unknown_command": {
+			args:     []string{"compile", "main.tarn"},
+			expected: 2,
+			stderr:   usage + "\n",
+		},
+		"missing_file": {
+			args:     []string{"run"},
+			expected: 2,
+			stderr:   usage + "\n",
+		},
+		"build_missing_output": {
+			args:     []string{"build", "main.tarn"},
+			expected: 2,
+			stderr:   usage + "\n",
+		},
+		"build_wrong_flag": {
+			args:     []string{"build", "main.tarn", "-x", "out"},
+			expected: 2,
+			stderr:   usage + "\n",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			actual := runCommand(tc.args, io.Discard, &stderr)
+			assert.Equal(t, tc.expected, actual)
+			assert.Equal(t, tc.stderr, stderr.String())
+		})
+	}
+}
+
+func Test_RunCommand_RelativePath(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "main.tarn"), []byte("5\n"), 0o644))
+	t.Chdir(folder)
+
+	var stderr bytes.Buffer
+	assert.Equal(t, 5, runCommand([]string{"run", "main.tarn"}, io.Discard, &stderr))
+	assert.Empty(t, stderr.String())
+}
+
+func Test_RunCommand_BuildToolsMissing(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "main.tarn"), []byte("5\n"), 0o644))
+	t.Setenv("PATH", "")
+
+	var stderr bytes.Buffer
+	assert.Equal(t, 1, runCommand([]string{"build", filepath.Join(folder, "main.tarn"), "-o", filepath.Join(folder, "main")}, io.Discard, &stderr))
+	assert.Equal(t, "error: "+shared.ErrQBENotFound.Error()+"\n", stderr.String())
+}
+
+func Test_RunCommand_BuildCompileError(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "main.tarn"), []byte("\"hello\"\n"), 0o644))
+
+	var stderr bytes.Buffer
+	assert.Equal(t, 1, runCommand([]string{"build", filepath.Join(folder, "main.tarn"), "-o", filepath.Join(folder, "main")}, io.Discard, &stderr))
+	assert.Equal(t, "error: "+shared.ErrEntryResultNotNumber.Error()+"\n", stderr.String())
+}
+
+func Test_RunCommand_Build(t *testing.T) {
+	if _, err := exec.LookPath("qbe"); err != nil {
+		t.Skip("qbe not on PATH")
+	}
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("cc not on PATH")
+	}
+
+	folder := t.TempDir()
+	sysSource, err := os.ReadFile(filepath.Join("..", "..", "..", "core", "sys.tarn"))
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "core"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "core", "sys.tarn"), sysSource, 0o644))
+	source := "sys = use \"../core/sys\"\nsys.println(\"hello\")\n7\n"
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte(source), 0o644))
+	binaryPath := filepath.Join(folder, "main")
+
+	var stderr bytes.Buffer
+	require.Equal(t, 0, runCommand([]string{"build", filepath.Join(folder, "app", "main.tarn"), "-o", binaryPath}, io.Discard, &stderr), stderr.String())
+
+	var stdout bytes.Buffer
+	command := exec.Command(binaryPath)
+	command.Stdout = &stdout
+	err = command.Run()
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, 7, exitErr.ExitCode())
+	assert.Equal(t, "hello\n", stdout.String())
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write(p []byte) (int, error) {
+	return 0, errors.New("disk full")
+}
+
+func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
+	sysSource, err := os.ReadFile(filepath.Join("..", "..", "..", "core", "sys.tarn"))
+	require.NoError(t, err)
+
+	mathSource, err := os.ReadFile(filepath.Join("..", "..", "..", "core", "math.tarn"))
+	require.NoError(t, err)
+
+	listsSource, err := os.ReadFile(filepath.Join("..", "..", "..", "core", "lists.tarn"))
+	require.NoError(t, err)
+
+	stringsSource, err := os.ReadFile(filepath.Join("..", "..", "..", "core", "strings.tarn"))
+	require.NoError(t, err)
+
+	mapsSource, err := os.ReadFile(filepath.Join("..", "..", "..", "core", "maps.tarn"))
+	require.NoError(t, err)
+
+	fileSource, err := os.ReadFile(filepath.Join("..", "..", "..", "core", "file.tarn"))
+	require.NoError(t, err)
+
+	envSource, err := os.ReadFile(filepath.Join("..", "..", "..", "core", "env.tarn"))
+	require.NoError(t, err)
+
+	return fileSystem(map[string]string{
+		"app/main.tarn":     entrySource,
+		"core/sys.tarn":     string(sysSource),
+		"core/math.tarn":    string(mathSource),
+		"core/lists.tarn":   string(listsSource),
+		"core/strings.tarn": string(stringsSource),
+		"core/maps.tarn":    string(mapsSource),
+		"core/file.tarn":    string(fileSource),
+		"core/env.tarn":     string(envSource),
+	})
+}
+
+func Test_Execute_Math(t *testing.T) {
+	testCases := map[string]struct {
+		expression string
+		stdout     string
+	}{
+		"floor_positive":      {expression: "math.floor(2.7)", stdout: "2\n"},
+		"floor_negative":      {expression: "math.floor(-2.3)", stdout: "-3\n"},
+		"floor_integer":       {expression: "math.floor(4)", stdout: "4\n"},
+		"ceil_positive":       {expression: "math.ceil(2.1)", stdout: "3\n"},
+		"ceil_negative":       {expression: "math.ceil(-2.7)", stdout: "-2\n"},
+		"ceil_integer":        {expression: "math.ceil(4)", stdout: "4\n"},
+		"round_down":          {expression: "math.round(2.4)", stdout: "2\n"},
+		"round_half_up":       {expression: "math.round(2.5)", stdout: "3\n"},
+		"round_negative_half": {expression: "math.round(-2.5)", stdout: "-3\n"},
+		"round_negative_down": {expression: "math.round(-2.4)", stdout: "-2\n"},
+		"round_below_half":    {expression: "math.round(0.49999999999999994)", stdout: "0\n"},
+		"sqrt_perfect_square": {expression: "math.sqrt(16)", stdout: "4\n"},
+		"sqrt_irrational":     {expression: "math.sqrt(2)", stdout: "1.4142135623730951\n"},
+		"sqrt_zero":           {expression: "math.sqrt(0)", stdout: "0\n"},
+		"sqrt_negative_zero":  {expression: "math.sqrt(0 * -1)", stdout: "-0\n"},
+		"sqrt_negative":       {expression: "math.sqrt(-4)", stdout: "nan\n"},
+		"sqrt_negative_inf":   {expression: "math.sqrt(-1 / 0)", stdout: "nan\n"},
+		"sqrt_inf":            {expression: "math.sqrt(1 / 0)", stdout: "inf\n"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			source := "sys = use \"../core/sys\"\nmath = use \"../core/math\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, 0, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_Execute_Lists(t *testing.T) {
+	testCases := map[string]struct {
+		expression string
+		stdout     string
+	}{
+		"delete_first":    {expression: "lists.delete({10, 20, 30}, 0)", stdout: "{20, 30}\n"},
+		"delete_middle":   {expression: "lists.delete({10, 20, 30}, 1)", stdout: "{10, 30}\n"},
+		"delete_last":     {expression: "lists.delete({10, 20, 30}, 2)", stdout: "{10, 20}\n"},
+		"delete_only":     {expression: "lists.delete({10}, 0)", stdout: "{}\n"},
+		"delete_negative": {expression: "lists.delete({10, 20}, -1)", stdout: "index out of range\n"},
+		"delete_past_end": {expression: "lists.delete({10, 20}, 2)", stdout: "index out of range\n"},
+		"delete_strings":  {expression: "lists.delete({\"a\", \"b\"}, 0)", stdout: "{\"b\"}\n"},
+		"insert_first":    {expression: "lists.insert({10, 20}, 0, 5)", stdout: "{5, 10, 20}\n"},
+		"insert_middle":   {expression: "lists.insert({10, 20}, 1, 15)", stdout: "{10, 15, 20}\n"},
+		"insert_end":      {expression: "lists.insert({10, 20}, 2, 25)", stdout: "{10, 20, 25}\n"},
+		"insert_negative": {expression: "lists.insert({10, 20}, -1, 5)", stdout: "index out of range\n"},
+		"insert_past_end": {expression: "lists.insert({10, 20}, 3, 5)", stdout: "index out of range\n"},
+		"insert_strings":  {expression: "lists.insert({\"a\"}, 1, \"b\")", stdout: "{\"a\", \"b\"}\n"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			source := "sys = use \"../core/sys\"\nlists = use \"../core/lists\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, 0, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_Execute_Maps(t *testing.T) {
+	testCases := map[string]struct {
+		expression string
+		stdout     string
+	}{
+		"delete_present":     {expression: "maps.delete({\"a\" = 1, \"b\" = 2, \"c\" = 3}, \"b\")", stdout: "{\"a\" = 1, \"c\" = 3}\n"},
+		"delete_missing":     {expression: "maps.delete({\"a\" = 1}, \"z\")", stdout: "{\"a\" = 1}\n"},
+		"delete_only":        {expression: "maps.delete({\"a\" = 1}, \"a\")", stdout: "{}\n"},
+		"delete_number_keys": {expression: "maps.delete({1 = \"x\", 2 = \"y\"}, 1)", stdout: "{2 = \"y\"}\n"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			source := "sys = use \"../core/sys\"\nmaps = use \"../core/maps\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, 0, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_Execute_Strings(t *testing.T) {
+	testCases := map[string]struct {
+		expression string
+		stdout     string
+	}{
+		"find_present":       {expression: "strings.find(\"hello\", \"ll\")", stdout: "2\n"},
+		"find_missing":       {expression: "strings.find(\"hello\", \"z\")", stdout: "none\n"},
+		"split_basic":        {expression: "strings.split(\"a,b,c\", \",\")", stdout: "{\"a\", \"b\", \"c\"}\n"},
+		"split_empty_pieces": {expression: "strings.split(\",a,,b,\", \",\")", stdout: "{\"\", \"a\", \"\", \"b\", \"\"}\n"},
+		"split_multi_char":   {expression: "strings.split(\"a::b\", \"::\")", stdout: "{\"a\", \"b\"}\n"},
+		"split_no_separator": {expression: "strings.split(\"abc\", \",\")", stdout: "{\"abc\"}\n"},
+		"split_code_points":  {expression: "strings.split(\"é👍\", \"\")", stdout: "{\"é\", \"👍\"}\n"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			source := "sys = use \"../core/sys\"\nstrings = use \"../core/strings\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, 0, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_Execute_File(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.txt")
+	source := strings.ReplaceAll(`
+		sys = use "../core/sys"
+		file = use "../core/file"
+		writeAndRead function<path string -> string or error> = [
+			file.write(path, "hello")?
+			file.append(path, " world")?
+			file.read(path)?
+		]
+		match writeAndRead("PATH") [
+			s string sys.println(s)
+			e error panic(e)
+		]
+		0
+	`, "PATH", path)
+
+	var stdout bytes.Buffer
+	actual, err := execute(coreFileSystem(t, source), "app/main.tarn", nil, &stdout, io.Discard)
+	require.NoError(t, err)
+	assert.Equal(t, 0, actual)
+	assert.Equal(t, "hello world\n", stdout.String())
+
+	contents, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "hello world", string(contents))
+}
+
+func Test_Execute_Stdout(t *testing.T) {
+	testCases := map[string]struct {
+		source   string
+		expected int
+		stdout   string
+	}{
+		"println": {
+			source:   "sys = use \"../core/sys\"\nsys.println(\"hello world\")\n0\n",
+			expected: 0,
+			stdout:   "hello world\n",
+		},
+		"print_has_no_newline": {
+			source:   "sys = use \"../core/sys\"\nsys.print(\"a\")\nsys.print(\"b\")\n0\n",
+			expected: 0,
+			stdout:   "ab",
+		},
+		"prints_in_order": {
+			source:   "sys = use \"../core/sys\"\nsys.println(\"one\")\nsys.print(\"two\")\nsys.println(\"three\")\n0\n",
+			expected: 0,
+			stdout:   "one\ntwothree\n",
+		},
+		"println_returns_input": {
+			source:   "sys = use \"../core/sys\"\n\"x\":sys.println():length()\n",
+			expected: 1,
+			stdout:   "x\n",
+		},
+		"print_returns_input": {
+			source:   "sys = use \"../core/sys\"\n\"abc\":sys.print():length()\n",
+			expected: 3,
+			stdout:   "abc",
+		},
+		"tostring_number": {
+			source:   "sys = use \"../core/sys\"\ntostring(5):sys.println()\n0\n",
+			expected: 0,
+			stdout:   "5\n",
+		},
+		"println_in_routine": {
+			source:   "sys = use \"../core/sys\"\nsys.println(\"before\")\nh = spawn sys.println(\"inside\")\nwait(h)\nsys.println(\"after\")\n0\n",
+			expected: 0,
+			stdout:   "before\ninside\nafter\n",
+		},
+		"entry_declares_io_write": {
+			source:   "write function<fd number, data string -> number or error> = extern \"io.write\"\nmatch write(1, \"hi\") [\n\tn number n\n\te error 9\n]\n",
+			expected: 2,
+			stdout:   "hi",
+		},
+		"entry_matches_write_failed": {
+			source:   "errWriteFailed error = extern \"io.write_failed\"\nwrite function<fd number, data string -> number or error> = extern \"io.write\"\nmatch write(7, \"hi\") [\n\tn number 1\n\te error match [\n\t\te == errWriteFailed 3\n\t\t_ 4\n\t]\n]\n",
+			expected: 3,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, tc.source), "app/main.tarn", nil, &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_Execute_StdoutFails(t *testing.T) {
+	fsys := coreFileSystem(t, "sys = use \"../core/sys\"\nsys.println(\"hello\")\n0\n")
+
+	_, err := execute(fsys, "app/main.tarn", nil, failingWriter{}, io.Discard)
+	assert.Equal(t, shared.ProgramPanic{Message: "failed to write: disk full"}, err)
+}
+
+func Test_Execute_Env(t *testing.T) {
+	t.Setenv("TARN_TEST_SET", "value")
+	require.NoError(t, os.Unsetenv("TARN_TEST_UNSET"))
+
+	testCases := map[string]struct {
+		expression string
+		args       []string
+		stdout     string
+	}{
+		"args_none":     {expression: "env.args()", stdout: "{}\n"},
+		"args_multiple": {expression: "env.args()", args: []string{"a", "b c"}, stdout: "{\"a\", \"b c\"}\n"},
+		"get_set":       {expression: "env.get(\"TARN_TEST_SET\")", stdout: "value\n"},
+		"get_unset":     {expression: "env.get(\"TARN_TEST_UNSET\")", stdout: "none\n"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			source := "sys = use \"../core/sys\"\nenv = use \"../core/env\"\ntostring(" + tc.expression + "):sys.println()\n0\n"
+
+			var stdout bytes.Buffer
+			actual, err := execute(coreFileSystem(t, source), "app/main.tarn", tc.args, &stdout, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, 0, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_RunCommand_Args(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "core"), 0o755))
+	for _, module := range []string{"sys", "env"} {
+		source, err := os.ReadFile(filepath.Join("..", "..", "..", "core", module+".tarn"))
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "core", module+".tarn"), source, 0o644))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("sys = use \"../core/sys\"\nenv = use \"../core/env\"\ntostring(env.args()):sys.println()\n0\n"), 0o644))
+
+	var stdout, stderr bytes.Buffer
+	assert.Equal(t, 0, runCommand([]string{"run", filepath.Join(folder, "app", "main.tarn"), "a", "b c"}, &stdout, &stderr))
+	assert.Equal(t, "{\"a\", \"b c\"}\n", stdout.String())
+	assert.Empty(t, stderr.String())
+}
+
+func Test_RunCommand_Stdout(t *testing.T) {
+	folder := t.TempDir()
+	sysSource, err := os.ReadFile(filepath.Join("..", "..", "..", "core", "sys.tarn"))
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "core"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "core", "sys.tarn"), sysSource, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "main.tarn"), []byte("sys = use \"../core/sys\"\nsys.println(\"hello\")\n0\n"), 0o644))
+
+	var stdout, stderr bytes.Buffer
+	assert.Equal(t, 0, runCommand([]string{"run", filepath.Join(folder, "app", "main.tarn")}, &stdout, &stderr))
+	assert.Equal(t, "hello\n", stdout.String())
+	assert.Empty(t, stderr.String())
+}
