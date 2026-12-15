@@ -91,6 +91,18 @@ func (b *blockBuilder) liveRoutineLabels(scope map[string]variableInfo) []string
 	return labels
 }
 
+// liveRoutineLabelsCreated returns the labels in scope that hold a routine which is live now but was not live before.
+func (b *blockBuilder) liveRoutineLabelsCreated(scope map[string]variableInfo, liveBefore map[int]bool) []string {
+	var labels []string
+	for label, v := range scope {
+		if b.liveRoutines[v.register] && !liveBefore[v.register] {
+			labels = append(labels, label)
+		}
+	}
+	slices.Sort(labels)
+	return labels
+}
+
 func (b *blockBuilder) checkScopeRoutines() error {
 	labels := b.liveRoutineLabels(b.scopes[len(b.scopes)-1])
 	if len(labels) != 0 {
@@ -106,6 +118,22 @@ func (b *blockBuilder) checkNoPendingRoutines() error {
 			return fmt.Errorf("%w: %s", shared.ErrRoutinePendingAtExit, labels[0])
 		}
 	}
+	return nil
+}
+
+// checkConditionRoutines checks that a loop condition, which runs again on every iteration, leaves routine ownership as it found it.
+func (b *blockBuilder) checkConditionRoutines(liveBefore map[int]bool) error {
+	for _, scope := range b.scopes {
+		labels := b.liveRoutineLabelsCreated(scope, liveBefore)
+		if len(labels) != 0 {
+			return fmt.Errorf("%w: %s", shared.ErrRoutineNotWaited, labels[0])
+		}
+	}
+
+	if !maps.Equal(b.liveRoutines, liveBefore) {
+		return shared.ErrRoutineMovedInLoop
+	}
+
 	return nil
 }
 
@@ -152,7 +180,8 @@ func (c *Compiler) compileWait(b *blockBuilder, argReg int) (int, error) {
 	return resultReg, nil
 }
 
-func (c *Compiler) compileEachBody(b *blockBuilder, body []Expr, endLabel int) (int, error) {
+// compileEachBody compiles a loop body; a body that can return to the condition must leave outer routines as it found them.
+func (c *Compiler) compileEachBody(b *blockBuilder, body []Expr, endLabel int, repeats bool) (int, error) {
 	loop := routineLoop{live: b.snapshotRoutines(), scopeDepth: len(b.scopes) - 1}
 	b.loopEndLabels = append(b.loopEndLabels, endLabel)
 	b.loopRoutines = append(b.loopRoutines, loop)
@@ -166,7 +195,7 @@ func (c *Compiler) compileEachBody(b *blockBuilder, body []Expr, endLabel int) (
 		err = shared.ErrRoutineNotWaited
 	}
 	b.popScope()
-	if err == nil && !maps.Equal(b.liveRoutines, loop.live) {
+	if err == nil && repeats && !maps.Equal(b.liveRoutines, loop.live) {
 		err = shared.ErrRoutineMovedInLoop
 	}
 	return bodyReg, err

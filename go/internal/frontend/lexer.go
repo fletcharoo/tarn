@@ -60,6 +60,7 @@ const (
 	TokenType_Match
 	TokenType_Underscore
 	TokenType_Each
+	TokenType_While
 	TokenType_In
 	TokenType_To
 	TokenType_Or
@@ -128,6 +129,7 @@ var (
 		TokenType_Match:              "Match",
 		TokenType_Underscore:         "Underscore",
 		TokenType_Each:               "Each",
+		TokenType_While:              "While",
 		TokenType_In:                 "In",
 		TokenType_To:                 "To",
 		TokenType_Or:                 "Or",
@@ -185,6 +187,7 @@ var (
 		"match":   {Type: TokenType_Match},
 		"_":       {Type: TokenType_Underscore},
 		"each":    {Type: TokenType_Each},
+		"while":   {Type: TokenType_While},
 		"in":      {Type: TokenType_In},
 		"to":      {Type: TokenType_To},
 		"or":      {Type: TokenType_Or},

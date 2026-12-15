@@ -744,6 +744,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err er
 		return c.compileEachList(b, e)
 	case EachRange:
 		return c.compileEachRange(b, e)
+	case While:
+		return c.compileWhile(b, e)
 	case RecordDefinition:
 		if e.Public {
 			return 0, fmt.Errorf("%w: %s", shared.ErrPublicNotModuleTopLevel, e.Label)
@@ -3153,7 +3155,7 @@ func (c *Compiler) compileEachList(b *blockBuilder, each EachList) (int, error) 
 	if err := b.declareBinding(each.Value, valueReg); err != nil {
 		return 0, err
 	}
-	bodyReg, err := c.compileEachBody(b, each.Body, endLabel)
+	bodyReg, err := c.compileEachBody(b, each.Body, endLabel, true)
 	if err != nil {
 		return 0, err
 	}
@@ -3264,7 +3266,7 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 	if err := b.declareBinding(each.Value, valueReg); err != nil {
 		return 0, err
 	}
-	bodyReg, err := c.compileEachBody(b, each.Body, endLabel)
+	bodyReg, err := c.compileEachBody(b, each.Body, endLabel, true)
 	if err != nil {
 		return 0, err
 	}
@@ -3274,6 +3276,77 @@ func (c *Compiler) compileEachRange(b *blockBuilder, each EachRange) (int, error
 	b.addInstruction(ir.MakeInstructionJump(loopLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
 	return b.compileEachResult(ranReg, lastReg)
+}
+
+func (c *Compiler) compileWhile(b *blockBuilder, while While) (int, error) {
+	ranReg, trueReg := b.declareEachRan()
+	loopLabel := b.newLabel()
+	bodyLabel := b.newLabel()
+	endLabel := b.newLabel()
+
+	b.addInstruction(ir.MakeInstructionLineLabel(loopLabel))
+	conditionReg, err := c.compileWhileCondition(b, while.Condition)
+	if err != nil {
+		return 0, err
+	}
+
+	// A condition that cannot complete makes the whole loop unable to complete, so nothing repeats.
+	// The body is still compiled for scope and routine validation, but it has no backedge to preserve routines for,
+	// and it never runs, so it must not change the routine ownership seen by surrounding code.
+	if b.isNever(conditionReg) {
+		deadBodyRoutines := b.snapshotRoutines()
+		b.pushScope()
+		_, err := c.compileEachBody(b, while.Body, endLabel, false)
+		b.restoreRoutines(deadBodyRoutines)
+		if err != nil {
+			return 0, err
+		}
+		b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+		return b.declareNever(ir.MakeKindNone()), nil
+	}
+
+	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, bodyLabel, endLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(bodyLabel))
+
+	b.pushScope()
+	bodyReg, err := c.compileEachBody(b, while.Body, endLabel, true)
+	if err != nil {
+		return 0, err
+	}
+
+	lastReg := b.recordEachIteration(ranReg, trueReg, bodyReg)
+	b.addInstruction(ir.MakeInstructionJump(loopLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(endLabel))
+	return b.compileEachResult(ranReg, lastReg)
+}
+
+// compileWhileCondition compiles a condition which runs before every iteration, so it must leave routines as it found them.
+// A condition that cannot complete is returned as a never register; it never runs again, so it need not restore routines.
+func (c *Compiler) compileWhileCondition(b *blockBuilder, condition Expr) (int, error) {
+	liveBefore := b.snapshotRoutines()
+	conditionReg, err := c.compileExpr(b, condition)
+	if err != nil {
+		return 0, err
+	}
+
+	if b.isNever(conditionReg) {
+		return conditionReg, nil
+	}
+
+	if err := b.checkConditionRoutines(liveBefore); err != nil {
+		return 0, err
+	}
+
+	conditionKind := b.getRegisterKind(conditionReg)
+	if isLinearKind(conditionKind) {
+		return 0, fmt.Errorf("%w: while", shared.ErrRoutineOperation)
+	}
+
+	if conditionKind.KindType != ir.Kind_Bool {
+		return 0, shared.ErrWhileConditionNotBool
+	}
+
+	return conditionReg, nil
 }
 
 var operatorSymbols = map[tokenType]string{

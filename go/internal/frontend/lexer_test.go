@@ -21,6 +21,23 @@ func tokenPositions(t *testing.T, input string) []string {
 	}
 }
 
+func Test_Lexer_WhileKeywordBoundaries(t *testing.T) {
+	input := "while whilex xwhile while_ while1 while.x"
+	expected := []string{
+		"1:1 While",
+		"1:7 Label",
+		"1:14 Label",
+		"1:21 Label",
+		"1:28 Label",
+		"1:35 While",
+		"1:40 Period",
+		"1:41 Label",
+		"1:42 EOF",
+	}
+
+	assert.Equal(t, expected, tokenPositions(t, input))
+}
+
 func Test_Lexer_Position(t *testing.T) {
 	testCases := map[string]struct {
 		input    string

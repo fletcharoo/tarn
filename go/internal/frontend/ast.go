@@ -25,6 +25,7 @@ const (
 	ExprType_Match
 	ExprType_EachList
 	ExprType_EachRange
+	ExprType_While
 	ExprType_RecordDefinition
 	ExprType_RecordLiteral
 	ExprType_FieldAccess
@@ -65,6 +66,7 @@ func (Slice) Type() int             { return ExprType_Slice }
 func (Match) Type() int             { return ExprType_Match }
 func (EachList) Type() int          { return ExprType_EachList }
 func (EachRange) Type() int         { return ExprType_EachRange }
+func (While) Type() int             { return ExprType_While }
 func (RecordDefinition) Type() int  { return ExprType_RecordDefinition }
 func (RecordLiteral) Type() int     { return ExprType_RecordLiteral }
 func (FieldAccess) Type() int       { return ExprType_FieldAccess }
@@ -267,6 +269,12 @@ type EachRange struct {
 	From  Expr
 	To    Expr
 	Body  []Expr
+}
+
+type While struct {
+	shared.Position
+	Condition Expr
+	Body      []Expr
 }
 
 type RecordDefinition struct {

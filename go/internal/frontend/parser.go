@@ -41,6 +41,7 @@ import (
 //            | "{" NEWLINE? LABEL "=" expression NEWLINE? ( "," NEWLINE? LABEL "=" expression NEWLINE? )* "}"
 //            | match
 //            | each
+//            | while
 //            | "break"
 //            | interpolation
 // interpolation = STRING_PART NEWLINE? expression NEWLINE? ( STRING_PART NEWLINE? expression NEWLINE? )* STRING_END
@@ -50,6 +51,7 @@ import (
 // guardArm   = ( "_" | expression ) expression
 // each       = "each" binding "," binding "in" expression "[" statements "]"
 //            | "each" binding "in" expression "to" expression "[" statements "]"
+// while      = "while" expression "[" statements "]"
 // binding    = LABEL | "_"
 // type       = simpleType ( "or" simpleType )*
 // simpleType = "function" "<" ( LABEL "mutable"? type ( "," LABEL "mutable"? type )* )? "->" type ( "," type )* ">"
@@ -79,7 +81,8 @@ import (
 // A "LABEL type" valueArm matches when the subject is of that type, binding it to LABEL in the arm's expression.
 // "_" is its own token, never a LABEL. In a match it matches anything and must be the last arm. In an each it ignores the binding.
 // "each" over a list or string binds the index then the value; a string's value is a 1-code-point string. "each" over a range binds each number from the first expression to the second, inclusive.
-// "break" exits the innermost "each" in the same function; the "each" evaluates to its last completed iteration's body value, or none.
+// "while" evaluates its condition before each iteration and repeats its body while the condition is true. It evaluates to its last completed iteration's body value, or none.
+// "break" exits the innermost "each" or "while" in the same function; the loop evaluates to its last completed iteration's body value, or none.
 // "mutable" and type are only valid when assigning to a LABEL. A ">=" closing a type is read as ">" "=".
 // A type without "=" declares a new LABEL holding the type's zero value.
 // A function type names each input; names must be unique and don't affect the type. A function type must have at least 1 output.
@@ -827,6 +830,8 @@ func (p *Parser) parseBase() Expr {
 		return p.parseMatch(tok.Position)
 	case TokenType_Each:
 		return p.parseEach(tok.Position)
+	case TokenType_While:
+		return p.parseWhile(tok.Position)
 	case TokenType_Break:
 		return Break{Position: tok.Position}
 	default:
@@ -1174,6 +1179,15 @@ func (p *Parser) parseBinding() string {
 func (p *Parser) parseEachBody() []Expr {
 	p.expect(TokenType_OpenBracket, shared.ErrUnexpectedToken)
 	return p.parseStatements(TokenType_CloseBracket)
+}
+
+func (p *Parser) parseWhile(position shared.Position) Expr {
+	condition := p.parseExpression()
+	return While{
+		Position:  position,
+		Condition: condition,
+		Body:      p.parseEachBody(),
+	}
 }
 
 func (p *Parser) parseNumber(tok Token) Expr {

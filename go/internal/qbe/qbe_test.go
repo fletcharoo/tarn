@@ -500,6 +500,313 @@ func Test_Compile_matchesInterpreter(t *testing.T) {
 	}
 }
 
+func Test_Compile_whileMatchesInterpreter(t *testing.T) {
+	testCases := map[string]struct {
+		body     string
+		expected runResult
+	}{
+		"condition_side_effects_final_false_check": {
+			body: `
+				calls mutable = 0
+				cond function<-> bool> = [
+					calls = calls + 1
+					calls < 3
+				]
+				i mutable = 0
+				r = while cond() [
+					i = i + 1
+					i * 10
+				]
+				(tostring(calls)..","..tostring(i)..","..tostring(r)):sys.println()
+			`,
+			expected: runResult{stdout: "3,2,20\n"},
+		},
+		"zero_iterations": {
+			body: `
+				calls mutable = 0
+				cond function<-> bool> = [
+					calls = calls + 1
+					calls < 0
+				]
+				r = while cond() [100]
+				(tostring(calls)..","..tostring(r)):sys.println()
+			`,
+			expected: runResult{stdout: "1,none\n"},
+		},
+		"result_unions": {
+			body: `
+				i mutable = 0
+				r = while i < 2 [
+					i = i + 1
+					v number or string = match i [
+						1 1
+						_ "two"
+					]
+					v
+				]
+				shown = match r [
+					n number "n:"..tostring(n)
+					s string "s:"..s
+					z none "none"
+				]
+				shown:sys.println()
+				i = 0
+				bodyNone = while i < 3 [
+					i = i + 1
+					none
+				]
+				("bodyNone:"..tostring(bodyNone)):sys.println()
+				i = 0
+				innerNone = while i < 2 [
+					i = i + 1
+					u number or none = match i [
+						1 none
+						_ i
+					]
+					u
+				]
+				("innerNone:"..tostring(innerNone)):sys.println()
+			`,
+			expected: runResult{stdout: "s:two\nbodyNone:none\ninnerNone:2\n"},
+		},
+		"break_before_and_after_completed_iteration": {
+			body: `
+				i mutable = 0
+				completed = while i < 10 [
+					match [
+						i == 2 break
+						_ none
+					]
+					i = i + 1
+					i
+				]
+				("after:"..tostring(completed)):sys.println()
+				j mutable = 0
+				first = while j < 5 [
+					j = j + 1
+					break
+				]
+				("before:"..tostring(first)..","..tostring(j)):sys.println()
+			`,
+			expected: runResult{stdout: "after:2\nbefore:none,1\n"},
+		},
+		"nested_reset_and_mixed_loops": {
+			body: `
+				out mutable list<string>
+				outer mutable = 0
+				while outer < 3 [
+					outer = outer + 1
+					inner mutable = 0
+					r = while inner < (outer - 1) [
+						inner = inner + 1
+						inner
+					]
+					out = out..{tostring(outer)..":"..tostring(r)}
+				]
+				tostring(out):sys.println()
+				count mutable = 0
+				each i in 1 to 3 [
+					j mutable = 0
+					while j < i [
+						j = j + 1
+						count = count + j
+					]
+					match i == 2 [
+						true break
+						false none
+					]
+				]
+				("count:"..tostring(count)):sys.println()
+			`,
+			expected: runResult{stdout: "{\"1:none\", \"2:1\", \"3:2\"}\ncount:4\n"},
+		},
+		"condition_break_exits_enclosing_loop": {
+			body: `
+				i mutable = 0
+				r = while i < 3 [
+					i = i + 1
+					while break [1]
+					i
+				]
+				("while:"..tostring(i)..","..tostring(r)):sys.println()
+				out mutable string
+				k mutable = 0
+				while k < 2 [
+					k = k + 1
+					each j in 1 to 3 [
+						while break [1]
+						out = out..tostring(j)
+					]
+				]
+				("each:"..out..","..tostring(k)):sys.println()
+			`,
+			expected: runResult{stdout: "while:1,none\neach:,2\n"},
+		},
+		"spawn_wait_in_condition_and_body": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				handles mutable list<routine<number>>
+				i mutable = 0
+				while wait(spawn double(i)) < 6 [
+					i = i + 1
+					handles = handles..{spawn double(i)}
+				]
+				("handles:"..tostring(wait(handles))):sys.println()
+			`,
+			expected: runResult{stdout: "handles:{2, 4, 6}\n"},
+		},
+		"error_propagate": {
+			body: `
+				parse function<s string -> number or error> = [tonumber(s)]
+				total function<-> number or error> = [
+					sum mutable = 0
+					i mutable = 0
+					while i < 3 [
+						i = i + 1
+						sum = sum + parse("2")?
+					]
+					sum
+				]
+				("ok:"..tostring(total())):sys.println()
+				bad function<-> number or error> = [
+					i mutable = 0
+					while (parse("x")?) > 0 [
+						i = i + 1
+					]
+					i
+				]
+				shown = bad():match [
+					n number "ok:"..tostring(n)
+					e error "err:"..tostring(e)
+				]
+				shown:sys.println()
+			`,
+			expected: runResult{stdout: "ok:6\nerr:invalid number: x\n"},
+		},
+		"top_level_propagate_in_body": {
+			body: `
+				errBad error = "bad"
+				fail function<-> number or error> = [errBad.."cfg"]
+				"before":sys.println()
+				i mutable = 0
+				while i < 3 [
+					i = i + 1
+					fail()?
+				]
+			`,
+			expected: runResult{exitCode: 1, stdout: "before\n", stderr: "panic: bad: cfg\n"},
+		},
+		"condition_never_panic": {
+			body: `
+				while panic("x") [sys.println("body")]
+			`,
+			expected: runResult{exitCode: 1, stderr: "panic: x\n"},
+		},
+		"condition_never_match_panic": {
+			body: `
+				i mutable = 0
+				while match i [
+					_ panic("boom")
+				] [1]
+			`,
+			expected: runResult{exitCode: 1, stderr: "panic: boom\n"},
+		},
+		"condition_never_branch": {
+			body: `
+				f function<-> number> = [
+					match [
+						false while panic("x") [1]
+						_ 2
+					]
+				]
+				tostring(f()):sys.println()
+			`,
+			expected: runResult{stdout: "2\n"},
+		},
+		"condition_break_nested_branch": {
+			body: `
+				f function<-> number> = [
+					i mutable = 0
+					while i < 3 [
+						i = i + 1
+						v number = match [
+							i == 2 while break [1]
+							_ i
+						]
+						v
+					]
+					i
+				]
+				tostring(f()):sys.println()
+			`,
+			expected: runResult{stdout: "2\n"},
+		},
+		"condition_never_break_waits_outer": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				while true [
+					h = spawn double(1)
+					while (wait(h); break) [1]
+				]
+				"done":sys.println()
+			`,
+			expected: runResult{stdout: "done\n"},
+		},
+		"condition_never_unreachable_body_waits_outer": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h = spawn double(2)
+					while panic("boom") [wait(h)]
+					wait(h)
+					0
+				]
+				f()
+			`,
+			expected: runResult{exitCode: 1, stderr: "panic: boom\n"},
+		},
+		"condition_never_unreachable_body_keeps_outer_routine": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(2)
+				while true [
+					while break [wait(h)]
+				]
+				tostring(wait(h)):sys.println()
+			`,
+			expected: runResult{stdout: "4\n"},
+		},
+		"condition_never_routine_untouched": {
+			body: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h = spawn double(2)
+					v number = match [
+						false while panic("x") [1]
+						_ 4
+					]
+					wait(h) + v
+				]
+				tostring(f()):sys.println()
+			`,
+			expected: runResult{stdout: "8\n"},
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			source := "sys = use \"../core/sys.tarn\"\n" + tc.body + "\n0\n"
+			assert.Equal(t, tc.expected, interpret(t, source, nil))
+
+			if !toolsAvailable() {
+				t.Skip("qbe or cc not on PATH")
+			}
+
+			assert.Equal(t, tc.expected, runCompiled(t, source, nil))
+		})
+	}
+}
+
 func Test_Compile_fileMatchesInterpreter(t *testing.T) {
 	source := `
 		sys = use "../core/sys.tarn"

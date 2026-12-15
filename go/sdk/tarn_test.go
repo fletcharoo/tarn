@@ -1472,6 +1472,460 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(2),
 		},
+		"while_condition_runs_every_iteration": {
+			input: `
+				count mutable = 0
+				while count < 3 [
+					count = count + 1
+				]
+				count
+				`,
+			expected: float64(3),
+		},
+		"while_result_last_completed": {
+			input: `
+				i mutable = 0
+				while i < 3 [
+					i = i + 1
+					i * 2
+				]
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(6)},
+		},
+		"while_false_condition_none": {
+			input: `
+				while false [1]
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: shared.NoneValue{}},
+		},
+		"while_break_last_completed": {
+			input: `
+				i mutable = 0
+				r = while i < 10 [
+					i = i + 1
+					match [
+						i == 4 break
+						_ i * 10
+					]
+				]
+				tostring(r)
+				`,
+			expected: "30",
+		},
+		"while_break_first_iteration_none": {
+			input: `
+				r = while true [break]
+				tostring(r)
+				`,
+			expected: "none",
+		},
+		"while_nested_resets_ran": {
+			input: `
+				results mutable list<string> = {"start"}
+				each _, n in {1, 0} [
+					i mutable = 0
+					r = while i < n [
+						i = i + 1
+						7
+					]
+					results = results..{tostring(r)}
+				]
+				results
+				`,
+			expected: []any{"start", "7", "none"},
+		},
+		"while_nested_in_each_break_inner_only": {
+			input: `
+				out mutable = ""
+				i mutable = 0
+				while i < 2 [
+					i = i + 1
+					each j in 1 to 3 [
+						match [
+							j == 2 break
+							_ (out = out..tostring(i)..tostring(j))
+						]
+					]
+					out = out.."|"
+				]
+				out
+				`,
+			expected: "11|21|",
+		},
+		"while_condition_break_exits_enclosing_each": {
+			input: `
+				total mutable = 0
+				each i in 1 to 3 [
+					while break [
+						100
+					]
+					total = total + i
+				]
+				total
+				`,
+			expected: float64(0),
+		},
+		"while_condition_side_effects_final_false_check": {
+			input: `
+				calls mutable = 0
+				cond function<-> bool> = [
+					calls = calls + 1
+					calls < 3
+				]
+				i mutable = 0
+				r = while cond() [
+					i = i + 1
+					i * 10
+				]
+				tostring(calls)..","..tostring(i)..","..tostring(r)
+				`,
+			expected: "3,2,20",
+		},
+		"while_zero_iterations_condition_side_effect_single_check": {
+			input: `
+				calls mutable = 0
+				cond function<-> bool> = [
+					calls = calls + 1
+					calls < 0
+				]
+				r = while cond() [100]
+				tostring(calls)..","..tostring(r)
+				`,
+			expected: "1,none",
+		},
+		"while_multiple_iterations_accumulate": {
+			input: `
+				i mutable = 0
+				squares mutable list<number>
+				while i < 4 [
+					i = i + 1
+					squares = squares..{i * i}
+				]
+				squares
+				`,
+			expected: []any{float64(1), float64(4), float64(9), float64(16)},
+		},
+		"while_result_union_body": {
+			input: `
+				i mutable = 0
+				r = while i < 2 [
+					i = i + 1
+					v number or string = match i [
+						1 1
+						_ "two"
+					]
+					v
+				]
+				match r [
+					n number "n:"..tostring(n)
+					s string "s:"..s
+					z none "none"
+				]
+				`,
+			expected: "s:two",
+		},
+		"while_result_body_none": {
+			input: `
+				i mutable = 0
+				while i < 3 [
+					i = i + 1
+					none
+				]
+				`,
+			expected: shared.NoneValue{},
+		},
+		"while_result_body_contains_none": {
+			input: `
+				i mutable = 0
+				while i < 2 [
+					i = i + 1
+					v number or none = match i [
+						1 none
+						_ i
+					]
+					v
+				]
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(2)},
+		},
+		"while_typed_tail": {
+			input: `
+				f function<n number -> number or none> = [
+					i mutable = 0
+					while i < n [
+						i = i + 1
+						i
+					]
+				]
+				(tostring(f(0)), tostring(f(3)))
+				`,
+			expected: []any{"none", "3"},
+		},
+		"while_nested_reentry_resets_inner_counter": {
+			input: `
+				out mutable list<string>
+				outer mutable = 0
+				while outer < 3 [
+					outer = outer + 1
+					inner mutable = 0
+					r = while inner < (outer - 1) [
+						inner = inner + 1
+						inner
+					]
+					out = out..{tostring(outer)..":"..tostring(r)}
+				]
+				out
+				`,
+			expected: []any{"1:none", "2:1", "3:2"},
+		},
+		"while_in_function_resets_between_calls": {
+			input: `
+				count function<n number -> number or none> = [
+					i mutable = 0
+					while i < n [
+						i = i + 1
+						i
+					]
+				]
+				(tostring(count(2)), tostring(count(0)), tostring(count(3)))
+				`,
+			expected: []any{"2", "none", "3"},
+		},
+		"while_inside_block_result": {
+			input: `
+				x = (
+					i mutable = 0
+					while i < 2 [
+						i = i + 1
+					]
+					i
+				)
+				x
+				`,
+			expected: float64(2),
+		},
+		"while_break_before_completed_iteration_keeps_side_effects": {
+			input: `
+				i mutable = 0
+				r = while i < 5 [
+					i = i + 1
+					break
+				]
+				tostring(i)..","..tostring(r)
+				`,
+			expected: "1,none",
+		},
+		"while_break_at_start_of_later_iteration": {
+			input: `
+				i mutable = 0
+				r = while i < 10 [
+					match [
+						i == 2 break
+						_ none
+					]
+					i = i + 1
+					i
+				]
+				tostring(r)
+				`,
+			expected: "2",
+		},
+		"while_nested_in_while_break_inner_only": {
+			input: `
+				count mutable = 0
+				outer mutable = 0
+				while outer < 2 [
+					outer = outer + 1
+					inner mutable = 0
+					while inner < 5 [
+						inner = inner + 1
+						count = count + 1
+						match inner == 2 [
+							true break
+							false none
+						]
+					]
+				]
+				(tostring(count), tostring(outer))
+				`,
+			expected: []any{"4", "2"},
+		},
+		"while_inside_each_break_after_while": {
+			input: `
+				out mutable string
+				each i in 1 to 3 [
+					j mutable = 0
+					while j < i [
+						j = j + 1
+						out = out..tostring(j)
+					]
+					match i == 2 [
+						true break
+						false none
+					]
+					out = out.."|"
+				]
+				out
+				`,
+			expected: "1|12",
+		},
+		"each_result_from_while_body": {
+			input: `
+				r = each i in 1 to 3 [
+					j mutable = 0
+					while j < i [
+						j = j + 1
+						j * 10
+					]
+				]
+				match r [
+					n number tostring(n)
+					z none "none"
+				]
+				`,
+			expected: "30",
+		},
+		"while_condition_break_exits_enclosing_while": {
+			input: `
+				i mutable = 0
+				r = while i < 3 [
+					i = i + 1
+					while break [
+						1
+					]
+					i
+				]
+				tostring(i)..","..tostring(r)
+				`,
+			expected: "1,none",
+		},
+		"while_condition_break_targets_innermost_each": {
+			input: `
+				out mutable string
+				k mutable = 0
+				while k < 2 [
+					k = k + 1
+					each j in 1 to 3 [
+						while break [
+							1
+						]
+						out = out..tostring(j)
+					]
+				]
+				(tostring(k), out)
+				`,
+			expected: []any{"2", ""},
+		},
+		"while_condition_never_branch": {
+			input: `
+				f function<-> number> = [
+					match [
+						false while panic("x") [1]
+						_ 2
+					]
+				]
+				f()
+				`,
+			expected: float64(2),
+		},
+		"while_condition_break_nested_branch": {
+			input: `
+				f function<-> number> = [
+					i mutable = 0
+					while i < 3 [
+						i = i + 1
+						v number = match [
+							i == 2 while break [1]
+							_ i
+						]
+						v
+					]
+					i
+				]
+				f()
+				`,
+			expected: float64(2),
+		},
+		"while_error_propagate_body_success": {
+			input: `
+				ok function<-> number or error> = [1]
+				f function<-> number or error> = [
+					total mutable = 0
+					i mutable = 0
+					while i < 3 [
+						i = i + 1
+						total = total + ok()?
+					]
+					total
+				]
+				f():match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "3",
+		},
+		"while_error_propagate_body_error": {
+			input: `
+				errBad error = "bad"
+				fail function<-> number or error> = [errBad]
+				f function<-> number or error> = [
+					total mutable = 0
+					i mutable = 0
+					while i < 3 [
+						i = i + 1
+						total = total + fail()?
+					]
+					total
+				]
+				f():match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "bad",
+		},
+		"while_error_propagate_condition_error": {
+			input: `
+				errBad error = "bad"
+				fail function<-> number or error> = [errBad]
+				f function<-> number or error> = [
+					i mutable = 0
+					while (fail()?) > 0 [
+						i = i + 1
+					]
+					i
+				]
+				f():match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "bad",
+		},
+		"while_error_propagate_condition_later_iteration": {
+			input: `
+				errBad error = "bad"
+				step function<n number -> number or error> = [
+					match [
+						n < 2 n
+						_ errBad
+					]
+				]
+				f function<-> number or error> = [
+					i mutable = 0
+					while (step(i)?) < 2 [
+						i = i + 1
+					]
+					i
+				]
+				f():match [
+					n number tostring(n)
+					e error tostring(e)
+				]
+				`,
+			expected: "bad",
+		},
 		"string_literal": {
 			input:    `"hello world"`,
 			expected: "hello world",
@@ -7735,6 +8189,166 @@ func Test_Run_Error(t *testing.T) {
 			input:    `each _, value in 1 [value]`,
 			expected: shared.ErrEachNotIterable,
 		},
+		"while_condition_not_bool": {
+			input: `
+				while 1 [1]
+				`,
+			expected: shared.ErrWhileConditionNotBool,
+		},
+		"while_condition_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				while spawn double(1) [1]
+				`,
+			expected: shared.ErrRoutineOperation,
+		},
+		"while_empty_body": {
+			input: `
+				while true []
+				`,
+			expected: shared.ErrEmptyBlock,
+		},
+		"while_condition_never_body_empty": {
+			input: `
+				while panic("x") []
+				`,
+			expected: shared.ErrEmptyBlock,
+		},
+		"while_break_in_condition_top_level": {
+			input: `
+				while break [1]
+				`,
+			expected: shared.ErrBreakOutsideEach,
+		},
+		"while_condition_waits_outer": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				while wait(h) == 2 [1]
+				0
+				`,
+			expected: shared.ErrRoutineMovedInLoop,
+		},
+		"while_condition_leaks_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				while (h = spawn double(1)) == none [1]
+				0
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"while_body_breaks_with_pending_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				while true [
+					h = spawn double(1)
+					break
+				]
+				0
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"while_condition_none": {
+			input: `
+				while none [1]
+				`,
+			expected: shared.ErrWhileConditionNotBool,
+		},
+		"while_condition_string": {
+			input: `
+				while "true" [1]
+				`,
+			expected: shared.ErrWhileConditionNotBool,
+		},
+		"while_condition_list": {
+			input: `
+				while {1} [1]
+				`,
+			expected: shared.ErrWhileConditionNotBool,
+		},
+		"while_condition_function_result": {
+			input: `
+				f function<-> number> = [1]
+				while f() [1]
+				`,
+			expected: shared.ErrWhileConditionNotBool,
+		},
+		"while_condition_uses_body_label": {
+			input: `
+				while x < 2 [
+					x = 1
+				]
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"while_body_label_scope": {
+			input: `
+				i mutable = 0
+				while i < 2 [
+					i = i + 1
+					j = i
+				]
+				j
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"while_condition_never_body_label_scope": {
+			input: `
+				while panic("x") [
+					j = 1
+				]
+				j
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"while_condition_block_label_scope": {
+			input: `
+				i mutable = 0
+				while (n = i < 2) [
+					i = i + 1
+				]
+				n
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"while_body_moves_outer_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				i mutable = 0
+				while i < 2 [
+					i = i + 1
+					wait(h)
+				]
+				0
+				`,
+			expected: shared.ErrRoutineMovedInLoop,
+		},
+		"while_body_spawn_not_waited": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				i mutable = 0
+				while i < 2 [
+					i = i + 1
+					spawn double(i)
+				]
+				0
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"while_body_overwrites_outer_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h mutable = spawn double(1)
+				i mutable = 0
+				while i < 2 [
+					i = i + 1
+					h = spawn double(i)
+				]
+				wait(h)
+				`,
+			expected: shared.ErrRoutineOverwritten,
+		},
 		"list_concat_kind_mismatch": {
 			input:    `{1}..{"a"}`,
 			expected: shared.ErrConcatKindMismatch,
@@ -10927,6 +11541,58 @@ func Test_Run_Panic(t *testing.T) {
 			input:    `not panic("x")`,
 			expected: "x",
 		},
+		"while_condition": {
+			input:    `while panic("x") [1]`,
+			expected: "x",
+		},
+		"while_condition_panic_skips_body": {
+			input:    `while panic("x") [panic("body")]`,
+			expected: "x",
+		},
+		"while_condition_never_body_break": {
+			input:    `while panic("x") [break]`,
+			expected: "x",
+		},
+		"while_condition_never_match": {
+			input: `
+				i mutable = 0
+				while match i [
+					_ panic("x")
+				] [1]
+				`,
+			expected: "x",
+		},
+		"while_condition_function_panic": {
+			input: `
+				boom function<-> bool> = [panic("x")]
+				while boom() [1]
+				`,
+			expected: "x",
+		},
+		"while_body_panic": {
+			input:    `while true [panic("x")]`,
+			expected: "x",
+		},
+		"while_error_propagate_top_level_body": {
+			input: `
+				errBad error = "bad"
+				fail function<-> number or error> = [errBad.."cfg"]
+				i mutable = 0
+				while i < 3 [
+					i = i + 1
+					fail()?
+				]
+				`,
+			expected: "bad: cfg",
+		},
+		"while_error_propagate_top_level_condition": {
+			input: `
+				errBad error = "bad"
+				fail function<-> number or error> = [errBad.."cfg"]
+				while (fail()?) > 0 [1]
+				`,
+			expected: "bad: cfg",
+		},
 		"annotated_assign": {
 			input: `
 				x number = panic("x")
@@ -11713,6 +12379,155 @@ func Test_Run_Routine(t *testing.T) {
 				`,
 			expected: []any{float64(0), float64(2), float64(4)},
 		},
+		"while_condition_spawn_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				i mutable = 0
+				while wait(spawn double(i)) < 6 [
+					i = i + 1
+				]
+				i
+				`,
+			expected: float64(3),
+		},
+		"while_body_spawn_wait_each_iteration": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				i mutable = 0
+				r = while i < 3 [
+					i = i + 1
+					h = spawn double(i)
+					wait(h)
+				]
+				r
+				`,
+			expected: shared.UnionValue{Tag: 1, Value: float64(6)},
+		},
+		"while_body_wait_spawn_accumulates": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				total mutable = 0
+				i mutable = 0
+				while i < 3 [
+					i = i + 1
+					total = total + wait(spawn double(i))
+				]
+				total
+				`,
+			expected: float64(12),
+		},
+		"while_wait_list_after_loop": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				handles mutable list<routine<number>>
+				i mutable = 0
+				while i < 3 [
+					i = i + 1
+					handles = handles..{spawn double(i)}
+				]
+				wait(handles)
+				`,
+			expected: []any{float64(2), float64(4), float64(6)},
+		},
+		"while_outer_routine_untouched": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h = spawn double(2)
+					i mutable = 0
+					while i < 2 [
+						i = i + 1
+					]
+					wait(h) + i
+				]
+				f()
+				`,
+			expected: float64(6),
+		},
+		"while_condition_never_routine_untouched": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h = spawn double(2)
+					v number = match [
+						false while panic("x") [1]
+						_ 4
+					]
+					wait(h) + v
+				]
+				f()
+				`,
+			expected: float64(8),
+		},
+		"while_condition_never_break_waits_outer": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				while true [
+					h = spawn double(1)
+					while (wait(h); break) [1]
+				]
+				0
+				`,
+			expected: float64(0),
+		},
+		"while_condition_never_body_does_not_move_outer_routine": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(2)
+				while true [
+					while break [wait(h)]
+				]
+				wait(h)
+				`,
+			expected: float64(4),
+		},
+		"while_condition_break_routine_untouched": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h = spawn double(2)
+					i mutable = 0
+					while i < 2 [
+						i = i + 1
+						v none = match [
+							i == 2 while break [1]
+							_ none
+						]
+						v
+					]
+					wait(h) + i
+				]
+				f()
+				`,
+			expected: float64(6),
+		},
+		"while_zero_iterations_spawn_wait": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				while false [
+					h = spawn double(1)
+					wait(h)
+				]
+				`,
+			expected: shared.UnionValue{Tag: 0, Value: shared.NoneValue{}},
+		},
+		"while_wait_before_break": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				i mutable = 0
+				r = while i < 3 [
+					i = i + 1
+					h = spawn double(i)
+					v = wait(h)
+					match i == 2 [
+						true break
+						false v
+					]
+				]
+				tostring(r)
+				`,
+			expected: "2",
+		},
 		"empty_list": {
 			input: `
 				handles list<routine<number>>
@@ -12243,6 +13058,79 @@ func Test_Run_RoutineError(t *testing.T) {
 				`,
 			expected: shared.ErrRoutineNotWaited,
 		},
+		"while_condition_never_body_spawn_not_waited": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				while panic("x") [spawn double(1)]
+				0
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"while_condition_never_break_moves_outer": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				while true [
+					while (wait(h); break) [1]
+				]
+				0
+				`,
+			expected: shared.ErrRoutineMovedInLoop,
+		},
+		"while_condition_never_body_break_moves_outer": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				while (panic("x")) [wait(h); break]
+				0
+				`,
+			expected: shared.ErrRoutineMovedInLoop,
+		},
+		"while_condition_never_spawn_not_waited": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				while (h = spawn double(1); panic("x")) [1]
+				0
+				`,
+			expected: shared.ErrRoutineNotWaited,
+		},
+		"while_condition_never_body_scope_gone_after_loop": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				while true [
+					while break [
+						inner = spawn double(3)
+						wait(inner)
+					]
+				]
+				inner
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"while_condition_never_body_waits_outer_twice": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				h = spawn double(1)
+				while (panic("x")) [wait(h); wait(h)]
+				0
+				`,
+			expected: shared.ErrRoutineMoved,
+		},
+		"while_condition_never_body_propagate_pending": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				parse function<s string -> number or error> = [tonumber(s)]
+				g function<-> number or error> = [
+					while (panic("x")) [
+						h = spawn double(1)
+						parse("2")?
+					]
+					0
+				]
+				g()
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
+		},
 		"propagate_pending": {
 			input: `
 				double function<n number -> number> = [n * 2]
@@ -12405,6 +13293,19 @@ func Test_Run_RoutinePanic(t *testing.T) {
 		input    string
 		expected string
 	}{
+		"condition_never_body_waits_outer": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				f function<-> number> = [
+					h = spawn double(2)
+					while panic("boom") [wait(h)]
+					wait(h)
+					0
+				]
+				f()
+				`,
+			expected: "boom",
+		},
 		"panic_raised_at_wait": {
 			input: `
 				fail function<n number -> number> = [panic("boom " .. tostring(n))]
