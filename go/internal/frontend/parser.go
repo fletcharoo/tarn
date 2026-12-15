@@ -50,7 +50,7 @@ import (
 //            | "each" binding "in" expression "to" expression "[" statements "]"
 // binding    = LABEL | "_"
 // type       = simpleType ( "or" simpleType )*
-// simpleType = "function" "<" ( LABEL type ( "," LABEL type )* )? "->" type ( "," type )* ">"
+// simpleType = "function" "<" ( LABEL "mutable"? type ( "," LABEL "mutable"? type )* )? "->" type ( "," type )* ">"
 //            | typeName ( "<" type ( "," type )* ">" )?
 // typeName   = LABEL ( "." LABEL )?
 // operator   = "+" | "-" | "*" | "/" | "//" | "^" | ".." | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
@@ -319,8 +319,9 @@ func (p *Parser) parseFunctionInputs() []FunctionInput {
 		}
 
 		inputs = append(inputs, FunctionInput{
-			Name: name,
-			Type: p.parseType(),
+			Name:    name,
+			Mutable: p.match(TokenType_Mutable),
+			Type:    p.parseType(),
 		})
 	}
 

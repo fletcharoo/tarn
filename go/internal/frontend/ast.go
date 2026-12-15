@@ -130,8 +130,9 @@ type TypeAnnotation struct {
 }
 
 type FunctionInput struct {
-	Name string
-	Type TypeAnnotation
+	Name    string
+	Mutable bool
+	Type    TypeAnnotation
 }
 
 func (t TypeAnnotation) String() string {

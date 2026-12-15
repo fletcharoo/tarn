@@ -995,7 +995,7 @@ func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) error
 		if isLinearKind(b.getRegisterKind(paramReg)) {
 			b.markRoutineLive(paramReg)
 		}
-		return b.declareVariable(inputs[0].Name, variableInfo{register: paramReg})
+		return b.declareVariable(inputs[0].Name, variableInfo{register: paramReg, mutable: inputs[0].Mutable})
 	}
 
 	paramKind := b.getRegisterKind(paramReg)
@@ -1006,7 +1006,7 @@ func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) error
 		if isLinearKind(paramKind.Params[i]) {
 			b.markRoutineLive(inputReg)
 		}
-		if err := b.declareVariable(input.Name, variableInfo{register: inputReg}); err != nil {
+		if err := b.declareVariable(input.Name, variableInfo{register: inputReg, mutable: input.Mutable}); err != nil {
 			return err
 		}
 	}

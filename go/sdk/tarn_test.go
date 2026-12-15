@@ -4447,6 +4447,99 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(7),
 		},
+		"function_param_mutable_reassign": {
+			input: `
+				a = 1
+				inc function<n mutable number -> number> = [
+					n = n + 1
+					n
+				]
+				inc(a) * 10 + a
+				`,
+			expected: float64(21),
+		},
+		"function_param_mutable_one_of_many": {
+			input: `
+				f function<a mutable number, b number -> number> = [
+					a = a + b
+					a
+				]
+				f(1, 2)
+				`,
+			expected: float64(3),
+		},
+		"function_param_mutable_list_set": {
+			input: `
+				set function<xs mutable list<number>, x number -> list<number>> = [
+					xs.(0) = x
+					xs
+				]
+				l = {1, 2}
+				set(l, 9).(0) * 10 + l.(0)
+				`,
+			expected: float64(91),
+		},
+		"function_param_mutable_record_set": {
+			input: `
+				point record = [x number]
+				move function<p mutable point -> point> = [
+					p.x = 5
+					p
+				]
+				q point = {x=1}
+				move(q).x * 10 + q.x
+				`,
+			expected: float64(51),
+		},
+		"function_param_mutable_closure": {
+			input: `
+				count function<n mutable number -> number> = [
+					bump function<-> number> = [n = n + 1]
+					bump()
+					bump()
+					n
+				]
+				count(1)
+				`,
+			expected: float64(3),
+		},
+		"function_param_mutable_tail_call": {
+			input: `
+				down function<n mutable number, acc number -> number> = [
+					n = n - 1
+					match n < 0 [
+						true acc
+						false down(n, acc + 1)
+					]
+				]
+				down(5, 0)
+				`,
+			expected: float64(5),
+		},
+		"function_param_mutable_generic": {
+			input: `
+				first function<xs mutable list<*T> -> *T> = [
+					xs = {xs.(1)}
+					xs.(0)
+				]
+				first({5, 6})
+				`,
+			expected: float64(6),
+		},
+		"function_param_mutable_not_part_of_type": {
+			input: `
+				f mutable function<n number -> number> = [n]
+				f function<n mutable number -> number> = [
+					n = n + 1
+					n
+				]
+				g mutable function<n mutable number -> number> = [n]
+				h function<n number -> number> = [n * 2]
+				g = h
+				f(1) * 10 + g(3)
+				`,
+			expected: float64(26),
+		},
 		"function_mutable_reassign": {
 			input: `
 				f mutable function<-> number> = [1]
@@ -9334,6 +9427,14 @@ func Test_Run_Error(t *testing.T) {
 				f function<-> string> = ["a"]
 				`,
 			expected: shared.ErrTypeMismatch,
+		},
+		"function_param_immutable_beside_mutable": {
+			input:    `f function<a mutable number, b number -> number> = [b = 2]`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"function_param_mutable_after_type": {
+			input:    `f function<n number mutable -> number> = [n]`,
+			expected: shared.ErrUnexpectedToken,
 		},
 		"function_param_immutable": {
 			input:    `f function<n number -> number> = [n = 2]`,
