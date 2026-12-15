@@ -443,6 +443,13 @@ func Test_Compile_matchesInterpreter(t *testing.T) {
 			s = "abc".(1 to 5)
 			0
 		`,
+		"string_interpolation": `
+			name = "Picard"
+			"name: %(name) %({1, 2}) %(1 / 3) %("nested %(true)")":sys.println()
+			"\%(literal) 100% %%(1)":sys.println()
+			tostring({"a\%(b", "c%d", "%"}):sys.println()
+			0
+		`,
 		"core_libraries": `
 			lists = use "../core/lists.tarn"
 			maps = use "../core/maps.tarn"

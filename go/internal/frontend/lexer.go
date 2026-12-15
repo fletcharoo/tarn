@@ -73,6 +73,8 @@ const (
 	TokenType_Public
 	TokenType_Break
 	TokenType_Spawn
+	TokenType_StringPart
+	TokenType_StringEnd
 )
 
 type Token struct {
@@ -138,6 +140,8 @@ var (
 		TokenType_Public:             "Public",
 		TokenType_Break:              "Break",
 		TokenType_Spawn:              "Spawn",
+		TokenType_StringPart:         "StringPart",
+		TokenType_StringEnd:          "StringEnd",
 	}
 
 	TokenTypeSymbolMap map[string]Token = map[string]Token{
@@ -212,9 +216,10 @@ func NewLexer(input string) *Lexer {
 }
 
 type Lexer struct {
-	input []rune
-	index int
-	buf   *Token
+	input                    []rune
+	index                    int
+	buf                      *Token
+	interpolationParenDepths []int
 }
 
 func (l *Lexer) getRune() (rune, error) {
@@ -287,7 +292,7 @@ func (l *Lexer) GetToken() (Token, error) {
 
 		if r == '"' {
 			l.index++
-			return l.getTokenString()
+			return l.getTokenString(TokenType_StringLiteral)
 		}
 
 		if r == '-' && l.index+1 < len(l.input) && unicode.IsNumber(l.input[l.index+1]) {
@@ -299,7 +304,7 @@ func (l *Lexer) GetToken() (Token, error) {
 
 		tok, ok = l.getSymbol()
 		if ok {
-			return tok, nil
+			return l.trackInterpolation(tok)
 		}
 
 		return Token{}, fmt.Errorf("%w: %s", ErrInvalidRune, string(r))
@@ -389,9 +394,29 @@ func (l *Lexer) getTokenLabel() (Token, error) {
 	return tok, nil
 }
 
-func (l *Lexer) getTokenString() (Token, error) {
+func (l *Lexer) trackInterpolation(tok Token) (Token, error) {
+	open := len(l.interpolationParenDepths)
+	if open == 0 {
+		return tok, nil
+	}
+
+	switch tok.Type {
+	case TokenType_OpenParan, TokenType_OpenListIndex:
+		l.interpolationParenDepths[open-1]++
+	case TokenType_CloseParan:
+		if l.interpolationParenDepths[open-1] == 0 {
+			l.interpolationParenDepths = l.interpolationParenDepths[:open-1]
+			return l.getTokenString(TokenType_StringEnd)
+		}
+		l.interpolationParenDepths[open-1]--
+	}
+
+	return tok, nil
+}
+
+func (l *Lexer) getTokenString(closingType tokenType) (Token, error) {
 	tok := Token{
-		Type: TokenType_StringLiteral,
+		Type: closingType,
 	}
 	var r rune
 	var err error
@@ -408,6 +433,13 @@ func (l *Lexer) getTokenString() (Token, error) {
 		}
 
 		if r == '"' {
+			break
+		}
+
+		if next, err := l.peekRune(); r == '%' && err == nil && next == '(' {
+			l.index++
+			l.interpolationParenDepths = append(l.interpolationParenDepths, 0)
+			tok.Type = TokenType_StringPart
 			break
 		}
 

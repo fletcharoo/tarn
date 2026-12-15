@@ -10,7 +10,7 @@ import (
 )
 
 // Tarn Grammar
-//
+
 // program    = statements EOF
 // statements = NEWLINE? ( statement ( separator statement )* NEWLINE? )?
 // separator  = NEWLINE | ";"
@@ -42,6 +42,8 @@ import (
 //            | match
 //            | each
 //            | "break"
+//            | interpolation
+// interpolation = STRING_PART NEWLINE? expression NEWLINE? ( STRING_PART NEWLINE? expression NEWLINE? )* STRING_END
 // match      = "match" expression "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
 //            | "match" "[" NEWLINE? guardArm ( NEWLINE guardArm )* NEWLINE? "]"
 // valueArm   = ( "_" | NUMBER | STRING | "true" | "false" | LABEL type | LABEL "." LABEL ( "." LABEL )? ) expression
@@ -54,9 +56,10 @@ import (
 //            | typeName ( "<" type ( "," type )* ">" )?
 // typeName   = LABEL ( "." LABEL )?
 // operator   = "+" | "-" | "*" | "/" | "//" | "^" | ".." | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
-//
+
 // NEWLINE is one or more consecutive line breaks.
 // NUMBER may start with "-" directly followed by a digit. Directly after an operand, a "-" NUMBER is the "-" operator then the positive NUMBER, so "x -1" subtracts.
+// "%(" in a string splits it into STRING_PART, expression and STRING_END, and "a%(x)b" is "a" .. tostring(x) .. "b".
 // Operators have no precedence; they apply left to right.
 // "not" applies only to the unary after it, so "not a == b" is "(not a) == b".
 // "==" and "!=" deeply compare two values of the same kind. A value containing a function can't be compared.
@@ -769,7 +772,8 @@ func (p *Parser) parseBase() Expr {
 		return StringLiteral{
 			Value: tok.Value,
 		}
-
+	case TokenType_StringPart:
+		return p.parseInterpolatedString(tok)
 	case TokenType_BoolTrue:
 		return BoolLiteralTrue{}
 	case TokenType_BoolFalse:
@@ -796,6 +800,38 @@ func (p *Parser) parseBase() Expr {
 		p.fail(shared.ErrUnexpectedToken, tok.Type)
 	}
 	return nil
+}
+
+func (p *Parser) parseInterpolatedString(part Token) Expr {
+	var expr Expr = StringLiteral{Value: part.Value}
+	for part.Type == TokenType_StringPart {
+		p.skipNewlines()
+		value := p.parseExpression()
+		p.skipNewlines()
+		if !p.check(TokenType_StringPart) && !p.check(TokenType_StringEnd) {
+			p.fail(shared.ErrUnexpectedToken, p.peek().Type)
+		}
+
+		expr = concatExpr(expr, Call{
+			Target: VariableReturn{Label: "tostring"},
+			Args:   []Expr{value},
+		})
+
+		part = p.next()
+		if part.Value != "" {
+			expr = concatExpr(expr, StringLiteral{Value: part.Value})
+		}
+	}
+
+	return expr
+}
+
+func concatExpr(left Expr, right Expr) Expr {
+	return Operation{
+		OperatorType: TokenType_Concat,
+		Left:         left,
+		Right:        right,
+	}
 }
 
 func (p *Parser) parseParen() Expr {

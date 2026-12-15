@@ -654,6 +654,12 @@ static void append_escaped(Buffer *buffer, const Str *str) {
 		case '\t':
 			buffer_append_cstring(buffer, "\\t");
 			break;
+		case '%':
+			if (i + 1 < str->len && str->data[i + 1] == '(') {
+				buffer_append_cstring(buffer, "\\");
+			}
+			buffer_append_cstring(buffer, "%");
+			break;
 		default:
 			buffer_append(buffer, &str->data[i], 1);
 		}

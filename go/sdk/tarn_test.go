@@ -6686,6 +6686,133 @@ func Test_Run(t *testing.T) {
 			input:    `length({"a" = 1, "b" = 2, "c" = 3})`,
 			expected: float64(3),
 		},
+		"interpolation_variable": {
+			input: `
+				name = "Picard"
+				"name: %(name)"
+				`,
+			expected: `name: Picard`,
+		},
+		"interpolation_operation": {
+			input:    `"total: %(1 + 2)"`,
+			expected: `total: 3`,
+		},
+		"interpolation_only": {
+			input:    `"%(1)"`,
+			expected: `1`,
+		},
+		"interpolation_adjacent": {
+			input:    `"%(1)%(2)"`,
+			expected: `12`,
+		},
+		"interpolation_text_around": {
+			input:    `"a%(1)b%(true)c"`,
+			expected: `a1btruec`,
+		},
+		"interpolation_list": {
+			input:    `"ids: %({1, 2})"`,
+			expected: `ids: {1, 2}`,
+		},
+		"interpolation_none": {
+			input:    `"%(none)"`,
+			expected: `none`,
+		},
+		"interpolation_nested": {
+			input: `
+				name = "Picard"
+				"a %("b %(name)")"
+				`,
+			expected: `a b Picard`,
+		},
+		"interpolation_parens": {
+			input:    `"%((1 + 2) * 3)"`,
+			expected: `9`,
+		},
+		"interpolation_index": {
+			input:    `"%({5, 6}.(1))"`,
+			expected: `6`,
+		},
+		"interpolation_modulo": {
+			input:    `"%(7 % 3)"`,
+			expected: `1`,
+		},
+		"interpolation_percent_alone": {
+			input:    `"100%"`,
+			expected: `100%`,
+		},
+		"interpolation_percent_before": {
+			input:    `"%%(1)"`,
+			expected: `%1`,
+		},
+		"interpolation_literal": {
+			input:    `"\%(name)"`,
+			expected: `%(name)`,
+		},
+		"interpolation_multiline": {
+			input: `
+				"x %(
+				1
+				)"
+				`,
+			expected: `x 1`,
+		},
+		"interpolation_pipe": {
+			input: `
+				double function<n number -> number> = [n * 2]
+				"%(4:double())"
+				`,
+			expected: `8`,
+		},
+		"interpolation_pipe_subject": {
+			input: `
+				size = "n=%(10)":length()
+				tostring(size)
+				`,
+			expected: `4`,
+		},
+		"interpolation_closure": {
+			input: `
+				name = "Picard"
+				greet function<-> string> = ["hi %(name)"]
+				greet()
+				`,
+			expected: `hi Picard`,
+		},
+		"interpolation_generic": {
+			input: `
+				show function<v *T -> string> = ["<%(v)>"]
+				show(1) .. show("a")
+				`,
+			expected: `<1><a>`,
+		},
+		"interpolation_match": {
+			input: `
+				"%(match 1 [
+				1 "one"
+				_ "other"
+				])"
+				`,
+			expected: `one`,
+		},
+		"interpolation_operator_order": {
+			input:    `"a" .. "b%(1)" .. "c"`,
+			expected: `ab1c`,
+		},
+		"interpolation_map_key_parens": {
+			input:    `tostring({("k%(1)") = 2})`,
+			expected: `{"k1" = 2}`,
+		},
+		"interpolation_error_value": {
+			input: `
+				errBad error = "bad"
+				"%(errBad.."%(1)")"
+				`,
+			expected: `bad: 1`,
+		},
+		"interpolation_tostring_nested_escaped": {
+			input:    `tostring({"a\%(b", "c%d"})`,
+			expected: `{"a\%(b", "c%d"}`,
+		},
 		"string_escape_newline": {
 			input:    `"a\nb"`,
 			expected: "a\nb",
@@ -7276,6 +7403,65 @@ func Test_Run_Error(t *testing.T) {
 				nest(1, 3)
 				`,
 			expected: shared.ErrPolymorphicRecursion,
+		},
+		"interpolation_error_declaration": {
+			input: `
+				x = 1
+				e error = "bad %(x)"
+				e
+				`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"interpolation_match_pattern": {
+			input: `
+				match "a1" [
+				"a%(1)" 1
+				_ 2
+				]
+				`,
+			expected: shared.ErrMatchInvalidPattern,
+		},
+		"interpolation_map_key": {
+			input:    `{"k%(1)" = 2}`,
+			expected: shared.ErrMapKeyNotLiteral,
+		},
+		"interpolation_use_path": {
+			input: `
+				sys = use "%(1)"
+				1
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"interpolation_extern_name": {
+			input: `
+				f function<-> number> = extern "%(1)"
+				1
+				`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"interpolation_empty": {
+			input:    `"%()"`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"interpolation_two_expressions": {
+			input:    `"%(1, 2)"`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"interpolation_unclosed_paren": {
+			input:    `"a %(1`,
+			expected: shared.ErrUnexpectedToken,
+		},
+		"interpolation_unclosed_string": {
+			input:    `"a %(1)`,
+			expected: shared.ErrUnexpectedEOF,
+		},
+		"interpolation_pipe_target": {
+			input:    `1:"%(2)"`,
+			expected: shared.ErrPipeTargetNotCall,
+		},
+		"interpolation_undefined_variable": {
+			input:    `"%(missing)"`,
+			expected: shared.ErrVariableNotDefined,
 		},
 		"string_invalid_escape": {
 			input:    `"\q"`,

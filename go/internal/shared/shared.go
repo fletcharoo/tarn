@@ -185,7 +185,7 @@ var (
 	ErrEnumNoCase               = errors.New("enum does not have this case")
 	ErrEnumMutable              = errors.New("enum type can't be mutable; mutability is set when declaring a variable")
 	ErrMatchRedundantArm        = errors.New("match arm can never match; its case is already covered")
-	ErrInvalidEscape            = errors.New("invalid escape sequence in string literal; valid escapes are \\n, \\r, \\t, \\\", and \\\\")
+	ErrInvalidEscape            = errors.New("invalid escape sequence in string literal; valid escapes are \\n, \\r, \\t, \\\", \\\\, and \\%")
 	ErrOperatorKindMismatch     = errors.New("operator kind mismatch")
 	ErrUnknownTypeVar           = errors.New("unknown type variable; type variables can only be declared in a function signature")
 	ErrCannotInferTypeVar       = errors.New("can't infer type variable; bind it with an argument or a typed context")
@@ -205,9 +205,10 @@ var escapeDecodings = map[rune]rune{
 	't':  '\t',
 	'"':  '"',
 	'\\': '\\',
+	'%':  '%',
 }
 
-var stringEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
+var stringEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`, "%(", `\%(`)
 
 func DecodeEscape(r rune) (rune, bool) {
 	decoded, ok := escapeDecodings[r]

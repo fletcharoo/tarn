@@ -310,6 +310,7 @@ func Test_DecodeEscape(t *testing.T) {
 		"tab":             {input: 't', expected: '\t'},
 		"quote":           {input: '"', expected: '"'},
 		"backslash":       {input: '\\', expected: '\\'},
+		"percent":         {input: '%', expected: '%'},
 	}
 
 	for name, tc := range testCases {
@@ -341,6 +342,8 @@ func Test_EscapeString(t *testing.T) {
 		"backslash":       {input: `a\b`, expected: `a\\b`},
 		"backslash_n":     {input: `\n`, expected: `\\n`},
 		"multibyte":       {input: "é\n", expected: `é\n`},
+		"interpolation":   {input: "a%(b", expected: `a\%(b`},
+		"percent_alone":   {input: "100% (%", expected: `100% (%`},
 	}
 
 	for name, tc := range testCases {
