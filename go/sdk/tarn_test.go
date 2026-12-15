@@ -6327,6 +6327,25 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: "invalid number: x, line 3",
 		},
+		"error_propagate_top_level": {
+			input: `
+				ok function<-> number or error> = [1]
+				n = ok()?
+				n + 1
+				`,
+			expected: float64(2),
+		},
+		"error_propagate_top_level_narrow_union": {
+			input: `
+				read function<-> number or string or error> = ["x"]
+				v = read()?
+				match v [
+					n number "number"
+					s string s
+				]
+				`,
+			expected: "x",
+		},
 		"error_propagate_success": {
 			input: `
 				errBad error = "bad"
@@ -10415,13 +10434,6 @@ func Test_Run_Error(t *testing.T) {
 			input:    `error record = [x number]`,
 			expected: shared.ErrTypeAlreadyDefined,
 		},
-		"error_propagate_outside_function": {
-			input: `
-				ok function<-> number or error> = [1]
-				x = ok()?
-				`,
-			expected: shared.ErrPropagateOutsideFunction,
-		},
 		"error_propagate_operand_number": {
 			input:    `f function<-> number or error> = [1?]`,
 			expected: shared.ErrPropagateNotErrorUnion,
@@ -10439,6 +10451,19 @@ func Test_Run_Error(t *testing.T) {
 				f function<-> number or error> = [g()?]
 				`,
 			expected: shared.ErrPropagateNotErrorUnion,
+		},
+		"error_propagate_top_level_operand_number": {
+			input:    `1?`,
+			expected: shared.ErrPropagateNotErrorUnion,
+		},
+		"error_propagate_top_level_pending_routine": {
+			input: `
+				ok function<-> number or error> = [1]
+				h = spawn ok()
+				n = ok()?
+				wait(h)
+				`,
+			expected: shared.ErrRoutinePendingAtExit,
 		},
 		"error_propagate_result_kind": {
 			input: `
@@ -10931,6 +10956,44 @@ func Test_Run_Panic(t *testing.T) {
 				panic(errA.."x"..errB)
 				`,
 			expected: "a: x; b",
+		},
+		"error_propagate_top_level": {
+			input: `
+				errBad error = "bad"
+				fail function<-> number or error> = [errBad]
+				fail()?
+				`,
+			expected: "bad",
+		},
+		"error_propagate_top_level_context": {
+			input: `
+				errBad error = "bad"
+				fail function<-> number or error> = [errBad.."cfg"]
+				n = fail()?
+				n
+				`,
+			expected: "bad: cfg",
+		},
+		"error_propagate_top_level_each_body": {
+			input: `
+				errBad error = "bad"
+				fail function<-> number or error> = [errBad]
+				each _, x in {1, 2} [
+					fail()?
+				]
+				`,
+			expected: "bad",
+		},
+		"error_propagate_top_level_match_arm": {
+			input: `
+				errBad error = "bad"
+				fail function<-> number or error> = [errBad]
+				match [
+					true fail()?
+					_ 0
+				]
+				`,
+			expected: "bad",
 		},
 		"map_set_nan_key": {
 			input: `

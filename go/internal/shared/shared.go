@@ -137,7 +137,6 @@ var (
 	ErrExternKindMismatch     = errors.New("extern function kind does not match the extern block's param and result kinds")
 	ErrExternNotLinked        = errors.New("extern block was not linked; call Link before Run")
 
-	ErrPropagateOutsideFunction = errors.New("? is only allowed inside a function")
 	ErrPropagateNotErrorUnion   = errors.New("? operand is not a union with error; ? only works on values like number or error")
 	ErrPropagateResultKind      = errors.New("? is in a function whose result kind can't hold an error; the function must return error or a union with error")
 	ErrBreakOutsideEach         = errors.New("break is outside an each; break can only exit an each body in the same function")

@@ -1220,14 +1220,18 @@ func (c *Compiler) compileBuiltinCall(b *blockBuilder, call Call) (int, error) {
 		b.addInstruction(ir.MakeInstructionLen(resultReg, argReg))
 		return resultReg, nil
 	case "panic":
-		messageReg := b.declareRegister(ir.MakeValueString(""))
-		b.addInstruction(ir.MakeInstructionToString(messageReg, argReg))
-		b.addInstruction(ir.MakeInstructionPanic(messageReg))
-		b.markNever(messageReg)
-		return messageReg, nil
+		return b.compilePanic(argReg), nil
 	}
 
 	return 0, fmt.Errorf("%w: %T", shared.ErrExprNotSupported, call)
+}
+
+func (b *blockBuilder) compilePanic(valueReg int) int {
+	messageReg := b.declareRegister(ir.MakeValueString(""))
+	b.addInstruction(ir.MakeInstructionToString(messageReg, valueReg))
+	b.addInstruction(ir.MakeInstructionPanic(messageReg))
+	b.markNever(messageReg)
+	return messageReg
 }
 
 func (c *Compiler) compileBuiltinArg(b *blockBuilder, call Call) (int, error) {
@@ -1340,10 +1344,6 @@ func (c *Compiler) compileErrorNew(b *blockBuilder, message string, errorID int)
 }
 
 func (c *Compiler) compileErrorPropagate(b *blockBuilder, propagate ErrorPropagate) (int, error) {
-	if !b.block.HasParent {
-		return 0, shared.ErrPropagateOutsideFunction
-	}
-
 	unionReg, err := c.compileExpr(b, propagate.Value)
 	if err != nil {
 		return 0, err
@@ -1359,7 +1359,7 @@ func (c *Compiler) compileErrorPropagate(b *blockBuilder, propagate ErrorPropaga
 	}
 
 	resultKind := b.block.ResultKind
-	if !ir.IsSameKind(resultKind, errorKind) && !isUnionMember(resultKind, errorKind) {
+	if b.block.HasParent && !ir.IsSameKind(resultKind, errorKind) && !isUnionMember(resultKind, errorKind) {
 		return 0, shared.ErrPropagateResultKind
 	}
 
@@ -1371,11 +1371,15 @@ func (c *Compiler) compileErrorPropagate(b *blockBuilder, propagate ErrorPropaga
 	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, errorLabel, successLabel))
 	b.addInstruction(ir.MakeInstructionLineLabel(errorLabel))
 	b.addInstruction(ir.MakeInstructionUnionGet(unionReg, errorReg))
-	exitReg, err := b.convertToKind(resultKind, errorReg)
-	if err != nil {
-		return 0, err
+	if b.block.HasParent {
+		exitReg, err := b.convertToKind(resultKind, errorReg)
+		if err != nil {
+			return 0, err
+		}
+		b.addInstruction(ir.MakeInstructionExit(exitReg))
+	} else {
+		b.compilePanic(errorReg)
 	}
-	b.addInstruction(ir.MakeInstructionExit(exitReg))
 	b.addInstruction(ir.MakeInstructionLineLabel(successLabel))
 	return b.narrowUnionWithout(unionReg, errorKind), nil
 }

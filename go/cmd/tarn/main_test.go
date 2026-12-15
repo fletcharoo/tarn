@@ -899,6 +899,24 @@ func Test_Execute_Panic(t *testing.T) {
 	assert.Equal(t, shared.ProgramPanic{Message: "boom"}, err)
 }
 
+func Test_Execute_PropagatePanic(t *testing.T) {
+	fsys := fileSystem(map[string]string{
+		"main.tarn": `
+			g = use "./g.tarn"
+			stop function<-> number> = [panic("entry")]
+			stop()
+			`,
+		"g.tarn": `
+			errBad error = "bad"
+			fail function<-> number or error> = [errBad.."cfg"]
+			config public number = fail()?
+			`,
+	})
+
+	_, err := execute(fsys, "main.tarn", nil, io.Discard, io.Discard)
+	assert.Equal(t, shared.ProgramPanic{Message: "bad: cfg"}, err)
+}
+
 func Test_RunCommand(t *testing.T) {
 	folder := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app"), 0o755))

@@ -450,6 +450,19 @@ func Test_Compile_matchesInterpreter(t *testing.T) {
 			tostring({"a\%(b", "c%d", "%"}):sys.println()
 			0
 		`,
+		"top_level_propagate": `
+			read function<-> number or string or error> = ["x"]
+			value = read()?
+			tostring(value):sys.println()
+			0
+		`,
+		"top_level_propagate_panic": `
+			errBad error = "bad"
+			fail function<-> number or error> = [errBad.."cfg"]
+			"before":sys.println()
+			fail()?
+			0
+		`,
 		"core_libraries": `
 			lists = use "../core/lists.tarn"
 			maps = use "../core/maps.tarn"
