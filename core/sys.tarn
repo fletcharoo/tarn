@@ -1,16 +1,17 @@
 write function<fd number, data string -> number or error> = extern "io.write"
-newline string = "
-"
+newline string = "\n"
 stdout number = 1
 
-print public function<s string -> string> = [
-	match write(stdout, s) [
-		bytesWritten number s
+print public function<s *T -> string> = [
+	text = tostring(s)
+	match write(stdout, text) [
+		bytesWritten number text
 		e error panic(e)
 	]
 ]
 
-println public function<s string -> string> = [
-	print(s..newline)
-	s
+println public function<s *T -> string> = [
+	text = tostring(s)..newline
+	print(text)
+	text
 ]
