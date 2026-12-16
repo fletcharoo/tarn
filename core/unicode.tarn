@@ -1,0 +1,26 @@
+strings = use "./strings.tarn"
+
+letters = "qwertyuiopasdfghjklzxcvbnmQWERTYUIOPASDFGHJKLZXCVBNM"
+numbers = "1234567890"
+whitespace = " \n\t\r"
+
+isLetter public function<s string -> bool> = [
+	match strings.find(letters, s) [
+		n number true
+		n none false
+	]
+]
+
+isNumber public function<s string -> bool> = [
+	match strings.find(numbers, s) [
+		n number true
+		n none false
+	]
+]
+
+isWhitespace public function<s string -> bool> = [
+	match strings.find(whitespace, s) [
+		n number true
+		n none false
+	]
+]
