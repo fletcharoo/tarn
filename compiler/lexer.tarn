@@ -10,6 +10,7 @@ TokenType public enum = [
     BlockStart
     BlockLabel
     BlockEnd
+    RegisterLabel
     NumberLiteral
     NumberType
     StringLiteral
@@ -96,7 +97,7 @@ getTokenNumber function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
             unicode.isNumber(r)
             (
                 l.index++
-                tok.value = tok.value..r
+                tok.value ..= r
             )
             r == "." and hasDecimal
             (
@@ -105,7 +106,7 @@ getTokenNumber function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
             r == "." and not hasDecimal
             (
                 l.index++
-                tok.value = tok.value..r
+                tok.value ..= r
                 hasDecimal = true
             )
             _ break
@@ -143,7 +144,7 @@ getTokenString function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
                 break
             )
             _ (
-                tok.value = tok.value..r
+                tok.value ..= r
                 l.index++
             )
         ]
@@ -173,20 +174,15 @@ getTokenLabel function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
         ]?
 
         match [
-            r == "_" or unicode.isLetter(r) (
-                tok.value = tok.value..r
+            r == "_" or unicode.isLetter(r) or unicode.isNumber(r) (
+                tok.value ..= r
                 l.index++
             )
-            _ (
-                break
-            )
+            _ break
         ]
     ]
 
-    match tokenKeywords.(tok.value) [
-        keywordTok Token (l, keywordTok)
-        n none (l, tok)
-    ]
+    (l, tok)
 ]
 
 getToken public function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
@@ -221,8 +217,25 @@ getToken public function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
                 l, tok = getTokenString(l)?
                 break
             )
+            r == "@" (
+                l.index++
+                l, tok = getTokenLabel(l)?
+                tok.type = TokenType.BlockLabel
+                break
+            )
+            r == "%" (
+                l.index++
+                l, tok = getTokenLabel(l)?
+                tok.type = TokenType.RegisterLabel
+                break
+            )
             unicode.isLetter(r) (
                 l, tok = getTokenLabel(l)?
+
+                tok = match tokenKeywords.(tok.value) [
+                    ktok Token ktok
+                    n none tok
+                ]
                 break
             )
             _ shared.errUnexpectedCharacter

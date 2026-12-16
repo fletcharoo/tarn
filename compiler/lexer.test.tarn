@@ -179,7 +179,7 @@ t = test.run(t, "getTokenLabel", function<t mutable test.test -> test.test or er
         expected Token
     ]
     testCases map<string, testCase> = {
-        "basic" = {
+        "label" = {
             input = "label",
             expected = {
                 type = TokenType.LabelLiteral,
@@ -189,13 +189,15 @@ t = test.run(t, "getTokenLabel", function<t mutable test.test -> test.test or er
         "result" = {
             input = "result",
             expected = {
-                type = TokenType.Result
+                type = TokenType.LabelLiteral,
+                value = "result"
             }
         },
         "add" = {
             input = "add",
             expected = {
-                type = TokenType.Add
+                type = TokenType.LabelLiteral,
+                value = "add"
             }
         }
     }
@@ -248,7 +250,7 @@ t = test.run(t, "getTokenString_error", function<t mutable test.test -> test.tes
             }
         },
         "labels" = {
-            input = "label result exit add",
+            input = "label result exit add @block @0 %reg %1",
             expected = {
                 {
                     type = TokenType.LabelLiteral,
@@ -262,6 +264,22 @@ t = test.run(t, "getTokenString_error", function<t mutable test.test -> test.tes
                 },
                 {
                     type = TokenType.Add
+                },
+                {
+                    type = TokenType.BlockLabel,
+                    value = "block"
+                },
+                {
+                    type = TokenType.BlockLabel,
+                    value = "0"
+                },
+                {
+                    type = TokenType.RegisterLabel,
+                    value = "reg"
+                },
+                {
+                    type = TokenType.RegisterLabel,
+                    value = "1"
                 }
             }
         },
