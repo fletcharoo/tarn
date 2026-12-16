@@ -1,6 +1,6 @@
 # Makefile
 
-.PHONY: help test test/go com build/cli build/go/cli
+.PHONY: help test test/go com build/cli build/go/cli build/go/lsp
 
 ifeq (com,$(firstword $(MAKECMDGOALS)))
 export COM_MSG := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
@@ -32,6 +32,16 @@ build/cli: ## Build the tarn CLI from compiler/ into bin/ (needs go/bin/tarn).
 
 build/go/cli: ## Build the Go tarn CLI into go/bin/.
 	go build -o go/bin/tarn ./go/cmd/tarn
+
+build/go/lsp: ## Build tarn-lsp into go/bin/ and package tarn-lsp-0.1.0.vsix.
+	go build -o go/bin/tarn-lsp ./go/cmd/tarn-lsp
+	@tmp=$$(mktemp -d); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	mkdir -p "$$tmp/extension"; \
+	cp editors/vscode/package.json editors/vscode/language-configuration.json editors/vscode/extension.js "$$tmp/extension/"; \
+	cp 'editors/vscode/[Content_Types].xml' editors/vscode/extension.vsixmanifest "$$tmp/"; \
+	rm -f tarn-lsp-0.1.0.vsix; \
+	(cd "$$tmp" && zip -qr "$(CURDIR)/tarn-lsp-0.1.0.vsix" '[Content_Types].xml' extension extension.vsixmanifest)
 
 com:
 	@echo 'error: no commit message. usage: make com "msg"'; exit 1
