@@ -1,0 +1,70 @@
+lists = use "./lists.tarn"
+sys = use "./sys.tarn"
+
+test public record = [
+	name list<string>
+	fails list<tuple<string, string>>
+	pass number
+]
+
+new public function<-> test> = [
+	t test
+	t
+]
+
+addName function<t mutable test, name string -> test> = [
+	t.name = t.name..{name}
+	t
+]
+
+popName function<t mutable test -> test> = [
+	t.name = lists.pop(t.name)
+	t
+]
+
+nameString function<t test -> string> = [
+	name mutable string
+	each _, v in t.name [
+		name = name..v.."."
+	]
+	name.(0 to length(name) - 2) # removes the . from the end
+]
+
+fail public function<t mutable test, s string -> test> = [
+	t.fails = t.fails..{(nameString(t), s)}
+	t
+]
+
+run public function<t mutable test, name string, f function<t test -> test or error> -> test> = [
+	t = addName(t, name)
+	t = f(t):match [
+		err error fail(t, tostring(err))
+		v test v
+	]
+	popName(t)
+]
+
+check function<t mutable test, ok bool, s string -> test> = [
+	match ok [
+		true (t.pass = t.pass + 1; t)
+		false fail(t, s)
+	]
+]
+
+isEqual public function<t mutable test, name string, expected *T, actual *T -> test> = [
+	t = addName(t, name)
+
+	ok = expected == actual
+	t = check(t, ok, "values are not equal: ".."expected: %(expected), ".."actual: %(actual)")
+
+	popName(t)
+]
+
+results public function<t test -> string> = [
+	failsNum = length(t.fails)
+	response mutable = "\n"
+	each _, v in t.fails [
+		response = response.."❌ %(v.(0))\n\t%(v.(1))\n\n"
+	]
+	sys.println(response.."pass: %(t.pass)\nfail: %(failsNum)\n")
+]
