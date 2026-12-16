@@ -843,6 +843,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err er
 		return c.compileRecordWith(b, e)
 	case BlockDefer:
 		return 0, shared.ErrFunctionLiteralNoType
+	case Lambda:
+		return c.compileLambda(b, e)
 	case Call:
 		return c.compileCall(b, e, ir.KindInfo{})
 	case DestructureAssign:
@@ -1079,6 +1081,26 @@ func (c *Compiler) compileFunctionAssign(b *blockBuilder, assign VariableAssign)
 	if varInfo.depth == 0 {
 		return varInfo.register, nil
 	}
+	return functionReg, nil
+}
+
+func (c *Compiler) compileLambda(b *blockBuilder, lambda Lambda) (int, error) {
+	if len(b.unboundTypeVars(lambda.Annotation, nil)) != 0 {
+		return 0, shared.ErrGenericFunctionValue
+	}
+
+	kind, err := b.resolveType(lambda.Annotation)
+	if err != nil {
+		return 0, err
+	}
+
+	blockID, err := c.compileFunctionBlock(b, lambda.Annotation, kind, lambda.Body, nil)
+	if err != nil {
+		return 0, err
+	}
+
+	functionReg := b.declareRegister(ir.Value{Kind: kind})
+	b.addInstruction(ir.MakeInstructionFunctionNew(functionReg, blockID))
 	return functionReg, nil
 }
 

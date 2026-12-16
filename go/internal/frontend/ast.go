@@ -43,6 +43,7 @@ const (
 	ExprType_MapLiteral
 	ExprType_EnumDefinition
 	ExprType_Spawn
+	ExprType_Lambda
 )
 
 type Expr interface {
@@ -85,6 +86,7 @@ func (UseModule) Type() int         { return ExprType_UseModule }
 func (MapLiteral) Type() int        { return ExprType_MapLiteral }
 func (EnumDefinition) Type() int    { return ExprType_EnumDefinition }
 func (Spawn) Type() int             { return ExprType_Spawn }
+func (Lambda) Type() int            { return ExprType_Lambda }
 
 type BlockEval struct {
 	shared.Position
@@ -94,6 +96,12 @@ type BlockEval struct {
 type BlockDefer struct {
 	shared.Position
 	Expressions []Expr
+}
+
+type Lambda struct {
+	shared.Position
+	Annotation TypeAnnotation
+	Body       BlockDefer
 }
 
 type NumberLiteral struct {

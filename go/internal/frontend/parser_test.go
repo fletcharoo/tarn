@@ -426,3 +426,32 @@ func Test_Parser_WhileMalformed(t *testing.T) {
 		})
 	}
 }
+
+func Test_Parser_Lambda(t *testing.T) {
+	block, err := Parse(NewLexer("g(function<x number -> number>[x * 2])"))
+	require.NoError(t, err)
+	require.Len(t, block.Expressions, 1)
+	call, ok := block.Expressions[0].(Call)
+	require.True(t, ok)
+	require.Len(t, call.Args, 1)
+	assert.Equal(t, Lambda{
+		Position: shared.Position{Line: 1, Column: 3},
+		Annotation: TypeAnnotation{
+			Name: "function",
+			Inputs: []FunctionInput{{
+				Name: "x",
+				Type: TypeAnnotation{Name: "number"},
+			}},
+			Outputs: []TypeAnnotation{{Name: "number"}},
+		},
+		Body: BlockDefer{
+			Position: shared.Position{Line: 1, Column: 31},
+			Expressions: []Expr{Operation{
+				Position:     shared.Position{Line: 1, Column: 34},
+				OperatorType: TokenType_Asterisk,
+				Left:         VariableReturn{Position: shared.Position{Line: 1, Column: 32}, Label: "x"},
+				Right:        NumberLiteral{Position: shared.Position{Line: 1, Column: 36}, Value: 2},
+			}},
+		},
+	}, call.Args[0])
+}

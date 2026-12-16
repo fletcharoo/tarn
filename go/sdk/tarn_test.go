@@ -15,6 +15,66 @@ func Test_Run(t *testing.T) {
 		input    string
 		expected any
 	}{
+		"lambda_argument": {
+			input: `
+				apply function<f function<x number -> number>, x number -> number> = [f(x)]
+				apply(function<x number -> number>[x * 2], 5)
+				`,
+			expected: float64(10),
+		},
+		"lambda_returned": {
+			input: `
+				double function<-> function<x number -> number>> = [
+					function<x number -> number>[x * 2]
+				]
+				double()(4)
+				`,
+			expected: float64(8),
+		},
+		"lambda_immediately_called": {
+			input:    `function<x number -> number>[x + 1](4)`,
+			expected: float64(5),
+		},
+		"lambda_captures": {
+			input: `
+				add function<n number -> function<x number -> number>> = [
+					function<x number -> number>[x + n]
+				]
+				add(3)(4)
+				`,
+			expected: float64(7),
+		},
+		"lambda_multiple_params": {
+			input: `
+				apply function<f function<a number, b number -> number>, a number, b number -> number> = [f(a, b)]
+				apply(function<a number, b number -> number>[a - b], 7, 2)
+				`,
+			expected: float64(5),
+		},
+		"lambda_no_params": {
+			input: `
+				call function<f function<-> number> -> number> = [f()]
+				call(function<-> number>[42])
+				`,
+			expected: float64(42),
+		},
+		"lambda_generic_argument": {
+			input: `
+				apply function<f function<x *T -> *T>, x *T -> *T> = [f(x)]
+				apply(function<x number -> number>[x + 1], 4)
+				`,
+			expected: float64(5),
+		},
+		"lambda_mutable_param": {
+			input: `
+				run function<f function<x mutable number -> number> -> number> = [f(2)]
+				run(function<x mutable number -> number>[
+					x = x + 1
+					x
+				])
+				`,
+			expected: float64(3),
+		},
 		"slice_list_middle": {
 			input: `
 				xs = {10, 20, 30, 40}
@@ -11269,6 +11329,25 @@ func Test_Run_Error(t *testing.T) {
 		"function_literal_bare": {
 			input:    `[1]`,
 			expected: shared.ErrFunctionLiteralNoType,
+		},
+		"lambda_generic_value": {
+			input:    `function<x *T -> *T>[x]`,
+			expected: shared.ErrGenericFunctionValue,
+		},
+		"lambda_result_mismatch": {
+			input:    `function<-> number>["a"]`,
+			expected: shared.ErrTypeMismatch,
+		},
+		"lambda_empty_body": {
+			input:    `function<-> number>[]`,
+			expected: shared.ErrEmptyBlock,
+		},
+		"lambda_type_mismatch": {
+			input: `
+				apply function<f function<x number -> number> -> number> = [f(1)]
+				apply(function<x number -> string>[tostring(x)])
+				`,
+			expected: shared.ErrTypeMismatch,
 		},
 		"function_empty_body": {
 			input:    `f function<-> number> = []`,

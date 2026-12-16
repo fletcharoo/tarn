@@ -139,6 +139,8 @@ func (c *symbolCollector) walk(expr frontend.Expr) {
 			c.walk(inner)
 		}
 		c.popScope()
+	case frontend.Lambda:
+		c.walk(e.Body)
 	case frontend.VariableAssign:
 		isFunction := e.Annotation != nil && len(e.Annotation.Outputs) != 0
 		semType := "variable"

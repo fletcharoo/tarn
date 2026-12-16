@@ -43,6 +43,7 @@ import (
 //            | each
 //            | while
 //            | "break"
+//            | lambda
 //            | interpolation
 // interpolation = STRING_PART NEWLINE? expression NEWLINE? ( STRING_PART NEWLINE? expression NEWLINE? )* STRING_END
 // match      = "match" expression "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
@@ -52,6 +53,7 @@ import (
 // each       = "each" binding "," binding "in" expression "[" statements "]"
 //            | "each" binding "in" expression "to" expression "[" statements "]"
 // while      = "while" expression "[" statements "]"
+// lambda     = "function" "<" ( LABEL "mutable"? type ( "," LABEL "mutable"? type )* )? "->" type ( "," type )* ">" "[" statements "]"
 // binding    = LABEL | "_"
 // type       = simpleType ( "or" simpleType )*
 // simpleType = "function" "<" ( LABEL "mutable"? type ( "," LABEL "mutable"? type )* )? "->" type ( "," type )* ">"
@@ -74,6 +76,7 @@ import (
 // A ";" must be followed by another statement on the same line.
 // "(" is a tuple only if its first expression is directly followed by ",", else a block.
 // "(" directly after a postfix with no whitespace is a call, not a tuple or block.
+// A lambda is a function type directly followed by its body block, like "function<x number -> number>[x * 2]". Its type is explicit, so it can be passed or returned without an assignment.
 // ":" passes the expression before it as the first arg of the last call in pipeTarget, so "x:f(y).z" is "f(x, y).z". A pipeTarget must contain a call, or be a "match" or "each".
 // ":" "match" uses the piped expression as the match subject, so "x:match [...]" is "match x [...]".
 // ":" "each" iterates over the piped list or string, so "l:each i, v [...]" is "each i, v in l [...]".
@@ -288,12 +291,7 @@ func (p *Parser) parseType() TypeAnnotation {
 func (p *Parser) parseSingleType() TypeAnnotation {
 	t := p.parseTypeName()
 	if t.Name == "function" && t.Module == "" {
-		p.expect(TokenType_LessThan, shared.ErrUnexpectedToken)
-		t.Inputs = p.parseFunctionInputs()
-		p.expect(TokenType_Arrow, shared.ErrUnexpectedToken)
-		t.Outputs = p.parseFunctionOutputs()
-		p.closeTypeParams()
-		return t
+		return p.parseFunctionType(t)
 	}
 
 	if !p.match(TokenType_LessThan) {
@@ -305,6 +303,15 @@ func (p *Parser) parseSingleType() TypeAnnotation {
 		t.Params = append(t.Params, p.parseType())
 	}
 
+	p.closeTypeParams()
+	return t
+}
+
+func (p *Parser) parseFunctionType(t TypeAnnotation) TypeAnnotation {
+	p.expect(TokenType_LessThan, shared.ErrUnexpectedToken)
+	t.Inputs = p.parseFunctionInputs()
+	p.expect(TokenType_Arrow, shared.ErrUnexpectedToken)
+	t.Outputs = p.parseFunctionOutputs()
 	p.closeTypeParams()
 	return t
 }
@@ -841,6 +848,9 @@ func (p *Parser) parseBase() Expr {
 	case TokenType_BoolFalse:
 		return BoolLiteralFalse{Position: tok.Position}
 	case TokenType_Label:
+		if tok.Value == "function" && p.check(TokenType_LessThan) {
+			return p.parseLambda(tok.Position)
+		}
 		return VariableReturn{
 			Position: tok.Position,
 			Label:    tok.Value,
@@ -866,6 +876,20 @@ func (p *Parser) parseBase() Expr {
 		p.fail(shared.ErrUnexpectedToken, tok.Type)
 	}
 	return nil
+}
+
+func (p *Parser) parseLambda(position shared.Position) Expr {
+	annotation := p.parseFunctionType(TypeAnnotation{Name: "function"})
+	bodyPosition := p.peek().Position
+	p.expect(TokenType_OpenBracket, shared.ErrUnexpectedToken)
+	return Lambda{
+		Position:   position,
+		Annotation: annotation,
+		Body: BlockDefer{
+			Position:    bodyPosition,
+			Expressions: p.parseStatements(TokenType_CloseBracket),
+		},
+	}
 }
 
 func (p *Parser) parseInterpolatedString(part Token) Expr {

@@ -407,6 +407,16 @@ func Test_Compile_matchesInterpreter(t *testing.T) {
 			tostring(add5(2)):sys.println()
 			0
 		`,
+		"lambdas": `
+			apply function<f function<x number -> number>, x number -> number> = [f(x)]
+			tostring(apply(function<x number -> number>[x * 2], 5)):sys.println()
+			makeAdder function<n number -> function<x number -> number>> = [
+				function<x number -> number>[x + n]
+			]
+			tostring(makeAdder(5)(2)):sys.println()
+			function<x number, y number -> number>[x + y](3, 4):sys.println()
+			0
+		`,
 		"deep_tail_recursion": `
 			loop function<n number, acc number -> number> = [
 				match [
