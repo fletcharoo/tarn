@@ -1,0 +1,233 @@
+shared = use "./shared.tarn"
+unicode = use "../core/unicode.tarn"
+
+TokenType public enum = [
+    Undefined
+    EOF
+    Result
+    Local
+    Exit
+    BlockStart
+    BlockLabel
+    BlockEnd
+    NumberLiteral
+    NumberType
+    StringLiteral
+    StringType
+    LabelLiteral
+    Add
+    Sub
+    Div
+    Mul
+]
+
+Token public record = [
+    type public TokenType
+    value public string
+]
+
+tokenKeywords map<string, Token> = {
+    "result" = {type = TokenType.Result},
+    "local" = {type = TokenType.Local},
+    "exit" = {type = TokenType.Exit},
+    "start" = {type = TokenType.BlockStart},
+    "end" = {type = TokenType.BlockEnd},
+    "num" = {type = TokenType.NumberType},
+    "str" = {type = TokenType.StringType},
+    "add" = {type = TokenType.Add},
+    "sub" = {type = TokenType.Sub},
+    "div" = {type = TokenType.Div},
+    "mul" = {type = TokenType.Mul}
+}
+
+Lexer record = [
+    input string
+    index number
+    buffer Token or none
+]
+
+new public function<input string -> Lexer> = [
+    {
+        input = input
+    }
+]
+
+checkInBounds function<l Lexer -> none or error> = [
+    match [
+        l.index >= length(l.input) shared.errEOF
+        _ none
+    ]
+]
+
+getChar function<l mutable Lexer -> tuple<Lexer, string> or error> = [
+    checkInBounds(l)?
+    r = l.input.(l.index)
+    l.index = l.index+1
+    (l, r)
+]
+
+peekChar function<l mutable Lexer -> tuple<Lexer, string> or error> = [
+    checkInBounds(l)?
+    (l, l.input.(l.index))
+]
+
+getTokenNumber function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
+    tok mutable Token = {
+        type = TokenType.NumberLiteral
+    }
+
+    r mutable string
+    hasDecimal mutable = false
+
+    while true [
+        l, r = peekChar(l):match [
+            err error (
+                match [
+                    err == shared.errEOF break
+                    _ err
+                ]
+            )
+            t tuple<Lexer, string> (
+                t.(0), t.(1)
+            )
+        ]?
+
+        match [
+            unicode.isNumber(r)
+            (
+                l.index = l.index+1
+                tok.value = tok.value..r
+            )
+            r == "." and hasDecimal
+            (
+                shared.errNumberHasDecimal
+            )
+            r == "." and not hasDecimal
+            (
+                l.index = l.index+1
+                tok.value = tok.value..r
+                hasDecimal = true
+            )
+            _ break
+        ]?
+    ]
+
+    (l, tok)
+]
+
+getTokenString function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
+    tok mutable Token = {
+        type = TokenType.StringLiteral
+    }
+
+    r mutable string
+
+    while true [
+        l, r = peekChar(l):match [
+            err error (
+                match [
+                    err == shared.errEOF (
+                        shared.errUnexpectedEOF
+                    )
+                    _ err
+                ]
+            )
+            t tuple<Lexer, string> (
+                t.(0), t.(1)
+            )
+        ]?
+
+        match [
+            r == "\"" (
+                l.index = l.index+1
+                break
+            )
+            _ (
+                tok.value = tok.value..r
+                l.index = l.index+1
+            )
+        ]
+    ]
+
+    (l, tok)
+]
+
+getTokenLabel function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
+    tok mutable Token = {
+        type = TokenType.LabelLiteral
+    }
+
+    r mutable string
+
+    while true [
+        l, r = peekChar(l):match [
+            err error (
+                match [
+                    err == shared.errEOF break
+                    _ err
+                ]
+            )
+            t tuple<Lexer, string> (
+                t.(0), t.(1)
+            )
+        ]?
+
+        match [
+            r == "_" or unicode.isLetter(r) (
+                tok.value = tok.value..r
+                l.index = l.index+1
+            )
+            _ (
+                break
+            )
+        ]
+    ]
+
+    match tokenKeywords.(tok.value) [
+        keywordTok Token (l, keywordTok)
+        n none (l, tok)
+    ]
+]
+
+getToken public function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
+    tok mutable Token
+    
+    while true [
+        l, r = peekChar(l):match [
+            err error (
+                match [
+                    err == shared.errEOF (
+                        tok.type = TokenType.EOF
+                        break
+                    )
+                    _ err
+                ]
+            )
+            t tuple<Lexer, string> (
+                t.(0), t.(1)
+            )
+        ]?
+
+        match [
+            unicode.isWhitespace(r) (
+                l.index = l.index+1
+            )
+            unicode.isNumber(r) (
+                l, tok = getTokenNumber(l)?
+                break
+            )
+            r == "\"" (
+                l.index = l.index+1
+                l, tok = getTokenString(l)?
+                break
+            )
+            unicode.isLetter(r) (
+                l, tok = getTokenLabel(l)?
+                break
+            )
+            _ shared.errUnexpectedCharacter
+        ]?
+    ]
+
+    (l, tok)
+]

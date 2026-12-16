@@ -1,0 +1,4 @@
+errEOF public error = "EOF"
+errUnexpectedEOF public error = "Unexpected EOF"
+errUnexpectedCharacter public error = "Unexpected character"
+errNumberHasDecimal public error = "Number already has decimal point"

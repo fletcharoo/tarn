@@ -1,0 +1,307 @@
+sys = use "../core/sys.tarn"
+test = use "../core/test.tarn"
+shared = use "./shared.tarn"
+
+t mutable = test.new()
+
+t = test.run(t, "getChar", function<t mutable test.test -> test.test or error> [
+    input = "hello world"
+    expected = {"h", "e", "l", "l", "o", " ", "w", "o", "r", "l", "d"}
+
+    l mutable = new(input)
+    r mutable string
+
+    each i, v in expected [
+        l, r = getChar(l)?
+        t = test.isEqual(t, "char %(i)", v, r)
+    ]
+
+    # Check that if we call `test.getChar()` more times we get an EOF error
+    t = getChar(l):match [
+        err error (match err == shared.errEOF [
+            true t
+            false test.fail(t, "unexpected error: %(err)")
+        ])
+        _ test.fail(t, "expected error, got result")
+    ]
+
+    t = getChar(l):match [
+        err error (match err == shared.errEOF [
+            true t
+            false test.fail(t, "unexpected error: %(err)")
+        ])
+        _ test.fail(t, "expected error, got result")
+    ]
+
+    t
+])
+
+t = test.run(t, "peekChar", function<t mutable test.test -> test.test or error> [
+    input = "hello world"
+    expected = "h"
+
+    l mutable = new(input)
+    r mutable string
+
+    l, r = peekChar(l)?
+    t = test.isEqual(t, "1", expected, r)
+    l, r = peekChar(l)?
+    t = test.isEqual(t, "2", expected, r)
+    l, r = peekChar(l)?
+    t = test.isEqual(t, "3", expected, r)
+
+    t
+])
+
+t = test.run(t, "getTokenNumber", function<t mutable test.test -> test.test or error> [
+    testCase record = [
+        input string
+        expected Token
+    ]
+    testCases map<string, testCase> = {
+        "basic" = {
+            input = "123 something",
+            expected = {
+                type = TokenType.NumberLiteral,
+                value = "123"
+            }
+        },
+        "decimal" = {
+            input = "123.456 something",
+            expected = {
+                type = TokenType.NumberLiteral,
+                value = "123.456"
+            }
+        }
+    }
+
+    each name, case in testCases [
+        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+            l mutable = new(case.input)
+            l, actual = getTokenNumber(l)?
+            t = test.isEqual(t, "equal", case.expected, actual)
+        ])
+    ]
+    
+    t
+])
+
+t = test.run(t, "getTokenNumber_error", function<t mutable test.test -> test.test or error> [
+    testCase record = [
+        input string
+        expected error
+    ]
+    testCases map<string, testCase> = {
+        "multiple_decimal" = {
+            input = "12.34.56",
+            expected = shared.errNumberHasDecimal
+        }
+    }
+
+    each name, case in testCases [
+        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+            l mutable = new(case.input)
+            getTokenNumber(l):match [
+                err error (
+                    t = test.isEqual(t, "err", case.expected, err)
+                )
+                _ (t = test.fail(t, "expected error, got result"))
+            ]
+        ])
+    ]
+    
+    t
+])
+
+t = test.run(t, "getTokenString", function<t mutable test.test -> test.test or error> [
+    testCase record = [
+        input string
+        expected Token
+    ]
+    testCases map<string, testCase> = {
+        "basic" = {
+            input = "hello world\"",
+            expected = {
+                type = TokenType.StringLiteral,
+                value = "hello world"
+            }
+        },
+        "decimal" = {
+            input = "this\nhas\tspaces\"",
+            expected = {
+                type = TokenType.StringLiteral,
+                value = "this\nhas\tspaces"
+            }
+        }
+    }
+
+    each name, case in testCases [
+        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+            l mutable = new(case.input)
+            l, actual = getTokenString(l)?
+            t = test.isEqual(t, "equal", case.expected, actual)
+        ])
+    ]
+    
+    t
+])
+
+t = test.run(t, "getTokenString_error", function<t mutable test.test -> test.test or error> [
+    testCase record = [
+        input string
+        expected error
+    ]
+    testCases map<string, testCase> = {
+        "unexpected_eof" = {
+            input = "this is a string",
+            expected = shared.errUnexpectedEOF
+        }
+    }
+
+    each name, case in testCases [
+        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+            l mutable = new(case.input)
+            getTokenString(l):match [
+                err error (
+                    t = test.isEqual(t, "err", case.expected, err)
+                )
+                _ (t = test.fail(t, "expected error, got result"))
+            ]
+        ])
+    ]
+    
+    t
+])
+
+t = test.run(t, "getTokenLabel", function<t mutable test.test -> test.test or error> [
+    testCase record = [
+        input string
+        expected Token
+    ]
+    testCases map<string, testCase> = {
+        "basic" = {
+            input = "label",
+            expected = {
+                type = TokenType.LabelLiteral,
+                value = "label"
+            }
+        },
+        "result" = {
+            input = "result",
+            expected = {
+                type = TokenType.Result
+            }
+        },
+        "add" = {
+            input = "add",
+            expected = {
+                type = TokenType.Add
+            }
+        }
+    }
+
+    each name, case in testCases [
+        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+            l mutable = new(case.input)
+            l, actual = getTokenLabel(l)?
+            t = test.isEqual(t, "equal", case.expected, actual)
+        ])
+    ]
+    
+    t
+])
+
+t = test.run(t, "getTokenString_error", function<t mutable test.test -> test.test or error> [
+    testCase record = [
+        input string
+        expected list<Token>
+    ]
+    testCases map<string, testCase> = {
+        "numbers" = {
+            input = "123 123 123",
+            expected = {
+                {
+                    type = TokenType.NumberLiteral,
+                    value = "123"
+                },
+                {
+                    type = TokenType.NumberLiteral,
+                    value = "123"
+                },
+                {
+                    type = TokenType.NumberLiteral,
+                    value = "123"
+                }
+            }
+        },
+        "strings" = {
+            input = "\"hello\" \"world\"",
+            expected = {
+                {
+                    type = TokenType.StringLiteral,
+                    value = "hello"
+                },
+                {
+                    type = TokenType.StringLiteral,
+                    value = "world"
+                }
+            }
+        },
+        "labels" = {
+            input = "label result exit add",
+            expected = {
+                {
+                    type = TokenType.LabelLiteral,
+                    value = "label"
+                },
+                {
+                    type = TokenType.Result
+                },
+                {
+                    type = TokenType.Exit
+                },
+                {
+                    type = TokenType.Add
+                }
+            }
+        },
+        "mixed" = {
+            input = "label 12.34 add \"hello world\"",
+            expected = {
+                {
+                    type = TokenType.LabelLiteral,
+                    value = "label"
+                },
+                {
+                    type = TokenType.NumberLiteral,
+                    value = "12.34"
+                },
+                {
+                    type = TokenType.Add
+                },
+                {
+                    type = TokenType.StringLiteral,
+                    value = "hello world"
+                }
+            }
+        }
+    }
+
+    each name, case in testCases [
+        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+            l mutable = new(case.input)
+            each i, expected in case.expected [
+                l, actual = getToken(l)?
+                t = test.isEqual(t, "%(i)", expected, actual)
+            ]
+
+            t
+        ])
+    ]
+    
+    t
+])
+
+test.results(t)
+
+0
