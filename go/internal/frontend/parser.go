@@ -16,6 +16,7 @@ import (
 // separator  = NEWLINE | ";"
 // statement  = recordDef
 //            | enumDef
+//            | methodDef
 //            | destructure
 //            | LABEL "=" "use" STRING
 //            | expression ( "public"? "mutable"? type? "=" ( "extern" STRING | expression ) | "public"? "mutable"? type )?
@@ -23,12 +24,13 @@ import (
 // target     = "_" | LABEL "mutable"? type?
 // recordDef  = LABEL "public"? "record" "=" "[" NEWLINE? ( ( "embed" typeName | LABEL "public"? type ( "=" expression )? ) NEWLINE? )+ "]"
 // enumDef    = LABEL "public"? "enum" "=" "[" NEWLINE? ( LABEL NEWLINE? )+ "]"
+// methodDef  = LABEL "public"? "method" "<" ( LABEL "mutable"? type ( "," LABEL "mutable"? type )* )? "->" type ( "," type )* ">" "[" statements "]"
 // expression = unary ( operator unary )*
 // unary      = "not" unary | "spawn" postfix | postfix
-// postfix    = base ( ".(" expression ")" | "." LABEL | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget | "?" | "!" )*
+// postfix    = base ( ".(" expression ")" | "." LABEL | "::" LABEL "(" NEWLINE? args? ")" | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget | "?" | "!" )*
 // pipeTarget = "match" "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
 //            | "each" binding "," binding "[" statements "]"
-//            | base ( ".(" expression ")" | "." LABEL | "(" NEWLINE? args? ")" )*
+//            | base ( ".(" expression ")" | "." LABEL | "::" LABEL "(" NEWLINE? args? ")" | "(" NEWLINE? args? ")" )*
 // args       = expression NEWLINE? ( "," NEWLINE? expression NEWLINE? )*
 // withFields = "{" NEWLINE? path "=" expression NEWLINE? ( "," NEWLINE? path "=" expression NEWLINE? )* "}"
 // path       = LABEL ( "." LABEL )*
@@ -81,6 +83,7 @@ import (
 // "(" directly after a postfix with no whitespace is a call, not a tuple or block.
 // A lambda is a function type directly followed by its body block, like "function<x number -> number>[x * 2]". Its type is explicit, so it can be passed or returned without an assignment.
 // ":" passes the expression before it as the first arg of the last call in pipeTarget, so "x:f(y).z" is "f(x, y).z". A pipeTarget must contain a call, or be a "match" or "each".
+// "::" calls the function field named LABEL on the record before it, passing the record as the first arg, so "l::f(x)" is "l.f(l, x)". Its "(" must directly follow LABEL.
 // ":" "match" uses the piped expression as the match subject, so "x:match [...]" is "match x [...]".
 // ":" "each" iterates over the piped list or string, so "l:each i, v [...]" is "each i, v in l [...]".
 // A NEWLINE directly before ":" is ignored, so a pipe chain can continue on the next line.
@@ -106,6 +109,7 @@ import (
 // A label names either a type or a variable, never both.
 // "extern" STRING is only valid as the value of a LABEL declared with a function type or error. STRING names the host function or error it refers to.
 // A recordDef defines a record type named LABEL. Neither it nor its fields can be "mutable"; mutability is set when declaring a variable.
+// A methodDef attaches a function to the record type of its first input (the receiver), so "f method<l R, x number -> T> = [...]" is called as "r::f(x)". The receiver type must be a record declared in the same scope; methods can't be "mutable" or generic.
 // A recordDef field is private to the module that declares it unless marked "public". A private field can't be read, assigned, or set in a record literal or "with" from another module.
 // A "public" field is only valid in a record declared at the top level of a module file.
 // A recordDef field's default is evaluated once where the record is defined.
@@ -238,10 +242,40 @@ func (p *Parser) finishStatement(start shared.Position, target Expr) Expr {
 		p.fail(shared.ErrPublicMutable)
 	}
 
+	method := false
 	var annotation *TypeAnnotation
 	if p.check(TokenType_Label) {
-		t := p.parseType()
-		annotation = &t
+		if p.peek().Value == "method" && p.peekAt(1).Type == TokenType_LessThan {
+			method = true
+			t := p.parseMethodType()
+			annotation = &t
+		} else {
+			t := p.parseType()
+			annotation = &t
+		}
+	}
+
+	if method {
+		if mutable {
+			p.fail(shared.ErrMethodMutable)
+		}
+		variable, ok := target.(VariableReturn)
+		if !ok {
+			p.fail(shared.ErrInvalidAssignment)
+		}
+		p.expect(TokenType_Equal, shared.ErrUnexpectedToken)
+		bodyExpr := p.parseExpression()
+		body, ok := bodyExpr.(BlockDefer)
+		if !ok {
+			p.fail(shared.ErrFunctionNoBody, variable.Label)
+		}
+		return MethodDefinition{
+			Position:   start,
+			Label:      variable.Label,
+			Public:     public,
+			Annotation: *annotation,
+			Body:       body,
+		}
 	}
 
 	if operator, ok := compoundAssignOperators[p.peek().Type]; ok {
@@ -324,6 +358,14 @@ func (p *Parser) parseSingleType() TypeAnnotation {
 
 	p.closeTypeParams()
 	return t
+}
+
+func (p *Parser) parseMethodType() TypeAnnotation {
+	tok := p.next()
+	if tok.Type != TokenType_Label || tok.Value != "method" {
+		p.fail(shared.ErrUnexpectedToken)
+	}
+	return p.parseFunctionType(TypeAnnotation{Name: "function"})
 }
 
 func (p *Parser) parseFunctionType(t TypeAnnotation) TypeAnnotation {
@@ -830,6 +872,9 @@ func pipeIntoLastCall(subject Expr, target Expr) (Expr, bool) {
 	case Call:
 		t.Args = append([]Expr{subject}, t.Args...)
 		return t, true
+	case MethodCall:
+		t.Args = append([]Expr{subject}, t.Args...)
+		return t, true
 	case FieldAccess:
 		inner, ok := pipeIntoLastCall(subject, t.Target)
 		t.Target = inner
@@ -875,6 +920,20 @@ func (p *Parser) parseAccessOrCall(start shared.Position, expr Expr) (Expr, bool
 			Position: position,
 			Target:   expr,
 			Field:    p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value,
+		}, true
+	}
+
+	if p.match(TokenType_DoubleColon) {
+		method := p.expect(TokenType_Label, shared.ErrUnexpectedToken)
+		if !p.check(TokenType_OpenParan) || p.peek().start != p.prevEnd {
+			p.fail(shared.ErrUnexpectedToken, TokenType_OpenParan.String())
+		}
+		p.next()
+		return MethodCall{
+			Position: start,
+			Receiver: expr,
+			Method:   method.Value,
+			Args:     p.parseCallArgs(),
 		}, true
 	}
 
@@ -1391,6 +1450,19 @@ func (p *Parser) fill() {
 
 		p.tokens = append(p.tokens, tok)
 	}
+}
+
+func (p *Parser) peekAt(offset int) Token {
+	for p.pos+offset >= len(p.tokens) {
+		tok, err := p.lexer.GetToken()
+		if err != nil {
+			p.position = tok.Position
+			p.fail(shared.ErrFailPeekToken, err)
+		}
+
+		p.tokens = append(p.tokens, tok)
+	}
+	return p.tokens[p.pos+offset]
 }
 
 func (p *Parser) peek() Token {

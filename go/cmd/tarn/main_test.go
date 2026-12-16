@@ -488,12 +488,261 @@ func Test_Execute(t *testing.T) {
 	}
 }
 
+func Test_Execute_Methods(t *testing.T) {
+	testCases := map[string]struct {
+		files    map[string]string
+		expected int
+	}{
+		"receiver_and_args": {
+			files: map[string]string{
+				"main.tarn": `
+					box record = [
+						value number
+					]
+					add method<b box, n number -> number> = [b.value + n]
+					b box = {value = 7}
+					b::add(5)
+					`,
+			},
+			expected: 12,
+		},
+		"destructure_update_with_error_propagate": {
+			files: map[string]string{
+				"main.tarn": `
+					errBad error = "bad"
+					box record = [
+						value number
+					]
+					add method<b mutable box, n number -> tuple<box, number> or error> = [
+						match n < 0 [
+							true errBad
+							false (b with {value = b.value + n}, b.value + n)
+						]
+					]
+					b mutable box = {value = 1}
+					b, v = b::add(4)?
+					b, v2 = b::add(5)?
+					match (b.value == 10) and (v == 5) and (v2 == 10) [
+						true 1
+						false 0
+					]
+					`,
+			},
+			expected: 1,
+		},
+		"receiver_evaluated_once": {
+			files: map[string]string{
+				"main.tarn": `
+					box record = [
+						value number
+					]
+					getValue method<b box -> number> = [b.value]
+					count mutable = 0
+					make function<-> box> = [
+						count = count + 1
+						{value = count}
+					]
+					value = make()::getValue()
+					match (count == 1) and (value == 1) [
+						true 0
+						false 1
+					]
+					`,
+			},
+			expected: 0,
+		},
+		"public_method_from_module": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					g.make(2)::add(3)
+					`,
+				"g.tarn": `
+					box public record = [value public number]
+					add public method<b box, n number -> number> = [b.value + n]
+					make public function<v number -> box> = [{value = v}]
+					`,
+			},
+			expected: 5,
+		},
+		"generic_method_args": {
+			files: map[string]string{
+				"main.tarn": `
+					box record = [value number]
+					pair method<b box, x *T -> tuple<box, *T>> = [(b, x)]
+					b box = {value = 41}
+					r, v = b::pair(1)
+					r.value + v
+					`,
+			},
+			expected: 42,
+		},
+		"generic_method_repeated_type_var": {
+			files: map[string]string{
+				"main.tarn": `
+					box record = [value number]
+					equal method<b box, expected *T, actual *T -> bool> = [expected == actual]
+					b box = {value = 1}
+					match b::equal("a", "a") [
+						true 7
+						false 0
+					]
+					`,
+			},
+			expected: 7,
+		},
+		"public_generic_method_from_module": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					r, v = g.make(1)::pair("hi")
+					r.value + length(v)
+					`,
+				"g.tarn": `
+					box public record = [value public number]
+					pair public method<b box, x *T -> tuple<box, *T>> = [(b, x)]
+					make public function<v number -> box> = [{value = v}]
+					`,
+			},
+			expected: 3,
+		},
+		"private_method_used_inside_module": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					g.run()
+					`,
+				"g.tarn": `
+					box record = [value number]
+					add method<b box -> number> = [b.value]
+					run public function<-> number> = [
+						b box = {value = 4}
+						b::add()
+					]
+					`,
+			},
+			expected: 4,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			actual, err := execute(fileSystem(tc.files), "main.tarn", nil, io.Discard, io.Discard)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
 func Test_Execute_Error(t *testing.T) {
 	testCases := map[string]struct {
 		files    map[string]string
 		expected error
 		contains string
 	}{
+		"method_on_non_record": {
+			files: map[string]string{
+				"main.tarn": `
+					x = 1
+					x::f()
+					0
+					`,
+			},
+			expected: shared.ErrNotRecord,
+		},
+		"method_missing": {
+			files: map[string]string{
+				"main.tarn": `
+					r record = [x number]
+					v r = {x = 1}
+					v::missing()
+					0
+					`,
+			},
+			expected: shared.ErrRecordNoMethod,
+		},
+		"method_on_field_name": {
+			files: map[string]string{
+				"main.tarn": `
+					r record = [x number]
+					v r = {x = 1}
+					v::x()
+					0
+					`,
+			},
+			expected: shared.ErrRecordNoMethod,
+		},
+		"method_receiver_not_record": {
+			files: map[string]string{
+				"main.tarn": `
+					f method<x number -> number> = [x]
+					0
+					`,
+			},
+			expected: shared.ErrMethodReceiverNotRecord,
+		},
+		"generic_method_type_mismatch": {
+			files: map[string]string{
+				"main.tarn": `
+					box record = [value number]
+					equal method<b box, expected *T, actual *T -> bool> = [expected == actual]
+					b box = {value = 1}
+					b::equal("a", 1)
+					0
+					`,
+			},
+			expected: shared.ErrTypeMismatch,
+		},
+		"method_generic": {
+			files: map[string]string{
+				"main.tarn": `
+					f method<x *T -> *T> = [x]
+					0
+					`,
+			},
+			expected: shared.ErrGenericMethod,
+		},
+		"method_duplicate": {
+			files: map[string]string{
+				"main.tarn": `
+					r record = [x number]
+					f method<v r -> number> = [1]
+					f method<v r -> number> = [2]
+					0
+					`,
+			},
+			expected: shared.ErrMethodDuplicate,
+		},
+		"method_field_conflict": {
+			files: map[string]string{
+				"main.tarn": `
+					r record = [x number]
+					x method<v r -> number> = [1]
+					0
+					`,
+			},
+			expected: shared.ErrMethodFieldConflict,
+		},
+		"method_private": {
+			files: map[string]string{
+				"main.tarn": "g = use \"./g.tarn\"\nb g.box = {value = 1}\nb::hidden()\n0",
+				"g.tarn": `
+					box public record = [value public number]
+					hidden method<b box -> number> = [b.value]
+					`,
+			},
+			expected: shared.ErrMethodNotPublic,
+		},
+		"method_mutable": {
+			files: map[string]string{
+				"main.tarn": `
+					r record = [x number]
+					f mutable method<v r -> number> = [1]
+					0
+					`,
+			},
+			expected: shared.ErrMethodMutable,
+		},
 		"operator_kind_mismatch": {
 			files: map[string]string{
 				"main.tarn": `
@@ -1249,9 +1498,9 @@ func Test_Execute_Stdout(t *testing.T) {
 			expected: 0,
 			stdout:   "one\ntwothree\n",
 		},
-		"println_returns_input": {
+		"println_returns_printed": {
 			source:   "sys = use \"../core/sys.tarn\"\n\"x\":sys.println():length()\n",
-			expected: 1,
+			expected: 2,
 			stdout:   "x\n",
 		},
 		"print_returns_input": {

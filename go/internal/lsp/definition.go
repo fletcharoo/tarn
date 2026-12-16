@@ -82,7 +82,7 @@ func findDefinition(currentPath, content string, pos LSPPosition, files map[stri
 		return locationAt(currentPath, index, best.position, len([]rune(label)))
 	}
 
-	if tokenIndex >= 1 && spans[tokenIndex-1].Token.Type == frontend.TokenType_Period {
+	if tokenIndex >= 1 && (spans[tokenIndex-1].Token.Type == frontend.TokenType_Period || spans[tokenIndex-1].Token.Type == frontend.TokenType_DoubleColon) {
 		var bestField *fieldDeclaration
 		bestFieldOffset := -1
 		for i := range syms.fields {
@@ -112,7 +112,7 @@ func findDefinition(currentPath, content string, pos LSPPosition, files map[stri
 	if companionPath, ok := companionModulePath(currentPath); ok {
 		companionContent := readFileContent(companionPath, files)
 		if companionContent != "" {
-			if tokenIndex >= 1 && spans[tokenIndex-1].Token.Type == frontend.TokenType_Period {
+			if tokenIndex >= 1 && (spans[tokenIndex-1].Token.Type == frontend.TokenType_Period || spans[tokenIndex-1].Token.Type == frontend.TokenType_DoubleColon) {
 				if location := findFieldDeclaration(companionPath, companionContent, label); location != nil {
 					return location
 				}
@@ -176,6 +176,11 @@ func findTopLevelDeclaration(absPath, content, label string) *LSPLocation {
 				found = true
 			}
 		case frontend.EnumDefinition:
+			if s.Label == label {
+				position = s.Position
+				found = true
+			}
+		case frontend.MethodDefinition:
 			if s.Label == label {
 				position = s.Position
 				found = true

@@ -184,6 +184,18 @@ func (c *symbolCollector) walk(expr frontend.Expr) {
 		}
 	case frontend.EnumDefinition:
 		c.declareType(e.Label, e.Position)
+	case frontend.MethodDefinition:
+		record := ""
+		if len(e.Annotation.Inputs) != 0 {
+			record = e.Annotation.Inputs[0].Type.Name
+		}
+		c.symbols.fields = append(c.symbols.fields, fieldDeclaration{
+			label:    e.Label,
+			position: e.Position,
+			record:   record,
+		})
+		c.symbols.declTypes[c.index.internalOffset(e.Position)] = "function"
+		c.walk(e.Body)
 	case frontend.UseModule:
 		c.updateOrDeclare(e.Label, e.Position, "namespace")
 	case frontend.Operation:
@@ -263,6 +275,11 @@ func (c *symbolCollector) walk(expr frontend.Expr) {
 		}
 	case frontend.Call:
 		c.walk(e.Target)
+		for _, arg := range e.Args {
+			c.walk(arg)
+		}
+	case frontend.MethodCall:
+		c.walk(e.Receiver)
 		for _, arg := range e.Args {
 			c.walk(arg)
 		}

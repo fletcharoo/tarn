@@ -45,6 +45,7 @@ const (
 	TokenType_Comma
 	TokenType_Period
 	TokenType_Colon
+	TokenType_DoubleColon
 	TokenType_Equal
 	TokenType_DoubleEqual
 	TokenType_NotEqual
@@ -128,6 +129,7 @@ var (
 		TokenType_Comma:                   "Comma",
 		TokenType_Period:                  "Period",
 		TokenType_Colon:                   "Colon",
+		TokenType_DoubleColon:             "DoubleColon",
 		TokenType_Equal:                   "Equal",
 		TokenType_DoubleEqual:             "DoubleEqual",
 		TokenType_NotEqual:                "NotEqual",
@@ -199,6 +201,7 @@ var (
 		",":   {Type: TokenType_Comma},
 		".":   {Type: TokenType_Period},
 		":":   {Type: TokenType_Colon},
+		"::":  {Type: TokenType_DoubleColon},
 		";":   {Type: TokenType_Semicolon},
 		"=":   {Type: TokenType_Equal},
 		"==":  {Type: TokenType_DoubleEqual},

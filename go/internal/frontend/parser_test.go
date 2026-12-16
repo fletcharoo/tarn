@@ -512,3 +512,68 @@ func Test_Parser_Lambda(t *testing.T) {
 		},
 	}, call.Args[0])
 }
+
+func Test_Parser_MethodCall(t *testing.T) {
+	block, err := Parse(NewLexer("l, tok = l::getTokenNumber()?"))
+	require.NoError(t, err)
+	require.Len(t, block.Expressions, 1)
+
+	destructure, ok := block.Expressions[0].(DestructureAssign)
+	require.True(t, ok)
+	require.Len(t, destructure.Targets, 2)
+	assert.Equal(t, "l", destructure.Targets[0].Label)
+	assert.Equal(t, "tok", destructure.Targets[1].Label)
+
+	propagate, ok := destructure.Value.(ErrorPropagate)
+	require.True(t, ok)
+	assert.Equal(t, shared.Position{Line: 1, Column: 29}, propagate.Position)
+
+	method, ok := propagate.Value.(MethodCall)
+	require.True(t, ok)
+	assert.Equal(t, shared.Position{Line: 1, Column: 10}, method.Position)
+	assert.Equal(t, VariableReturn{Position: shared.Position{Line: 1, Column: 10}, Label: "l"}, method.Receiver)
+	assert.Equal(t, "getTokenNumber", method.Method)
+	assert.Empty(t, method.Args)
+}
+
+func Test_Parser_MethodCallArgs(t *testing.T) {
+	block, err := Parse(NewLexer("l::add(1, 2)"))
+	require.NoError(t, err)
+	require.Len(t, block.Expressions, 1)
+
+	method, ok := block.Expressions[0].(MethodCall)
+	require.True(t, ok)
+	assert.Equal(t, "add", method.Method)
+	require.Len(t, method.Args, 2)
+	assert.Equal(t, NumberLiteral{Position: shared.Position{Line: 1, Column: 8}, Value: 1}, method.Args[0])
+	assert.Equal(t, NumberLiteral{Position: shared.Position{Line: 1, Column: 11}, Value: 2}, method.Args[1])
+}
+
+func Test_Parser_MethodCallRequiresNoWhitespaceBeforeParen(t *testing.T) {
+	_, err := Parse(NewLexer("l::getTokenNumber ()"))
+	require.ErrorIs(t, err, shared.ErrUnexpectedToken)
+
+	var positioned shared.PositionError
+	require.True(t, errors.As(err, &positioned))
+	assert.Equal(t, shared.Position{Line: 1, Column: 19}, positioned.Position)
+}
+
+func Test_Parser_MethodDefinition(t *testing.T) {
+	block, err := Parse(NewLexer("getTokenNumber public method<l mutable Lexer -> tuple<Lexer, Token> or error> = [l]"))
+	require.NoError(t, err)
+	require.Len(t, block.Expressions, 1)
+
+	method, ok := block.Expressions[0].(MethodDefinition)
+	require.True(t, ok)
+	assert.Equal(t, shared.Position{Line: 1, Column: 1}, method.Position)
+	assert.Equal(t, "getTokenNumber", method.Label)
+	assert.True(t, method.Public)
+	require.Len(t, method.Annotation.Inputs, 1)
+	assert.Equal(t, "l", method.Annotation.Inputs[0].Name)
+	assert.True(t, method.Annotation.Inputs[0].Mutable)
+	assert.Equal(t, TypeAnnotation{Name: "Lexer"}, method.Annotation.Inputs[0].Type)
+	require.Len(t, method.Annotation.Outputs, 1)
+	require.Len(t, method.Annotation.Outputs[0].Members, 2)
+	require.Len(t, method.Body.Expressions, 1)
+	assert.Equal(t, VariableReturn{Position: shared.Position{Line: 1, Column: 82}, Label: "l"}, method.Body.Expressions[0])
+}

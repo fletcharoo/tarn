@@ -4,7 +4,7 @@ shared = use "./shared.tarn"
 
 t mutable = test.new()
 
-t = test.run(t, "getChar", function<t mutable test.test -> test.test or error> [
+t = t::run("getChar", function<t mutable test.test -> test.test or error> [
     input = "hello world"
     expected = {"h", "e", "l", "l", "o", " ", "w", "o", "r", "l", "d"}
 
@@ -12,48 +12,48 @@ t = test.run(t, "getChar", function<t mutable test.test -> test.test or error> [
     r mutable string
 
     each i, v in expected [
-        l, r = getChar(l)?
-        t = test.isEqual(t, "char %(i)", v, r)
+        l, r = l::getChar()?
+        t = t::isEqual("char %(i)", v, r)
     ]
 
     # Check that if we call `test.getChar()` more times we get an EOF error
-    t = getChar(l):match [
+    t = l::getChar():match [
         err error (match err == shared.errEOF [
             true t
-            false test.fail(t, "unexpected error: %(err)")
+            false t::fail("unexpected error: %(err)")
         ])
-        _ test.fail(t, "expected error, got result")
+        _ t::fail("expected error, got result")
     ]
 
-    t = getChar(l):match [
+    t = l::getChar():match [
         err error (match err == shared.errEOF [
             true t
-            false test.fail(t, "unexpected error: %(err)")
+            false t::fail("unexpected error: %(err)")
         ])
-        _ test.fail(t, "expected error, got result")
+        _ t::fail("expected error, got result")
     ]
 
     t
 ])
 
-t = test.run(t, "peekChar", function<t mutable test.test -> test.test or error> [
+t = t::run("peekChar", function<t mutable test.test -> test.test or error> [
     input = "hello world"
     expected = "h"
 
     l mutable = new(input)
     r mutable string
 
-    l, r = peekChar(l)?
-    t = test.isEqual(t, "1", expected, r)
-    l, r = peekChar(l)?
-    t = test.isEqual(t, "2", expected, r)
-    l, r = peekChar(l)?
-    t = test.isEqual(t, "3", expected, r)
+    l, r = l::peekChar()?
+    t = t::isEqual("1", expected, r)
+    l, r = l::peekChar()?
+    t = t::isEqual("2", expected, r)
+    l, r = l::peekChar()?
+    t = t::isEqual("3", expected, r)
 
     t
 ])
 
-t = test.run(t, "getTokenNumber", function<t mutable test.test -> test.test or error> [
+t = t::run("getTokenNumber", function<t mutable test.test -> test.test or error> [
     testCase record = [
         input string
         expected Token
@@ -76,17 +76,17 @@ t = test.run(t, "getTokenNumber", function<t mutable test.test -> test.test or e
     }
 
     each name, case in testCases [
-        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+        t = t::run(name, function<t mutable test.test -> test.test or error> [
             l mutable = new(case.input)
-            l, actual = getTokenNumber(l)?
-            t = test.isEqual(t, "equal", case.expected, actual)
+            l, actual = l::getTokenNumber()?
+            t = t::isEqual("equal", case.expected, actual)
         ])
     ]
     
     t
 ])
 
-t = test.run(t, "getTokenNumber_error", function<t mutable test.test -> test.test or error> [
+t = t::run("getTokenNumber_error", function<t mutable test.test -> test.test or error> [
     testCase record = [
         input string
         expected error
@@ -99,13 +99,13 @@ t = test.run(t, "getTokenNumber_error", function<t mutable test.test -> test.tes
     }
 
     each name, case in testCases [
-        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+        t = t::run(name, function<t mutable test.test -> test.test or error> [
             l mutable = new(case.input)
-            getTokenNumber(l):match [
+            l::getTokenNumber():match [
                 err error (
-                    t = test.isEqual(t, "err", case.expected, err)
+                    t = t::isEqual("err", case.expected, err)
                 )
-                _ (t = test.fail(t, "expected error, got result"))
+                _ (t = t::fail("expected error, got result"))
             ]
         ])
     ]
@@ -113,7 +113,7 @@ t = test.run(t, "getTokenNumber_error", function<t mutable test.test -> test.tes
     t
 ])
 
-t = test.run(t, "getTokenString", function<t mutable test.test -> test.test or error> [
+t = t::run("getTokenString", function<t mutable test.test -> test.test or error> [
     testCase record = [
         input string
         expected Token
@@ -136,17 +136,17 @@ t = test.run(t, "getTokenString", function<t mutable test.test -> test.test or e
     }
 
     each name, case in testCases [
-        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+        t = t::run(name, function<t mutable test.test -> test.test or error> [
             l mutable = new(case.input)
-            l, actual = getTokenString(l)?
-            t = test.isEqual(t, "equal", case.expected, actual)
+            l, actual = l::getTokenString()?
+            t = t::isEqual("equal", case.expected, actual)
         ])
     ]
     
     t
 ])
 
-t = test.run(t, "getTokenString_error", function<t mutable test.test -> test.test or error> [
+t = t::run("getTokenString_error", function<t mutable test.test -> test.test or error> [
     testCase record = [
         input string
         expected error
@@ -159,13 +159,13 @@ t = test.run(t, "getTokenString_error", function<t mutable test.test -> test.tes
     }
 
     each name, case in testCases [
-        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+        t = t::run(name, function<t mutable test.test -> test.test or error> [
             l mutable = new(case.input)
-            getTokenString(l):match [
+            l::getTokenString():match [
                 err error (
-                    t = test.isEqual(t, "err", case.expected, err)
+                    t = t::isEqual("err", case.expected, err)
                 )
-                _ (t = test.fail(t, "expected error, got result"))
+                _ (t = t::fail("expected error, got result"))
             ]
         ])
     ]
@@ -173,7 +173,7 @@ t = test.run(t, "getTokenString_error", function<t mutable test.test -> test.tes
     t
 ])
 
-t = test.run(t, "getTokenLabel", function<t mutable test.test -> test.test or error> [
+t = t::run("getTokenLabel", function<t mutable test.test -> test.test or error> [
     testCase record = [
         input string
         expected Token
@@ -203,17 +203,17 @@ t = test.run(t, "getTokenLabel", function<t mutable test.test -> test.test or er
     }
 
     each name, case in testCases [
-        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+        t = t::run(name, function<t mutable test.test -> test.test or error> [
             l mutable = new(case.input)
-            l, actual = getTokenLabel(l)?
-            t = test.isEqual(t, "equal", case.expected, actual)
+            l, actual = l::getTokenLabel()?
+            t = t::isEqual("equal", case.expected, actual)
         ])
     ]
     
     t
 ])
 
-t = test.run(t, "getTokenString_error", function<t mutable test.test -> test.test or error> [
+t = t::run("getTokenString_error", function<t mutable test.test -> test.test or error> [
     testCase record = [
         input string
         expected list<Token>
@@ -306,11 +306,11 @@ t = test.run(t, "getTokenString_error", function<t mutable test.test -> test.tes
     }
 
     each name, case in testCases [
-        t = test.run(t, name, function<t mutable test.test -> test.test or error> [
+        t = t::run(name, function<t mutable test.test -> test.test or error> [
             l mutable = new(case.input)
             each i, expected in case.expected [
-                l, actual = getToken(l)?
-                t = test.isEqual(t, "%(i)", expected, actual)
+                l, actual = l::getToken()?
+                t = t::isEqual("%(i)", expected, actual)
             ]
 
             t
@@ -320,6 +320,6 @@ t = test.run(t, "getTokenString_error", function<t mutable test.test -> test.tes
     t
 ])
 
-test.results(t)
+t::results()
 
 0

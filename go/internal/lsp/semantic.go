@@ -92,16 +92,16 @@ func semanticTokensWithCompanion(content, companion string) []int {
 			frontend.TokenType_ForwardSlashEqual, frontend.TokenType_DoubleForwardSlashEqual,
 			frontend.TokenType_PercentEqual, frontend.TokenType_DoublePercentEqual,
 			frontend.TokenType_ConcatEqual, frontend.TokenType_DoublePlus,
-			frontend.TokenType_DoubleHyphen:
+			frontend.TokenType_DoubleHyphen, frontend.TokenType_DoubleColon:
 			typeName = "operator"
 		case frontend.TokenType_Label:
 			if declared, ok := syms.declTypes[span.Start]; ok {
 				typeName = declared
 			} else if syms.typeNames[tok.Value] || builtinTypeNames[tok.Value] {
 				typeName = "type"
-			} else if tok.Value == "none" {
+			} else if tok.Value == "none" || tok.Value == "method" {
 				typeName = "keyword"
-			} else if i > 0 && spans[i-1].Token.Type == frontend.TokenType_Period {
+			} else if i > 0 && (spans[i-1].Token.Type == frontend.TokenType_Period || spans[i-1].Token.Type == frontend.TokenType_DoubleColon) {
 				typeName = "property"
 			} else if i+1 < len(spans) && spans[i+1].Token.Type == frontend.TokenType_OpenParan {
 				typeName = "function"

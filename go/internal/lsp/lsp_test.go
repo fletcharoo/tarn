@@ -119,6 +119,15 @@ func TestFindDefinition(t *testing.T) {
 	assert.Nil(t, findDefinition(mainPath, mainContent, LSPPosition{Line: 0, Character: 4}, files))
 }
 
+func TestFindDefinitionMethodField(t *testing.T) {
+	content := "box record = [\n\tvalue number\n]\nadd method<b box -> number> = [b.value]\nb box = {value = 1}\nb::add()\n"
+	mainPath := filepath.Join(t.TempDir(), "main.tarn")
+
+	location := findDefinition(mainPath, content, LSPPosition{Line: 5, Character: 4}, map[string]string{})
+	require.NotNil(t, location)
+	assert.Equal(t, 3, location.Range.Start.Line)
+}
+
 func TestServerLifecycle(t *testing.T) {
 	folder := t.TempDir()
 	mainPath := filepath.Join(folder, "main.tarn")

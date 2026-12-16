@@ -112,6 +112,9 @@ func stripModulePublic(expressions []Expr) []Expr {
 		case EnumDefinition:
 			declaration.Public = false
 			stripped[i] = declaration
+		case MethodDefinition:
+			declaration.Public = false
+			stripped[i] = declaration
 		default:
 			stripped[i] = expression
 		}

@@ -32,6 +32,8 @@ const (
 	ExprType_FieldSet
 	ExprType_RecordWith
 	ExprType_Call
+	ExprType_MethodCall
+	ExprType_MethodDefinition
 	ExprType_Not
 	ExprType_DestructureAssign
 	ExprType_ErrorPropagate
@@ -75,6 +77,8 @@ func (FieldAccess) Type() int       { return ExprType_FieldAccess }
 func (FieldSet) Type() int          { return ExprType_FieldSet }
 func (RecordWith) Type() int        { return ExprType_RecordWith }
 func (Call) Type() int              { return ExprType_Call }
+func (MethodCall) Type() int        { return ExprType_MethodCall }
+func (MethodDefinition) Type() int  { return ExprType_MethodDefinition }
 func (Not) Type() int               { return ExprType_Not }
 func (DestructureAssign) Type() int { return ExprType_DestructureAssign }
 func (ErrorPropagate) Type() int    { return ExprType_ErrorPropagate }
@@ -208,6 +212,21 @@ type Call struct {
 	shared.Position
 	Target Expr
 	Args   []Expr
+}
+
+type MethodCall struct {
+	shared.Position
+	Receiver Expr
+	Method   string
+	Args     []Expr
+}
+
+type MethodDefinition struct {
+	shared.Position
+	Label      string
+	Public     bool
+	Annotation TypeAnnotation
+	Body       BlockDefer
 }
 
 type ListLiteral struct {

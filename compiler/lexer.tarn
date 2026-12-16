@@ -53,26 +53,26 @@ new public function<input string -> Lexer> = [
     }
 ]
 
-checkInBounds function<l Lexer -> none or error> = [
+checkInBounds method<l Lexer -> none or error> = [
     match [
         l.index >= length(l.input) shared.errEOF
         _ none
     ]
 ]
 
-getChar function<l mutable Lexer -> tuple<Lexer, string> or error> = [
-    checkInBounds(l)?
+getChar method<l mutable Lexer -> tuple<Lexer, string> or error> = [
+    l::checkInBounds()?
     r = l.input.(l.index)
     l.index++
     (l, r)
 ]
 
-peekChar function<l mutable Lexer -> tuple<Lexer, string> or error> = [
-    checkInBounds(l)?
+peekChar method<l mutable Lexer -> tuple<Lexer, string> or error> = [
+    l::checkInBounds()?
     (l, l.input.(l.index))
-]
+] 
 
-getTokenNumber function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
+getTokenNumber method<l mutable Lexer -> tuple<Lexer, Token> or error> = [
     tok mutable Token = {
         type = TokenType.NumberLiteral
     }
@@ -81,7 +81,7 @@ getTokenNumber function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
     hasDecimal mutable = false
 
     while true [
-        l, r = peekChar(l):match [
+        l, r = l::peekChar():match [
             err error (
                 match [
                     err == shared.errEOF break
@@ -116,7 +116,7 @@ getTokenNumber function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
     (l, tok)
 ]
 
-getTokenString function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
+getTokenString method<l mutable Lexer -> tuple<Lexer, Token> or error> = [
     tok mutable Token = {
         type = TokenType.StringLiteral
     }
@@ -124,7 +124,7 @@ getTokenString function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
     r mutable string
 
     while true [
-        l, r = peekChar(l):match [
+        l, r = l::peekChar():match [
             err error (
                 match [
                     err == shared.errEOF (
@@ -153,7 +153,7 @@ getTokenString function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
     (l, tok)
 ]
 
-getTokenLabel function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
+getTokenLabel method<l mutable Lexer -> tuple<Lexer, Token> or error> = [
     tok mutable Token = {
         type = TokenType.LabelLiteral
     }
@@ -161,7 +161,7 @@ getTokenLabel function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
     r mutable string
 
     while true [
-        l, r = peekChar(l):match [
+        l, r = l::peekChar():match [
             err error (
                 match [
                     err == shared.errEOF break
@@ -185,11 +185,11 @@ getTokenLabel function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
     (l, tok)
 ]
 
-getToken public function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
+getToken public method<l mutable Lexer -> tuple<Lexer, Token> or error> = [
     tok mutable Token
     
     while true [
-        l, r = peekChar(l):match [
+        l, r = l::peekChar():match [
             err error (
                 match [
                     err == shared.errEOF (
@@ -209,28 +209,28 @@ getToken public function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
                 l.index++
             )
             unicode.isNumber(r) (
-                l, tok = getTokenNumber(l)?
+                l, tok = l::getTokenNumber()?
                 break
             )
             r == "\"" (
                 l.index++
-                l, tok = getTokenString(l)?
+                l, tok = l::getTokenString()?
                 break
             )
             r == "@" (
                 l.index++
-                l, tok = getTokenLabel(l)?
+                l, tok = l::getTokenLabel()?
                 tok.type = TokenType.BlockLabel
                 break
             )
             r == "%" (
                 l.index++
-                l, tok = getTokenLabel(l)?
+                l, tok = l::getTokenLabel()?
                 tok.type = TokenType.RegisterLabel
                 break
             )
             unicode.isLetter(r) (
-                l, tok = getTokenLabel(l)?
+                l, tok = l::getTokenLabel()?
 
                 tok = match tokenKeywords.(tok.value) [
                     ktok Token ktok

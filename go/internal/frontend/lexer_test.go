@@ -172,3 +172,17 @@ func Test_Lexer_Position(t *testing.T) {
 		})
 	}
 }
+
+func Test_Lexer_DoubleColon(t *testing.T) {
+	input := "l::getTokenNumber()"
+	expected := []string{
+		"1:1 Label",
+		"1:2 DoubleColon",
+		"1:4 Label",
+		"1:18 OpenParan",
+		"1:19 CloseParan",
+		"1:20 EOF",
+	}
+
+	assert.Equal(t, expected, tokenPositions(t, input))
+}

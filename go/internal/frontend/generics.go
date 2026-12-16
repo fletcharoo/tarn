@@ -265,6 +265,132 @@ func (c *Compiler) compileGenericCallParts(b *blockBuilder, generic *genericFunc
 	return b.readGenericInstance(generic, instance), argReg, functionKind, nil
 }
 
+func (c *Compiler) bindGenericValue(b *blockBuilder, generic *genericFunction, valueReg int, paramAnnotation TypeAnnotation, bindings map[string]ir.KindInfo) (int, error) {
+	if len(generic.view.unboundTypeVars(paramAnnotation, bindings)) == 0 {
+		kind, err := generic.view.resolveTypeWith(paramAnnotation, bindings)
+		if err != nil {
+			return 0, err
+		}
+		return b.convertToKind(kind, valueReg)
+	}
+
+	if b.isNever(valueReg) {
+		return valueReg, nil
+	}
+
+	if err := unifyTypeVars(paramAnnotation, b.getRegisterKind(valueReg), bindings); err != nil {
+		return 0, err
+	}
+
+	if unbound := generic.view.unboundTypeVars(paramAnnotation, bindings); len(unbound) != 0 {
+		return 0, fmt.Errorf("%w: %s", shared.ErrCannotInferTypeVar, strings.Join(unbound, ", "))
+	}
+
+	kind, err := generic.view.resolveTypeWith(paramAnnotation, bindings)
+	if err != nil {
+		return 0, err
+	}
+	return b.convertToKind(kind, valueReg)
+}
+
+func (c *Compiler) compileGenericMethodCallParts(b *blockBuilder, generic *genericFunction, receiverReg int, args []Expr, expectedKind ir.KindInfo) (int, int, ir.KindInfo, error) {
+	bindings := map[string]ir.KindInfo{}
+	inputs := generic.annotation.Inputs
+	total := len(args) + 1
+
+	var argReg int
+	switch {
+	case total == 1:
+		paramAnnotation := inputs[0].Type
+		if len(inputs) > 1 {
+			paramAnnotation = TypeAnnotation{Name: "tuple", Params: inputTypes(inputs)}
+		}
+
+		reg, err := c.bindGenericValue(b, generic, receiverReg, paramAnnotation, bindings)
+		if err != nil {
+			return 0, 0, ir.KindInfo{}, fmt.Errorf("%w: call arg", err)
+		}
+		argReg = reg
+	case total == len(inputs):
+		argRegs := make([]int, total)
+		receiverArg, err := c.bindGenericValue(b, generic, receiverReg, inputs[0].Type, bindings)
+		if err != nil {
+			return 0, 0, ir.KindInfo{}, fmt.Errorf("%w: call arg", err)
+		}
+		argRegs[0] = receiverArg
+		unreachable := b.isNever(receiverArg)
+		for i, arg := range args {
+			var reg int
+			var err error
+			if unreachable {
+				b.dead++
+				reg, err = c.compileGenericArg(b, generic, arg, inputs[i+1].Type, bindings)
+				b.dead--
+			} else {
+				reg, err = c.compileGenericArg(b, generic, arg, inputs[i+1].Type, bindings)
+			}
+			if err != nil {
+				return 0, 0, ir.KindInfo{}, fmt.Errorf("%w: call arg %d", err, i+1)
+			}
+			argRegs[i+1] = reg
+			if !unreachable && b.isNever(reg) {
+				unreachable = true
+			}
+		}
+
+		if unreachable {
+			for _, reg := range argRegs {
+				b.consumeInFlight(reg)
+			}
+			argReg = b.declareNever(ir.MakeKindNone())
+			break
+		}
+
+		paramKind, err := generic.view.resolveTypeWith(TypeAnnotation{Name: "tuple", Params: inputTypes(inputs)}, bindings)
+		if err != nil {
+			return 0, 0, ir.KindInfo{}, err
+		}
+		argReg = b.emitTuple(paramKind, argRegs)
+	default:
+		return 0, 0, ir.KindInfo{}, fmt.Errorf("%w: got %d", shared.ErrCallArgCount, total)
+	}
+
+	if argReg != -1 && b.isNever(argReg) {
+		functionKind := ir.MakeKindFunction([]ir.KindInfo{deadGenericResultKind(generic, bindings, expectedKind)})
+		return b.declareNever(functionKind), argReg, functionKind, nil
+	}
+
+	if len(generic.view.unboundTypeVars(generic.annotation, bindings)) != 0 && (expectedKind.KindType != ir.Kind_Undefined || isKindTypeVar(expectedKind)) {
+		outputAnnotation := generic.annotation.Outputs[0]
+		if len(generic.annotation.Outputs) > 1 {
+			outputAnnotation = TypeAnnotation{Name: "tuple", Params: generic.annotation.Outputs}
+		}
+		if err := unifyTypeVars(outputAnnotation, expectedKind, bindings); err != nil {
+			return 0, 0, ir.KindInfo{}, err
+		}
+	}
+
+	if unbound := generic.view.unboundTypeVars(generic.annotation, bindings); len(unbound) != 0 {
+		return 0, 0, ir.KindInfo{}, fmt.Errorf("%w: %s in %s", shared.ErrCannotInferTypeVar, strings.Join(unbound, ", "), generic.label)
+	}
+
+	functionKind, err := generic.view.resolveTypeWith(generic.annotation, bindings)
+	if err != nil {
+		return 0, 0, ir.KindInfo{}, err
+	}
+
+	if c.checking > 0 {
+		return b.declareRegister(ir.Value{Kind: functionKind}), argReg, functionKind, nil
+	}
+
+	instance, err := c.instantiateGeneric(generic, bindings, functionKind)
+	if err != nil {
+		return 0, 0, ir.KindInfo{}, err
+	}
+
+	return b.readGenericInstance(generic, instance), argReg, functionKind, nil
+}
+
 // deadGenericResultKind is the result kind of a generic call that never runs: whatever the
 // argument bindings or the expected result kind already settle, else none.
 func deadGenericResultKind(generic *genericFunction, bindings map[string]ir.KindInfo, expectedKind ir.KindInfo) ir.KindInfo {

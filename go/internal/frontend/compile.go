@@ -182,6 +182,9 @@ func (c *Compiler) compileModuleStatement(b *blockBuilder, statement Expr, modul
 		s.Public = false
 		_, err := c.compileExpr(b, s)
 		return err
+	case MethodDefinition:
+		_, err := c.compileMethodDefinition(b, s, true)
+		return err
 	case DestructureAssign:
 		for _, target := range s.Targets {
 			if _, ok := b.lookupVariable(target.Label); ok {
@@ -208,6 +211,15 @@ func ResolveType(t TypeAnnotation) (ir.KindInfo, error) {
 type typeInfo struct {
 	kind            ir.KindInfo
 	defaultRegister int
+	methods         map[string]methodInfo
+}
+
+type methodInfo struct {
+	kind      ir.KindInfo
+	register  int
+	declaring *blockBuilder
+	public    bool
+	generic   *genericFunction
 }
 
 type blockBuilder struct {
@@ -267,17 +279,80 @@ func (b *blockBuilder) popScope() {
 	b.hoistedRecords = b.hoistedRecords[:len(b.hoistedRecords)-1]
 }
 
-func (b *blockBuilder) lookupType(label string) (ir.KindInfo, bool) {
+func (b *blockBuilder) lookupTypeInfo(label string) (typeInfo, bool) {
 	for i := len(b.typeScopes) - 1; i >= 0; i-- {
 		if info, ok := b.typeScopes[i][label]; ok {
-			return info.kind, true
+			return info, true
 		}
 	}
 
 	if b.parent == nil {
-		return ir.KindInfo{}, false
+		return typeInfo{}, false
 	}
-	return b.parent.lookupType(label)
+	return b.parent.lookupTypeInfo(label)
+}
+
+func (b *blockBuilder) lookupType(label string) (ir.KindInfo, bool) {
+	info, ok := b.lookupTypeInfo(label)
+	return info.kind, ok
+}
+
+func (b *blockBuilder) recordTypeInfo(kind ir.KindInfo) (typeInfo, bool) {
+	if kind.KindType != ir.Kind_Record {
+		return typeInfo{}, false
+	}
+
+	if info, ok := b.lookupTypeInfo(kind.KindName); ok && ir.IsSameKind(info.kind, kind) {
+		return info, true
+	}
+
+	if kind.Module != "" {
+		if compiler := b.root().compiler; compiler != nil {
+			if module, ok := compiler.modules[kind.Module]; ok {
+				if info, ok := module.types[kind.KindName]; ok && ir.IsSameKind(info.kind, kind) {
+					return info, true
+				}
+			}
+		}
+	}
+
+	return typeInfo{}, false
+}
+
+func (b *blockBuilder) lookupMethod(receiverKind ir.KindInfo, name string) (methodInfo, error) {
+	if receiverKind.KindType != ir.Kind_Record {
+		return methodInfo{}, shared.ErrNotRecord
+	}
+
+	info, ok := b.recordTypeInfo(receiverKind)
+	if !ok {
+		return methodInfo{}, fmt.Errorf("%w: %s", shared.ErrRecordNoMethod, name)
+	}
+
+	method, ok := info.methods[name]
+	if !ok {
+		return methodInfo{}, fmt.Errorf("%w: %s", shared.ErrRecordNoMethod, name)
+	}
+	if !method.public && receiverKind.Module != b.currentModule() {
+		return methodInfo{}, fmt.Errorf("%w: %s", shared.ErrMethodNotPublic, name)
+	}
+
+	return method, nil
+}
+
+func (b *blockBuilder) readMethodFunction(method methodInfo) int {
+	depth := 0
+	for builder := b; builder != nil && builder != method.declaring && builder.origin != method.declaring; builder = builder.parent {
+		depth++
+	}
+
+	if depth == 0 {
+		return method.register
+	}
+
+	localReg := b.declareRegister(ir.Value{Kind: method.kind})
+	b.addInstruction(ir.MakeInstructionOuterGet(localReg, depth, method.register))
+	return localReg
 }
 
 func (b *blockBuilder) lookupRecordDefault(kind ir.KindInfo) (int, bool) {
@@ -833,6 +908,11 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err er
 			return 0, fmt.Errorf("%w: %s", shared.ErrPublicNotModuleTopLevel, e.Label)
 		}
 		return 0, b.defineEnum(e)
+	case MethodDefinition:
+		if e.Public {
+			return 0, fmt.Errorf("%w: %s", shared.ErrPublicNotModuleTopLevel, e.Label)
+		}
+		return c.compileMethodDefinition(b, e, false)
 	case UseModule:
 		return 0, fmt.Errorf("%w: %s", shared.ErrUseNotTopOfFile, e.Label)
 	case RecordLiteral:
@@ -847,6 +927,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err er
 		return c.compileLambda(b, e)
 	case Call:
 		return c.compileCall(b, e, ir.KindInfo{})
+	case MethodCall:
+		return c.compileMethodCall(b, e, ir.KindInfo{})
 	case DestructureAssign:
 		return c.compileDestructureAssign(b, e)
 	case ErrorPropagate:
@@ -1197,7 +1279,7 @@ func (b *blockBuilder) declareParams(inputs []FunctionInput, paramReg int) error
 
 func isTypeDefinition(expr Expr) bool {
 	switch expr.(type) {
-	case RecordDefinition, EnumDefinition:
+	case RecordDefinition, EnumDefinition, MethodDefinition:
 		return true
 	}
 	return false
@@ -1456,6 +1538,204 @@ func (c *Compiler) compileBuiltinArg(b *blockBuilder, call Call) (int, error) {
 	}
 
 	return c.compileExpr(b, call.Args[0])
+}
+
+func (c *Compiler) compileMethodCall(b *blockBuilder, call MethodCall, expectedKind ir.KindInfo) (int, error) {
+	receiverReg, err := c.compileExpr(b, call.Receiver)
+	if err != nil {
+		return 0, err
+	}
+
+	if b.isNever(receiverReg) {
+		for _, arg := range call.Args {
+			if _, err := c.compileDeadExpr(b, arg); err != nil {
+				return 0, err
+			}
+		}
+		return b.declareNever(ir.MakeKindNone()), nil
+	}
+
+	method, err := b.lookupMethod(b.getRegisterKind(receiverReg), call.Method)
+	if err != nil {
+		return 0, err
+	}
+
+	var functionReg, argReg int
+	var functionKind ir.KindInfo
+	if method.generic != nil {
+		functionReg, argReg, functionKind, err = c.compileGenericMethodCallParts(b, method.generic, receiverReg, call.Args, expectedKind)
+		if err != nil {
+			return 0, err
+		}
+	} else {
+		functionReg = b.readMethodFunction(method)
+		argReg, err = c.compileMethodCallArg(b, receiverReg, call.Args, method.kind)
+		if err != nil {
+			return 0, err
+		}
+		functionKind = method.kind
+	}
+
+	resultKind := functionKind.Params[len(functionKind.Params)-1]
+	if b.isNever(functionReg) || (argReg != -1 && b.isNever(argReg)) {
+		b.consumeInFlight(argReg)
+		return b.declareNever(resultKind), nil
+	}
+
+	b.consumeInFlight(argReg)
+	resultReg := b.declareRegister(ir.Value{Kind: resultKind})
+	b.addInstruction(ir.MakeInstructionCall(resultReg, functionReg, argReg))
+	b.markInFlight(resultReg)
+	return resultReg, nil
+}
+
+func (c *Compiler) compileMethodDefinition(b *blockBuilder, method MethodDefinition, moduleTop bool) (int, error) {
+	if method.Public && !moduleTop {
+		return 0, fmt.Errorf("%w: %s", shared.ErrPublicNotModuleTopLevel, method.Label)
+	}
+	if len(b.typeVars) != 0 {
+		return 0, fmt.Errorf("%w: %s", shared.ErrGenericMethod, method.Label)
+	}
+
+	if len(method.Annotation.Inputs) == 0 {
+		return 0, fmt.Errorf("%w: %s", shared.ErrMethodReceiverNotRecord, method.Label)
+	}
+
+	var receiverHasTypeVar bool
+	collectTypeVars(method.Annotation.Inputs[0].Type, func(string) { receiverHasTypeVar = true })
+	if receiverHasTypeVar {
+		return 0, fmt.Errorf("%w: %s", shared.ErrGenericMethod, method.Label)
+	}
+
+	receiverKind, err := b.resolveType(method.Annotation.Inputs[0].Type)
+	if err != nil {
+		return 0, err
+	}
+	if receiverKind.KindType != ir.Kind_Record {
+		return 0, fmt.Errorf("%w: %s", shared.ErrMethodReceiverNotRecord, method.Label)
+	}
+
+	info, ok := b.typeScopes[len(b.typeScopes)-1][receiverKind.KindName]
+	if !ok || !ir.IsSameKind(info.kind, receiverKind) {
+		return 0, fmt.Errorf("%w: %s", shared.ErrMethodReceiverNotRecord, method.Label)
+	}
+	if ir.RecordFieldIndex(receiverKind, method.Label) != -1 {
+		return 0, fmt.Errorf("%w: %s.%s", shared.ErrMethodFieldConflict, receiverKind.KindName, method.Label)
+	}
+	if info.methods == nil {
+		info.methods = map[string]methodInfo{}
+	}
+	if _, exists := info.methods[method.Label]; exists {
+		return 0, fmt.Errorf("%w: %s.%s", shared.ErrMethodDuplicate, receiverKind.KindName, method.Label)
+	}
+
+	typeVarNames := b.unboundTypeVars(method.Annotation, nil)
+	if len(typeVarNames) != 0 {
+		generic := &genericFunction{
+			label:        method.Label,
+			annotation:   method.Annotation,
+			body:         method.Body,
+			declaring:    b,
+			imports:      c.imports,
+			module:       c.currentModule,
+			typeVarNames: typeVarNames,
+			firstErrorID: c.nextErrorID,
+		}
+		info.methods[method.Label] = methodInfo{
+			declaring: b,
+			public:    method.Public,
+			generic:   generic,
+		}
+		b.typeScopes[len(b.typeScopes)-1][receiverKind.KindName] = info
+		generic.view = b.snapshot()
+
+		if err := c.checkGenericFunction(generic); err != nil {
+			return 0, fmt.Errorf("%w: method %s", err, method.Label)
+		}
+		return b.declareRegister(ir.MakeValueNone()), nil
+	}
+
+	kind, err := b.resolveType(method.Annotation)
+	if err != nil {
+		return 0, err
+	}
+
+	functionReg := b.declareRegister(ir.Value{Kind: kind})
+	info.methods[method.Label] = methodInfo{
+		kind:      kind,
+		register:  functionReg,
+		declaring: b,
+		public:    method.Public,
+	}
+	b.typeScopes[len(b.typeScopes)-1][receiverKind.KindName] = info
+
+	blockID, err := c.compileFunctionBlock(b, method.Annotation, kind, method.Body, nil)
+	if err != nil {
+		return 0, fmt.Errorf("%w: method %s", err, method.Label)
+	}
+	b.addInstruction(ir.MakeInstructionFunctionNew(functionReg, blockID))
+	return functionReg, nil
+}
+
+func (c *Compiler) compileMethodCallArg(b *blockBuilder, receiverReg int, args []Expr, functionKind ir.KindInfo) (int, error) {
+	total := len(args) + 1
+	if len(functionKind.Params) == 1 {
+		return 0, fmt.Errorf("%w: expected 0, got %d", shared.ErrCallArgCount, total)
+	}
+
+	paramKind := functionKind.Params[0]
+	if total == 1 {
+		argReg, err := b.convertToKind(paramKind, receiverReg)
+		if err != nil {
+			return 0, fmt.Errorf("%w: call arg", err)
+		}
+		return argReg, nil
+	}
+
+	if paramKind.KindType != ir.Kind_Tuple || len(paramKind.Params) != total {
+		return 0, fmt.Errorf("%w: got %d", shared.ErrCallArgCount, total)
+	}
+
+	tupleReg := b.declareRegister(ir.Value{Kind: paramKind})
+	b.addInstruction(ir.MakeInstructionTupleNew(tupleReg))
+	argRegs := make([]int, total)
+	receiverArg, err := b.convertToKind(paramKind.Params[0], receiverReg)
+	if err != nil {
+		return 0, fmt.Errorf("%w: call arg", err)
+	}
+	argRegs[0] = receiverArg
+	indexReg := b.declareRegister(ir.MakeValueNumber(0))
+	b.addInstruction(ir.MakeInstructionTupleSet(tupleReg, indexReg, receiverArg))
+	unreachable := b.isNever(receiverArg)
+	for i, arg := range args {
+		var valueReg int
+		var err error
+		if unreachable {
+			valueReg, err = c.compileDeadValueAs(b, arg, paramKind.Params[i+1])
+		} else {
+			valueReg, err = c.compileValueAs(b, arg, paramKind.Params[i+1])
+		}
+		if err != nil {
+			return 0, fmt.Errorf("%w: call arg %d", err, i+1)
+		}
+		argRegs[i+1] = valueReg
+		if !unreachable && b.isNever(valueReg) {
+			unreachable = true
+		}
+
+		indexReg := b.declareRegister(ir.MakeValueNumber(float64(i + 1)))
+		b.addInstruction(ir.MakeInstructionTupleSet(tupleReg, indexReg, valueReg))
+	}
+	if unreachable {
+		b.markNever(tupleReg)
+		for _, argReg := range argRegs {
+			b.consumeInFlight(argReg)
+		}
+		return tupleReg, nil
+	}
+	b.transferInFlight(argRegs, tupleReg)
+
+	return tupleReg, nil
 }
 
 func (c *Compiler) compileCall(b *blockBuilder, call Call, expectedKind ir.KindInfo) (int, error) {
@@ -1880,6 +2160,10 @@ func (c *Compiler) compileExprFor(b *blockBuilder, expr Expr, kind ir.KindInfo) 
 
 	if call, ok := expr.(Call); ok {
 		return c.compileCall(b, call, kind)
+	}
+
+	if call, ok := expr.(MethodCall); ok {
+		return c.compileMethodCall(b, call, kind)
 	}
 
 	return c.compileExpr(b, expr)
@@ -2358,7 +2642,7 @@ func (b *blockBuilder) hoistTypeKinds(exprs []Expr) error {
 		}
 
 		labels = append(labels, label)
-		b.declareType(label, typeInfo{kind: kind})
+		b.declareType(label, typeInfo{kind: kind, methods: map[string]methodInfo{}})
 	}
 
 	recordFields := make([][]ir.KindInfo, len(records))
@@ -2368,7 +2652,11 @@ func (b *blockBuilder) hoistTypeKinds(exprs []Expr) error {
 			return err
 		}
 		recordFields[i] = fields
-		b.declareType(definition.Label, typeInfo{kind: b.makeRecordKind(definition.Label, fields)})
+		methods := map[string]methodInfo{}
+		if existing, ok := pendingTypes[definition.Label]; ok && existing.methods != nil {
+			methods = existing.methods
+		}
+		b.declareType(definition.Label, typeInfo{kind: b.makeRecordKind(definition.Label, fields), methods: methods})
 	}
 
 	for i, definition := range records {
@@ -2438,9 +2726,14 @@ func (c *Compiler) defineRecord(b *blockBuilder, definition RecordDefinition) (i
 		b.addInstruction(ir.MakeInstructionRecordSet(defaultReg, fieldIndex, valueReg))
 	}
 
+	methods := map[string]methodInfo{}
+	if existing, ok := b.typeScopes[len(b.typeScopes)-1][definition.Label]; ok && existing.methods != nil {
+		methods = existing.methods
+	}
 	b.declareType(definition.Label, typeInfo{
 		kind:            recordKind,
 		defaultRegister: defaultReg,
+		methods:         methods,
 	})
 	if unreachable {
 		return b.declareNever(recordKind), nil
