@@ -1,6 +1,6 @@
 # Makefile
 
-.PHONY: help test test/go com build/cli build/go/cli build/go/lsp
+.PHONY: help test test/go com build/cli build/go build/go/cli build/go/lsp
 
 ifeq (com,$(firstword $(MAKECMDGOALS)))
 export COM_MSG := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
@@ -29,6 +29,8 @@ build/cli: ## Build the tarn CLI from compiler/ into bin/ (needs go/bin/tarn).
 	@test -x go/bin/tarn || { echo 'error: go/bin/tarn not found. run: make build/go/cli'; exit 1; }
 	@mkdir -p bin
 	go/bin/tarn build compiler/main.tarn -o bin/tarn
+
+build/go: build/go/cli build/go/lsp ## Build the Go tarn CLI and LSP into go/bin/.
 
 build/go/cli: ## Build the Go tarn CLI into go/bin/.
 	go build -o go/bin/tarn ./go/cmd/tarn
