@@ -37,9 +37,19 @@ func semanticTokenTypeIndex(name string) int {
 }
 
 func semanticTokens(content string) []int {
+	return semanticTokensWithCompanion(content, "")
+}
+
+func semanticTokensWithCompanion(content, companion string) []int {
 	index := newSourceIndex(content)
 	spans, _ := frontend.LexSpans(content)
 	syms := collectSymbols(content)
+	if companion != "" {
+		companionSyms := collectSymbols(companion)
+		for name := range companionSyms.typeNames {
+			syms.typeNames[name] = true
+		}
+	}
 
 	var tokens []rawSemanticToken
 	var stringSpans [][2]int

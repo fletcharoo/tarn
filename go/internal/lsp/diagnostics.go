@@ -34,20 +34,22 @@ func validateDocument(root, fsPath string, files map[string]string) []diagnostic
 		return nil
 	}
 
-	fileSet := maps.Clone(files)
-	if fileSet == nil {
-		fileSet = map[string]string{}
-	}
-	virtualEntry := path.Join(path.Dir(fsPath), ".tarn-lsp-entry.tarn")
-	fileSet[virtualEntry] = "m = use \"./" + path.Base(fsPath) + "\"; 0\n"
-	moduleErr := compileFS(overlayFS{root: root, files: fileSet}, virtualEntry)
-	if moduleErr == nil {
-		return nil
-	}
-
 	err := entryErr
-	if errors.Is(entryErr, shared.ErrPublicNotModuleTopLevel) && !errors.Is(moduleErr, shared.ErrModuleBodyNotDeclaration) {
-		err = moduleErr
+	if _, isTest := companionModulePath(fsPath); !isTest {
+		fileSet := maps.Clone(files)
+		if fileSet == nil {
+			fileSet = map[string]string{}
+		}
+		virtualEntry := path.Join(path.Dir(fsPath), ".tarn-lsp-entry.tarn")
+		fileSet[virtualEntry] = "m = use \"./" + path.Base(fsPath) + "\"; 0\n"
+		moduleErr := compileFS(overlayFS{root: root, files: fileSet}, virtualEntry)
+		if moduleErr == nil {
+			return nil
+		}
+
+		if errors.Is(entryErr, shared.ErrPublicNotModuleTopLevel) && !errors.Is(moduleErr, shared.ErrModuleBodyNotDeclaration) {
+			err = moduleErr
+		}
 	}
 
 	position := shared.Position{Line: 1, Column: 1}

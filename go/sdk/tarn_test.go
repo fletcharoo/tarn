@@ -5555,6 +5555,31 @@ func Test_Run(t *testing.T) {
 			input:    `(a mutable, b = (1, 2); a + b)`,
 			expected: float64(3),
 		},
+		"destructure_first_statement_in_paren_block": {
+			input: `
+					a mutable = 0
+					b mutable = 0
+					(a, b = (1, 2)
+					a + b)
+					`,
+			expected: float64(3),
+		},
+		"destructure_first_statement_in_paren_block_underscore": {
+			input: `
+					b mutable = 0
+					(_, b = (1, 2)
+					b)
+					`,
+			expected: float64(2),
+		},
+		"destructure_first_statement_in_paren_block_mutable_target": {
+			input: `
+					a mutable = 0
+					(a, b mutable = (1, 2)
+					a + b)
+					`,
+			expected: float64(3),
+		},
 		"destructure_in_function_body": {
 			input: `
 					f function<n number -> number> = [
@@ -11694,10 +11719,6 @@ func Test_Run_Error(t *testing.T) {
 		},
 		"destructure_missing_equal": {
 			input:    `a, b`,
-			expected: shared.ErrUnexpectedToken,
-		},
-		"destructure_paren_block_first_statement": {
-			input:    `(a, b = (1, 2))`,
 			expected: shared.ErrUnexpectedToken,
 		},
 		"destructure_block_scope": {

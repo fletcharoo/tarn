@@ -33,8 +33,21 @@ func findDefinition(currentPath, content string, pos LSPPosition, files map[stri
 		spans[tokenIndex-1].Token.Type == frontend.TokenType_Period &&
 		spans[tokenIndex-2].Token.Type == frontend.TokenType_Label {
 		moduleLabel := spans[tokenIndex-2].Token.Value
-		if modulePath, ok := modulePathFor(moduleLabel, content); ok {
-			targetPath := filepath.Clean(filepath.Join(filepath.Dir(currentPath), filepath.FromSlash(modulePath)))
+		moduleBase := currentPath
+		modulePath, ok := modulePathFor(moduleLabel, content)
+		if !ok {
+			if companionPath, isTest := companionModulePath(currentPath); isTest {
+				companionContent := readFileContent(companionPath, files)
+				if companionContent != "" {
+					if companionModulePath, found := modulePathFor(moduleLabel, companionContent); found {
+						moduleBase = companionPath
+						modulePath, ok = companionModulePath, true
+					}
+				}
+			}
+		}
+		if ok {
+			targetPath := filepath.Clean(filepath.Join(filepath.Dir(moduleBase), filepath.FromSlash(modulePath)))
 			targetContent := readFileContent(targetPath, files)
 			if location := findTopLevelDeclaration(targetPath, targetContent, label); location != nil {
 				return location
@@ -96,6 +109,31 @@ func findDefinition(currentPath, content string, pos LSPPosition, files map[stri
 		}
 	}
 
+	if companionPath, ok := companionModulePath(currentPath); ok {
+		companionContent := readFileContent(companionPath, files)
+		if companionContent != "" {
+			if tokenIndex >= 1 && spans[tokenIndex-1].Token.Type == frontend.TokenType_Period {
+				if location := findFieldDeclaration(companionPath, companionContent, label); location != nil {
+					return location
+				}
+			}
+			if location := findTopLevelDeclaration(companionPath, companionContent, label); location != nil {
+				return location
+			}
+		}
+	}
+
+	return nil
+}
+
+func findFieldDeclaration(absPath, content, label string) *LSPLocation {
+	syms := collectSymbols(content)
+	index := newSourceIndex(content)
+	for i := range syms.fields {
+		if syms.fields[i].label == label {
+			return locationAt(absPath, index, syms.fields[i].position, len([]rune(label)))
+		}
+	}
 	return nil
 }
 

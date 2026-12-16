@@ -300,7 +300,11 @@ func (s *Server) handleSemanticTokens(raw json.RawMessage) (any, *rpcError) {
 		}
 		content = string(data)
 	}
-	return map[string]any{"data": semanticTokens(content)}, nil
+	companion := ""
+	if companionPath, ok := companionModulePath(path); ok {
+		companion = readFileContent(companionPath, s.overlayFilesFor(path))
+	}
+	return map[string]any{"data": semanticTokensWithCompanion(content, companion)}, nil
 }
 
 func (s *Server) overlayFilesFor(absPath string) map[string]string {

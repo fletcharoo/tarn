@@ -22,12 +22,13 @@ func main() {
 	os.Exit(runCommand(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-const usage = "usage: tarn run <file.tarn> [args...]\n       tarn build <file.tarn> -o <binary>"
+const usage = "usage: tarn run <file.tarn> [args...]\n       tarn test <file.test.tarn> [args...]\n       tarn build <file.tarn> -o <binary>"
 
 func runCommand(args []string, stdout, stderr io.Writer) int {
 	isRun := len(args) >= 2 && args[0] == "run"
+	isTest := len(args) >= 2 && args[0] == "test"
 	isBuild := len(args) == 4 && args[0] == "build" && args[2] == "-o"
-	if !isRun && !isBuild {
+	if !isRun && !isTest && !isBuild {
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}

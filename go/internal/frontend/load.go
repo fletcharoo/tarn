@@ -42,11 +42,114 @@ func Load(fsys fs.FS, entryPath string) (LoadedProgram, error) {
 		return LoadedProgram{}, err
 	}
 
+	if modulePath, ok := testModulePath(entryPath); ok {
+		module, found, err := l.loadTestModule(modulePath)
+		if err != nil {
+			return LoadedProgram{}, err
+		}
+		if found {
+			entry = mergeTestModule(module, entry)
+		}
+	}
+
 	if err := l.loadImports(entry, []string{entryPath}); err != nil {
 		return LoadedProgram{}, err
 	}
 
 	return LoadedProgram{Entry: entry, Modules: l.modules}, nil
+}
+
+func testModulePath(filePath string) (string, bool) {
+	const testSuffix = ".test.tarn"
+	if !strings.HasSuffix(filePath, testSuffix) {
+		return "", false
+	}
+
+	return strings.TrimSuffix(filePath, testSuffix) + ".tarn", true
+}
+
+func (l *loader) loadTestModule(modulePath string) (File, bool, error) {
+	_, err := fs.Stat(l.fsys, modulePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return File{}, false, nil
+	}
+	if err != nil {
+		return File{}, false, fmt.Errorf("%s: %w", modulePath, err)
+	}
+
+	module, err := l.loadFile(modulePath)
+	if err != nil {
+		return File{}, false, err
+	}
+	return module, true, nil
+}
+
+func splitLeadingUses(expressions []Expr) (uses, rest []Expr) {
+	index := 0
+	for index < len(expressions) {
+		if _, ok := expressions[index].(UseModule); !ok {
+			break
+		}
+		index++
+	}
+	return expressions[:index], expressions[index:]
+}
+
+func stripModulePublic(expressions []Expr) []Expr {
+	stripped := make([]Expr, len(expressions))
+	for i, expression := range expressions {
+		switch declaration := expression.(type) {
+		case VariableAssign:
+			declaration.Public = false
+			stripped[i] = declaration
+		case RecordDefinition:
+			declaration.Public = false
+			declaration.Fields = slices.Clone(declaration.Fields)
+			for j := range declaration.Fields {
+				declaration.Fields[j].Public = false
+			}
+			stripped[i] = declaration
+		case EnumDefinition:
+			declaration.Public = false
+			stripped[i] = declaration
+		default:
+			stripped[i] = expression
+		}
+	}
+	return stripped
+}
+
+func mergeTestModule(module, test File) File {
+	moduleUses, moduleRest := splitLeadingUses(module.Body.Expressions)
+	testUses, testRest := splitLeadingUses(test.Body.Expressions)
+
+	imports := maps.Clone(module.Imports)
+	if imports == nil {
+		imports = map[string]string{}
+	}
+	maps.Copy(imports, test.Imports)
+
+	uses := slices.Clone(moduleUses)
+	for _, statement := range testUses {
+		use := statement.(UseModule)
+		testPath := test.Imports[use.Label]
+		if modulePath, ok := module.Imports[use.Label]; ok && modulePath == testPath {
+			continue
+		}
+		uses = append(uses, statement)
+	}
+
+	moduleRest = stripModulePublic(moduleRest)
+	expressions := make([]Expr, 0, len(uses)+len(moduleRest)+len(testRest))
+	expressions = append(expressions, uses...)
+	expressions = append(expressions, moduleRest...)
+	expressions = append(expressions, testRest...)
+
+	return File{
+		Path:    test.Path,
+		Body:    BlockEval{Position: test.Body.Position, Expressions: expressions},
+		Imports: imports,
+	}
 }
 
 func (l *loader) loadFile(filePath string) (File, error) {

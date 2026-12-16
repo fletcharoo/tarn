@@ -82,3 +82,11 @@ func splitRoot(absPath string) (root, fsPath string) {
 func joinRoot(root, fsPath string) string {
 	return filepath.Join(root, filepath.FromSlash(fsPath))
 }
+
+func companionModulePath(path string) (string, bool) {
+	const testSuffix = ".test.tarn"
+	if !strings.HasSuffix(path, testSuffix) {
+		return "", false
+	}
+	return strings.TrimSuffix(path, testSuffix) + ".tarn", true
+}

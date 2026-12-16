@@ -96,6 +96,96 @@ func Test_Parser_MatchGuardBodyNextLine(t *testing.T) {
 	}, block.Expressions[0])
 }
 
+func Test_Parser_MatchGuardBodyAfterSpace(t *testing.T) {
+	input := "match [\n\terr == shared.errEOF (\n\t\tshared.errUnexpectedEOF\n\t)\n\t_ err\n]"
+	block, err := Parse(NewLexer(input))
+	require.NoError(t, err)
+	require.Len(t, block.Expressions, 1)
+	match, ok := block.Expressions[0].(Match)
+	require.True(t, ok)
+	require.Len(t, match.Arms, 2)
+	guard, ok := match.Arms[0].Pattern.(Operation)
+	require.True(t, ok)
+	assert.Equal(t, TokenType_DoubleEqual, guard.OperatorType)
+	_, ok = match.Arms[0].Body.(BlockEval)
+	assert.True(t, ok)
+}
+
+func Test_Parser_CallRequiresNoWhitespaceBeforeParen(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		position shared.Position
+	}{
+		"space": {
+			input:    "f ()",
+			position: shared.Position{Line: 1, Column: 3},
+		},
+		"tab": {
+			input:    "f\t()",
+			position: shared.Position{Line: 1, Column: 3},
+		},
+		"space_after_field": {
+			input:    "f.g ()",
+			position: shared.Position{Line: 1, Column: 5},
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse(NewLexer(tc.input))
+			require.ErrorIs(t, err, shared.ErrUnexpectedToken)
+			var positioned shared.PositionError
+			require.True(t, errors.As(err, &positioned))
+			assert.Equal(t, tc.position, positioned.Position)
+		})
+	}
+}
+
+func Test_Parser_ParenFirstStatementDestructure(t *testing.T) {
+	input := "(l, tok = f(l)\n\tbreak)"
+	block, err := Parse(NewLexer(input))
+	require.NoError(t, err)
+	require.Len(t, block.Expressions, 1)
+	body, ok := block.Expressions[0].(BlockEval)
+	require.True(t, ok)
+	require.Len(t, body.Expressions, 2)
+
+	destructure, ok := body.Expressions[0].(DestructureAssign)
+	require.True(t, ok)
+	assert.Equal(t, shared.Position{Line: 1, Column: 2}, destructure.Position)
+	require.Len(t, destructure.Targets, 2)
+	assert.Equal(t, "l", destructure.Targets[0].Label)
+	assert.Equal(t, "tok", destructure.Targets[1].Label)
+	_, ok = destructure.Value.(Call)
+	assert.True(t, ok)
+
+	assert.Equal(t, Break{Position: shared.Position{Line: 2, Column: 2}}, body.Expressions[1])
+}
+
+func Test_Parser_ParenFirstStatementDestructureUnderscore(t *testing.T) {
+	input := "(_, b = (1, 2)\n\tb)"
+	block, err := Parse(NewLexer(input))
+	require.NoError(t, err)
+	require.Len(t, block.Expressions, 1)
+	body, ok := block.Expressions[0].(BlockEval)
+	require.True(t, ok)
+	require.Len(t, body.Expressions, 2)
+
+	destructure, ok := body.Expressions[0].(DestructureAssign)
+	require.True(t, ok)
+	require.Len(t, destructure.Targets, 2)
+	assert.Equal(t, "_", destructure.Targets[0].Label)
+	assert.Equal(t, "b", destructure.Targets[1].Label)
+}
+
+func Test_Parser_ParenTupleUnchanged(t *testing.T) {
+	block, err := Parse(NewLexer("(a, b)"))
+	require.NoError(t, err)
+	require.Len(t, block.Expressions, 1)
+	_, ok := block.Expressions[0].(TupleLiteral)
+	assert.True(t, ok)
+}
+
 func Test_Parser_SuccessPropagate(t *testing.T) {
 	testCases := map[string]struct {
 		input    string

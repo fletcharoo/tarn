@@ -73,12 +73,12 @@ import (
 // Statements must end with a NEWLINE, or its block's close token.
 // A ";" must be followed by another statement on the same line.
 // "(" is a tuple only if its first expression is directly followed by ",", else a block.
-// "(" directly after a postfix on the same line is a call, not a tuple or block.
+// "(" directly after a postfix with no whitespace is a call, not a tuple or block.
 // ":" passes the expression before it as the first arg of the last call in pipeTarget, so "x:f(y).z" is "f(x, y).z". A pipeTarget must contain a call, or be a "match" or "each".
 // ":" "match" uses the piped expression as the match subject, so "x:match [...]" is "match x [...]".
 // ":" "each" iterates over the piped list or string, so "l:each i, v [...]" is "each i, v in l [...]".
 // A NEWLINE directly before ":" is ignored, so a pipe chain can continue on the next line.
-// A guard arm's body may start on the next line, so a "(" body is a block instead of a call on the guard.
+// A guard arm's body may start after whitespace, so a "(" body is a block instead of a call on the guard.
 // "match" directly followed by "[" has no subject; its arms are bool guards.
 // "match" followed by an expression compares the subject against each valueArm's literal.
 // A "LABEL type" valueArm matches when the subject is of that type, binding it to LABEL in the arm's expression.
@@ -108,7 +108,7 @@ import (
 // A destructure assigns each value of a tuple to its target in order. The tuple's length must equal the number of targets.
 // A destructure LABEL target follows the same rules as assigning to a LABEL. A "_" target skips its value. A LABEL can't repeat across targets.
 // A destructure evaluates its expression before assigning any target, so "a, b = (b, a)" swaps the values.
-// The first statement of a "(" block can't be a destructure whose first target is "_" or a bare LABEL, as it's read as a tuple.
+// A "(" block's first statement can be a destructure. A comma-separated list after "(" is a destructure when it is followed by "=", else a tuple.
 // "{" is a record literal only if its first LABEL is directly followed by "=", else a list. A record literal's type comes from what it is assigned to.
 // "with" copies a record then sets each path on the copy, leaving the original unchanged. The record doesn't need to be "mutable".
 // A "with" path reaches nested record fields with ".". Values are evaluated in order and see the original record. A path can't repeat or overlap another path.
@@ -155,8 +155,26 @@ func ParseType(l *Lexer) (t TypeAnnotation, err error) {
 
 type Parser struct {
 	lexer    *Lexer
-	buffer   *Token
+	tokens   []Token
+	pos      int
 	position shared.Position
+	prevEnd  int
+}
+
+type parserState struct {
+	pos      int
+	position shared.Position
+	prevEnd  int
+}
+
+func (p *Parser) save() parserState {
+	return parserState{pos: p.pos, position: p.position, prevEnd: p.prevEnd}
+}
+
+func (p *Parser) restore(state parserState) {
+	p.pos = state.pos
+	p.position = state.position
+	p.prevEnd = state.prevEnd
 }
 
 func (p *Parser) parseProgram() BlockEval {
@@ -312,7 +330,8 @@ func (p *Parser) parseTypeName() TypeAnnotation {
 
 func (p *Parser) closeTypeParams() {
 	if p.check(TokenType_GreaterThanEqual) {
-		p.buffer = &Token{Type: TokenType_Equal, Position: nextColumn(p.peek().Position)}
+		tok := p.peek()
+		p.tokens[p.pos] = Token{Type: TokenType_Equal, Position: nextColumn(tok.Position), start: tok.start + 1, end: tok.end}
 		return
 	}
 
@@ -774,7 +793,8 @@ func (p *Parser) parseAccessOrCall(start shared.Position, expr Expr) (Expr, bool
 		}, true
 	}
 
-	if p.match(TokenType_OpenParan) {
+	if p.check(TokenType_OpenParan) && p.peek().start == p.prevEnd {
+		p.next()
 		return Call{
 			Position: start,
 			Target:   expr,
@@ -891,9 +911,28 @@ func (p *Parser) parseParen(position shared.Position) Expr {
 		}
 	}
 
+	if p.check(TokenType_Underscore) {
+		statements := []Expr{p.parseStatement()}
+		p.endStatement()
+		return BlockEval{
+			Position:    position,
+			Expressions: append(statements, p.parseStatements(TokenType_CloseParan)...),
+		}
+	}
+
 	start := p.peek().Position
 	first := p.parseExpression()
-	if p.match(TokenType_Comma) {
+	if p.check(TokenType_Comma) {
+		if statement, ok := p.tryParseParenDestructure(start, first); ok {
+			statements := []Expr{statement}
+			p.endStatement()
+			return BlockEval{
+				Position:    position,
+				Expressions: append(statements, p.parseStatements(TokenType_CloseParan)...),
+			}
+		}
+
+		p.next()
 		return p.parseTuple(position, first)
 	}
 
@@ -903,6 +942,22 @@ func (p *Parser) parseParen(position shared.Position) Expr {
 		Position:    position,
 		Expressions: append(statements, p.parseStatements(TokenType_CloseParan)...),
 	}
+}
+
+func (p *Parser) tryParseParenDestructure(start shared.Position, first Expr) (statement Expr, ok bool) {
+	state := p.save()
+	defer func() {
+		if r := recover(); r != nil {
+			if _, isParseError := r.(shared.ParseError); !isParseError {
+				panic(r)
+			}
+			p.restore(state)
+			statement = nil
+			ok = false
+		}
+	}()
+
+	return p.finishStatement(start, first), true
 }
 
 func (p *Parser) parseTuple(position shared.Position, first Expr) Expr {
@@ -1224,24 +1279,28 @@ func (p *Parser) fail(err error, params ...any) {
 	panic(shared.ParseError{Err: shared.AtPosition(err, p.position)})
 }
 
-func (p *Parser) peek() Token {
-	if p.buffer == nil {
+func (p *Parser) fill() {
+	for p.pos >= len(p.tokens) {
 		tok, err := p.lexer.GetToken()
 		p.position = tok.Position
 		if err != nil {
 			p.fail(shared.ErrFailPeekToken, err)
 		}
 
-		p.buffer = &tok
+		p.tokens = append(p.tokens, tok)
 	}
+}
 
-	p.position = p.buffer.Position
-	return *p.buffer
+func (p *Parser) peek() Token {
+	p.fill()
+	p.position = p.tokens[p.pos].Position
+	return p.tokens[p.pos]
 }
 
 func (p *Parser) next() Token {
 	tok := p.peek()
-	p.buffer = nil
+	p.prevEnd = tok.end
+	p.pos++
 	return tok
 }
 
@@ -1284,8 +1343,8 @@ func (p *Parser) isNegativeNumber() bool {
 func (p *Parser) nextOperator() Token {
 	if p.isNegativeNumber() {
 		negative := p.peek()
-		p.buffer = &Token{Type: TokenType_NumberLiteral, Value: strings.TrimPrefix(negative.Value, "-"), Position: nextColumn(negative.Position)}
-		return Token{Type: TokenType_Hyphen, Position: negative.Position}
+		p.tokens[p.pos] = Token{Type: TokenType_NumberLiteral, Value: strings.TrimPrefix(negative.Value, "-"), Position: nextColumn(negative.Position), start: negative.start + 1, end: negative.end}
+		return Token{Type: TokenType_Hyphen, Position: negative.Position, start: negative.start, end: negative.start + 1}
 	}
 
 	return p.next()

@@ -83,6 +83,8 @@ const (
 type Token struct {
 	Type  tokenType
 	Value string
+	start int
+	end   int
 	shared.Position
 }
 
@@ -277,6 +279,8 @@ func (l *Lexer) GetToken() (Token, error) {
 	}
 
 	tok, err := l.readToken()
+	tok.start = l.tokenStart
+	tok.end = l.index
 	tok.Position = l.positionAt(l.tokenStart)
 	return tok, err
 }

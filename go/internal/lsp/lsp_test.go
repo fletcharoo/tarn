@@ -143,3 +143,42 @@ func TestServerLifecycle(t *testing.T) {
 func frame(payload string) string {
 	return "Content-Length: " + strconv.Itoa(len(payload)) + "\r\n\r\n" + payload
 }
+
+func TestValidateTestDocument(t *testing.T) {
+	root, testFS := splitRoot("/tmp/tarn-lsp-test/calc.test.tarn")
+	_, moduleFS := splitRoot("/tmp/tarn-lsp-test/calc.tarn")
+
+	files := map[string]string{
+		testFS:   "match double(secret) [\n\t8 0\n\t_ 1\n]\n",
+		moduleFS: "secret number = 4\ndouble function<n number -> number> = [n * 2]\n",
+	}
+	assert.Empty(t, validateDocument(root, testFS, files))
+
+	files[testFS] = "missing\n0\n"
+	diagnostics := validateDocument(root, testFS, files)
+	require.Len(t, diagnostics, 1)
+	assert.Contains(t, diagnostics[0].message, "variable is not defined")
+}
+
+func TestFindDefinitionInTestModule(t *testing.T) {
+	folder := t.TempDir()
+	testPath := filepath.Join(folder, "calc.test.tarn")
+	modulePath := filepath.Join(folder, "calc.tarn")
+	testContent := "double(secret)\n0\n"
+	moduleContent := "secret number = 4\ndouble function<n number -> number> = [n * 2]\n"
+	files := map[string]string{}
+	_, testFS := splitRoot(testPath)
+	_, moduleFS := splitRoot(modulePath)
+	files[testFS] = testContent
+	files[moduleFS] = moduleContent
+
+	location := findDefinition(testPath, testContent, LSPPosition{Line: 0, Character: 2}, files)
+	require.NotNil(t, location)
+	assert.Equal(t, pathToURI(modulePath), location.URI)
+	assert.Equal(t, 1, location.Range.Start.Line)
+
+	location = findDefinition(testPath, testContent, LSPPosition{Line: 0, Character: 8}, files)
+	require.NotNil(t, location)
+	assert.Equal(t, pathToURI(modulePath), location.URI)
+	assert.Equal(t, 0, location.Range.Start.Line)
+}

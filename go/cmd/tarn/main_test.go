@@ -1760,3 +1760,30 @@ func Test_Execute_RecordFieldErrors(t *testing.T) {
 		})
 	}
 }
+
+func Test_RunCommand_Test(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "calc.tarn"), []byte(`
+		secret number = 4
+		double function<n number -> number> = [n * 2]
+	`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "calc.test.tarn"), []byte(`
+		match double(secret) [
+			8 0
+			_ 1
+		]
+	`), 0o644))
+
+	var stderr bytes.Buffer
+	assert.Equal(t, 0, runCommand([]string{"test", filepath.Join(folder, "calc.test.tarn")}, io.Discard, &stderr))
+	assert.Empty(t, stderr.String())
+}
+
+func Test_RunCommand_TestWithoutModule(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "solo.test.tarn"), []byte("2\n"), 0o644))
+
+	var stderr bytes.Buffer
+	assert.Equal(t, 2, runCommand([]string{"test", filepath.Join(folder, "solo.test.tarn")}, io.Discard, &stderr))
+	assert.Empty(t, stderr.String())
+}
