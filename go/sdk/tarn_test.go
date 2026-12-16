@@ -139,6 +139,39 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: "hello world",
 		},
+		"increment_variable": {
+			input: `
+				a mutable = 1
+				a++
+				a
+				`,
+			expected: float64(2),
+		},
+		"decrement_variable": {
+			input: `
+				a mutable = 5
+				a--
+				a
+				`,
+			expected: float64(4),
+		},
+		"increment_index": {
+			input: `
+				xs mutable = {1, 2}
+				xs.(0)++
+				xs.(0)
+				`,
+			expected: float64(2),
+		},
+		"increment_field": {
+			input: `
+				point record = [x number]
+				p mutable point = {x=1}
+				p.x++
+				p.x
+				`,
+			expected: float64(2),
+		},
 		"compound_index_assign": {
 			input: `
 				xs mutable = {1, 2}
@@ -8946,6 +8979,26 @@ func Test_Run_Error(t *testing.T) {
 		"compound_invalid_target": {
 			input: `
 				1 += 2
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
+		"increment_not_mutable": {
+			input: `
+				a = 1
+				a++
+				a
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"increment_undefined": {
+			input: `
+				a++
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"increment_invalid_target": {
+			input: `
+				1++
 				`,
 			expected: shared.ErrInvalidAssignment,
 		},

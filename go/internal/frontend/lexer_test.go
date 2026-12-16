@@ -114,6 +114,23 @@ func Test_Lexer_CompoundAssign(t *testing.T) {
 	assert.Equal(t, expected, tokenPositions(t, input))
 }
 
+func Test_Lexer_IncrementDecrement(t *testing.T) {
+	input := "a++ b-- c ++ d --"
+	expected := []string{
+		"1:1 Label",
+		"1:2 DoublePlus",
+		"1:5 Label",
+		"1:6 DoubleHyphen",
+		"1:9 Label",
+		"1:11 DoublePlus",
+		"1:14 Label",
+		"1:16 DoubleHyphen",
+		"1:18 EOF",
+	}
+
+	assert.Equal(t, expected, tokenPositions(t, input))
+}
+
 func Test_Lexer_Position(t *testing.T) {
 	testCases := map[string]struct {
 		input    string

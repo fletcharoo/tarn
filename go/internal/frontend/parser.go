@@ -62,6 +62,7 @@ import (
 // operator   = "+" | "-" | "*" | "/" | "//" | "%" | "%%" | "^" | ".." | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
 // compound   = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "%%=" | "..="
 // A compound assignment is shorthand for assigning the target with the operator applied to its current value, so "a += 1" is "a = a + 1".
+// "a++" is shorthand for "a += 1" and "a--" is shorthand for "a -= 1".
 
 // NEWLINE is one or more consecutive line breaks.
 // NUMBER may start with "-" directly followed by a digit. Directly after an operand, a "-" NUMBER is the "-" operator then the positive NUMBER, so "x -1" subtracts.
@@ -249,6 +250,14 @@ func (p *Parser) finishStatement(start shared.Position, target Expr) Expr {
 		}
 		operatorPosition := p.next().Position
 		return p.parseCompoundAssignment(start, target, operator, operatorPosition)
+	}
+
+	if operator, ok := updateOperators[p.peek().Type]; ok {
+		if public || mutable || annotation != nil {
+			p.fail(shared.ErrInvalidAssignment)
+		}
+		operatorPosition := p.next().Position
+		return p.parseUpdateAssignment(start, target, operator, operatorPosition)
 	}
 
 	if p.check(TokenType_Comma) {
@@ -525,8 +534,20 @@ var compoundAssignOperators = map[tokenType]tokenType{
 	TokenType_ConcatEqual:             TokenType_Concat,
 }
 
+var updateOperators = map[tokenType]tokenType{
+	TokenType_DoublePlus:   TokenType_Plus,
+	TokenType_DoubleHyphen: TokenType_Hyphen,
+}
+
 func (p *Parser) parseCompoundAssignment(start shared.Position, target Expr, operator tokenType, operatorPosition shared.Position) Expr {
-	value := p.parseExpression()
+	return p.buildOperationAssignment(start, target, operator, operatorPosition, p.parseExpression())
+}
+
+func (p *Parser) parseUpdateAssignment(start shared.Position, target Expr, operator tokenType, operatorPosition shared.Position) Expr {
+	return p.buildOperationAssignment(start, target, operator, operatorPosition, NumberLiteral{Position: operatorPosition, Value: 1})
+}
+
+func (p *Parser) buildOperationAssignment(start shared.Position, target Expr, operator tokenType, operatorPosition shared.Position, value Expr) Expr {
 	operation := Operation{
 		Position:     operatorPosition,
 		OperatorType: operator,

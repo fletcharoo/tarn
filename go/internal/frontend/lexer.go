@@ -86,6 +86,8 @@ const (
 	TokenType_PercentEqual
 	TokenType_DoublePercentEqual
 	TokenType_ConcatEqual
+	TokenType_DoublePlus
+	TokenType_DoubleHyphen
 )
 
 type Token struct {
@@ -166,13 +168,17 @@ var (
 		TokenType_PercentEqual:            "PercentEqual",
 		TokenType_DoublePercentEqual:      "DoublePercentEqual",
 		TokenType_ConcatEqual:             "ConcatEqual",
+		TokenType_DoublePlus:              "DoublePlus",
+		TokenType_DoubleHyphen:            "DoubleHyphen",
 	}
 
 	TokenTypeSymbolMap map[string]Token = map[string]Token{
 		"+":   {Type: TokenType_Plus},
 		"+=":  {Type: TokenType_PlusEqual},
+		"++":  {Type: TokenType_DoublePlus},
 		"-":   {Type: TokenType_Hyphen},
 		"-=":  {Type: TokenType_HyphenEqual},
+		"--":  {Type: TokenType_DoubleHyphen},
 		"*":   {Type: TokenType_Asterisk},
 		"*=":  {Type: TokenType_AsteriskEqual},
 		"/":   {Type: TokenType_ForwardSlash},

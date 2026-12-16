@@ -458,6 +458,32 @@ func Test_Parser_CompoundAssign(t *testing.T) {
 	}
 }
 
+func Test_Parser_IncrementDecrement(t *testing.T) {
+	testCases := map[string]struct {
+		input    string
+		operator tokenType
+	}{
+		"increment": {input: "a++", operator: TokenType_Plus},
+		"decrement": {input: "a--", operator: TokenType_Hyphen},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			block, err := Parse(NewLexer(tc.input))
+			require.NoError(t, err)
+			require.Len(t, block.Expressions, 1)
+			assign, ok := block.Expressions[0].(VariableAssign)
+			require.True(t, ok)
+			assert.Equal(t, "a", assign.Label)
+			operation, ok := assign.Value.(Operation)
+			require.True(t, ok)
+			assert.Equal(t, tc.operator, operation.OperatorType)
+			assert.Equal(t, VariableReturn{Position: shared.Position{Line: 1, Column: 1}, Label: "a"}, operation.Left)
+			assert.Equal(t, NumberLiteral{Position: shared.Position{Line: 1, Column: 2}, Value: 1}, operation.Right)
+		})
+	}
+}
+
 func Test_Parser_Lambda(t *testing.T) {
 	block, err := Parse(NewLexer("g(function<x number -> number>[x * 2])"))
 	require.NoError(t, err)
