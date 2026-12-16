@@ -13,7 +13,7 @@ new public function<-> test> = [
 ]
 
 addName function<t mutable test, name string -> test> = [
-	t.name = t.name..{name}
+	t.name ..= {name}
 	t
 ]
 
@@ -25,13 +25,13 @@ popName function<t mutable test -> test> = [
 nameString function<t test -> string> = [
 	name mutable string
 	each _, v in t.name [
-		name = name..v.."."
+		name ..= v.."."
 	]
 	name.(0 to length(name) - 2) # removes the . from the end
 ]
 
 fail public function<t mutable test, s string -> test> = [
-	t.fails = t.fails..{(nameString(t), s)}
+	t.fails ..= {(nameString(t), s)}
 	t
 ]
 
@@ -64,7 +64,7 @@ results public function<t test -> string> = [
 	failsNum = length(t.fails)
 	response mutable = "\n"
 	each _, v in t.fails [
-		response = response.."❌ %(v.(0))\n\t%(v.(1))\n\n"
+		response ..= "❌ %(v.(0))\n\t%(v.(1))\n\n"
 	]
 	sys.println(response.."pass: %(t.pass)\nfail: %(failsNum)\n")
 ]

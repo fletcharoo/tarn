@@ -75,6 +75,87 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(3),
 		},
+		"compound_plus_assign": {
+			input: `
+				a mutable = 1
+				a += 2
+				a
+				`,
+			expected: float64(3),
+		},
+		"compound_minus_assign": {
+			input: `
+				a mutable = 5
+				a -= 2
+				a
+				`,
+			expected: float64(3),
+		},
+		"compound_multiply_assign": {
+			input: `
+				a mutable = 3
+				a *= 4
+				a
+				`,
+			expected: float64(12),
+		},
+		"compound_divide_assign": {
+			input: `
+				a mutable = 8
+				a /= 2
+				a
+				`,
+			expected: float64(4),
+		},
+		"compound_integer_divide_assign": {
+			input: `
+				a mutable = 7
+				a //= 2
+				a
+				`,
+			expected: float64(3),
+		},
+		"compound_remainder_assign": {
+			input: `
+				a mutable = 7
+				a %= 4
+				a
+				`,
+			expected: float64(3),
+		},
+		"compound_modulo_assign": {
+			input: `
+				a mutable = 7
+				a %%= 4
+				a
+				`,
+			expected: float64(3),
+		},
+		"compound_concat_assign": {
+			input: `
+				a mutable = "hello"
+				a ..= " world"
+				a
+				`,
+			expected: "hello world",
+		},
+		"compound_index_assign": {
+			input: `
+				xs mutable = {1, 2}
+				xs.(0) += 5
+				xs.(0)
+				`,
+			expected: float64(6),
+		},
+		"compound_field_assign": {
+			input: `
+				point record = [x number]
+				p mutable point = {x=1}
+				p.x += 2
+				p.x
+				`,
+			expected: float64(3),
+		},
 		"slice_list_middle": {
 			input: `
 				xs = {10, 20, 30, 40}
@@ -8848,6 +8929,26 @@ func Test_Run_Error(t *testing.T) {
 		input    string
 		expected error
 	}{
+		"compound_not_mutable": {
+			input: `
+				a = 1
+				a += 1
+				a
+				`,
+			expected: shared.ErrVariableNotMutable,
+		},
+		"compound_undefined": {
+			input: `
+				a += 1
+				`,
+			expected: shared.ErrVariableNotDefined,
+		},
+		"compound_invalid_target": {
+			input: `
+				1 += 2
+				`,
+			expected: shared.ErrInvalidAssignment,
+		},
 		"slice_tuple": {
 			input: `
 				t = (1, 2)

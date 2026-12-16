@@ -88,6 +88,32 @@ func Test_Lexer_Bang(t *testing.T) {
 	}
 }
 
+func Test_Lexer_CompoundAssign(t *testing.T) {
+	input := "a += b -= c /= d //= e *= f ..= g %= h %%= i"
+	expected := []string{
+		"1:1 Label",
+		"1:3 PlusEqual",
+		"1:6 Label",
+		"1:8 HyphenEqual",
+		"1:11 Label",
+		"1:13 ForwardSlashEqual",
+		"1:16 Label",
+		"1:18 DoubleForwardSlashEqual",
+		"1:22 Label",
+		"1:24 AsteriskEqual",
+		"1:27 Label",
+		"1:29 ConcatEqual",
+		"1:33 Label",
+		"1:35 PercentEqual",
+		"1:38 Label",
+		"1:40 DoublePercentEqual",
+		"1:44 Label",
+		"1:45 EOF",
+	}
+
+	assert.Equal(t, expected, tokenPositions(t, input))
+}
+
 func Test_Lexer_Position(t *testing.T) {
 	testCases := map[string]struct {
 		input    string

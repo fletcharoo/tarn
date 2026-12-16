@@ -62,7 +62,7 @@ checkInBounds function<l Lexer -> none or error> = [
 getChar function<l mutable Lexer -> tuple<Lexer, string> or error> = [
     checkInBounds(l)?
     r = l.input.(l.index)
-    l.index = l.index+1
+    l.index += 1
     (l, r)
 ]
 
@@ -95,7 +95,7 @@ getTokenNumber function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
         match [
             unicode.isNumber(r)
             (
-                l.index = l.index+1
+                l.index += 1
                 tok.value = tok.value..r
             )
             r == "." and hasDecimal
@@ -104,7 +104,7 @@ getTokenNumber function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
             )
             r == "." and not hasDecimal
             (
-                l.index = l.index+1
+                l.index += 1
                 tok.value = tok.value..r
                 hasDecimal = true
             )
@@ -139,12 +139,12 @@ getTokenString function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
 
         match [
             r == "\"" (
-                l.index = l.index+1
+                l.index += 1
                 break
             )
             _ (
                 tok.value = tok.value..r
-                l.index = l.index+1
+                l.index += 1
             )
         ]
     ]
@@ -175,7 +175,7 @@ getTokenLabel function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
         match [
             r == "_" or unicode.isLetter(r) (
                 tok.value = tok.value..r
-                l.index = l.index+1
+                l.index += 1
             )
             _ (
                 break
@@ -210,14 +210,14 @@ getToken public function<l mutable Lexer -> tuple<Lexer, Token> or error> = [
 
         match [
             unicode.isWhitespace(r) (
-                l.index = l.index+1
+                l.index += 1
             )
             unicode.isNumber(r) (
                 l, tok = getTokenNumber(l)?
                 break
             )
             r == "\"" (
-                l.index = l.index+1
+                l.index += 1
                 l, tok = getTokenString(l)?
                 break
             )

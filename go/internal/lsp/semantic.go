@@ -87,7 +87,11 @@ func semanticTokensWithCompanion(content, companion string) []int {
 			frontend.TokenType_GreaterThan, frontend.TokenType_GreaterThanEqual,
 			frontend.TokenType_LessThan, frontend.TokenType_LessThanEqual,
 			frontend.TokenType_Arrow, frontend.TokenType_Question,
-			frontend.TokenType_Bang:
+			frontend.TokenType_Bang, frontend.TokenType_PlusEqual,
+			frontend.TokenType_HyphenEqual, frontend.TokenType_AsteriskEqual,
+			frontend.TokenType_ForwardSlashEqual, frontend.TokenType_DoubleForwardSlashEqual,
+			frontend.TokenType_PercentEqual, frontend.TokenType_DoublePercentEqual,
+			frontend.TokenType_ConcatEqual:
 			typeName = "operator"
 		case frontend.TokenType_Label:
 			if declared, ok := syms.declTypes[span.Start]; ok {

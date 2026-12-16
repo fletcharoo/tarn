@@ -59,7 +59,9 @@ import (
 // simpleType = "function" "<" ( LABEL "mutable"? type ( "," LABEL "mutable"? type )* )? "->" type ( "," type )* ">"
 //            | typeName ( "<" type ( "," type )* ">" )?
 // typeName   = LABEL ( "." LABEL )?
-// operator   = "+" | "-" | "*" | "/" | "//" | "^" | ".." | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
+// operator   = "+" | "-" | "*" | "/" | "//" | "%" | "%%" | "^" | ".." | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
+// compound   = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "%%=" | "..="
+// A compound assignment is shorthand for assigning the target with the operator applied to its current value, so "a += 1" is "a = a + 1".
 
 // NEWLINE is one or more consecutive line breaks.
 // NUMBER may start with "-" directly followed by a digit. Directly after an operand, a "-" NUMBER is the "-" operator then the positive NUMBER, so "x -1" subtracts.
@@ -239,6 +241,14 @@ func (p *Parser) finishStatement(start shared.Position, target Expr) Expr {
 	if p.check(TokenType_Label) {
 		t := p.parseType()
 		annotation = &t
+	}
+
+	if operator, ok := compoundAssignOperators[p.peek().Type]; ok {
+		if public || mutable || annotation != nil {
+			p.fail(shared.ErrInvalidAssignment)
+		}
+		operatorPosition := p.next().Position
+		return p.parseCompoundAssignment(start, target, operator, operatorPosition)
 	}
 
 	if p.check(TokenType_Comma) {
@@ -502,6 +512,53 @@ func (p *Parser) parseDeclaration(start shared.Position, target Expr, mutable bo
 		Public:     public,
 		Annotation: annotation,
 	}
+}
+
+var compoundAssignOperators = map[tokenType]tokenType{
+	TokenType_PlusEqual:               TokenType_Plus,
+	TokenType_HyphenEqual:             TokenType_Hyphen,
+	TokenType_AsteriskEqual:           TokenType_Asterisk,
+	TokenType_ForwardSlashEqual:       TokenType_ForwardSlash,
+	TokenType_DoubleForwardSlashEqual: TokenType_DoubleForwardSlash,
+	TokenType_PercentEqual:            TokenType_Percent,
+	TokenType_DoublePercentEqual:      TokenType_DoublePercent,
+	TokenType_ConcatEqual:             TokenType_Concat,
+}
+
+func (p *Parser) parseCompoundAssignment(start shared.Position, target Expr, operator tokenType, operatorPosition shared.Position) Expr {
+	value := p.parseExpression()
+	operation := Operation{
+		Position:     operatorPosition,
+		OperatorType: operator,
+		Left:         target,
+		Right:        value,
+	}
+
+	switch t := target.(type) {
+	case VariableReturn:
+		return VariableAssign{
+			Position: start,
+			Label:    t.Label,
+			Value:    operation,
+		}
+	case Index:
+		return IndexSet{
+			Position: start,
+			Target:   t.Target,
+			Index:    t.Index,
+			Value:    operation,
+		}
+	case FieldAccess:
+		return FieldSet{
+			Position: start,
+			Target:   t.Target,
+			Field:    t.Field,
+			Value:    operation,
+		}
+	}
+
+	p.fail(shared.ErrInvalidAssignment)
+	return nil
 }
 
 func (p *Parser) parseAssignment(start shared.Position, target Expr, mutable bool, public bool, annotation *TypeAnnotation) Expr {
