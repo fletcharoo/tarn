@@ -148,6 +148,7 @@ type DestructureAssign struct {
 
 type DestructureTarget struct {
 	Label      string
+	Field      *FieldAccess
 	Mutable    bool
 	Annotation *TypeAnnotation
 }

@@ -187,6 +187,9 @@ func (c *Compiler) compileModuleStatement(b *blockBuilder, statement Expr, modul
 		return err
 	case DestructureAssign:
 		for _, target := range s.Targets {
+			if target.Field != nil {
+				continue
+			}
 			if _, ok := b.lookupVariable(target.Label); ok {
 				return fmt.Errorf("%w: %s", shared.ErrLabelAlreadyDeclared, target.Label)
 			}
@@ -957,6 +960,13 @@ func (c *Compiler) compileDestructureAssign(b *blockBuilder, destructure Destruc
 				continue
 			}
 
+			if target.Field != nil {
+				if _, err := assignableKind(b, *target.Field); err != nil {
+					return 0, err
+				}
+				continue
+			}
+
 			kind := ir.MakeKindNone()
 			if tupleKind.KindType == ir.Kind_Tuple && len(tupleKind.Params) == len(destructure.Targets) {
 				kind = tupleKind.Params[i]
@@ -1022,6 +1032,10 @@ func (c *Compiler) compileDestructureAssign(b *blockBuilder, destructure Destruc
 }
 
 func (c *Compiler) compileDestructureTarget(b *blockBuilder, target DestructureTarget, elementReg int) error {
+	if target.Field != nil {
+		return c.compileDestructureFieldTarget(b, *target.Field, elementReg)
+	}
+
 	varInfo, ok := b.lookupVariable(target.Label)
 	if !ok {
 		kind := b.getRegisterKind(elementReg)
@@ -1065,6 +1079,25 @@ func (c *Compiler) compileDestructureTarget(b *blockBuilder, target DestructureT
 
 	b.writeVariable(varInfo, converted)
 	return nil
+}
+
+func (c *Compiler) compileDestructureFieldTarget(b *blockBuilder, field FieldAccess, elementReg int) error {
+	fieldKind, err := assignableKind(b, field)
+	if err != nil {
+		return err
+	}
+
+	if isLinearKind(fieldKind) {
+		return fmt.Errorf("%w: element set", shared.ErrRoutineOperation)
+	}
+
+	converted, err := b.convertToKind(fieldKind, elementReg)
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, field.Field)
+	}
+
+	_, err = c.compileSet(b, field, converted)
+	return err
 }
 
 func (c *Compiler) compileDeclaration(b *blockBuilder, declaration VariableAssign) (int, error) {

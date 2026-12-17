@@ -161,6 +161,10 @@ func (c *symbolCollector) walk(expr frontend.Expr) {
 	case frontend.DestructureAssign:
 		c.walk(e.Value)
 		for _, target := range e.Targets {
+			if target.Field != nil {
+				c.walk(*target.Field)
+				continue
+			}
 			if target.Label == "_" {
 				continue
 			}

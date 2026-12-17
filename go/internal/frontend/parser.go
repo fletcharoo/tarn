@@ -717,7 +717,7 @@ func (p *Parser) parseDestructure(start shared.Position, first DestructureTarget
 	p.expect(TokenType_Comma, shared.ErrUnexpectedToken)
 	for {
 		target := p.parseDestructureTarget()
-		if target.Label != "_" && slices.ContainsFunc(targets, func(t DestructureTarget) bool { return t.Label == target.Label }) {
+		if target.Field == nil && target.Label != "_" && slices.ContainsFunc(targets, func(t DestructureTarget) bool { return t.Label == target.Label }) {
 			p.fail(shared.ErrDestructureDuplicate, target.Label)
 		}
 
@@ -740,7 +740,11 @@ func (p *Parser) parseDestructureTarget() DestructureTarget {
 		return DestructureTarget{Label: "_"}
 	}
 
-	label := p.expect(TokenType_Label, shared.ErrUnexpectedToken).Value
+	label := p.expect(TokenType_Label, shared.ErrUnexpectedToken)
+	var target Expr = VariableReturn{Position: label.Position, Label: label.Value}
+	for next, ok := p.parseAccessOrCall(label.Position, target); ok; next, ok = p.parseAccessOrCall(label.Position, target) {
+		target = next
+	}
 	mutable := p.match(TokenType_Mutable)
 
 	var annotation *TypeAnnotation
@@ -749,10 +753,17 @@ func (p *Parser) parseDestructureTarget() DestructureTarget {
 		annotation = &t
 	}
 
-	return p.destructureTarget(VariableReturn{Label: label}, mutable, annotation)
+	return p.destructureTarget(target, mutable, annotation)
 }
 
 func (p *Parser) destructureTarget(target Expr, mutable bool, annotation *TypeAnnotation) DestructureTarget {
+	if field, ok := target.(FieldAccess); ok {
+		if mutable || annotation != nil {
+			p.fail(shared.ErrInvalidAssignment)
+		}
+		return DestructureTarget{Field: &field}
+	}
+
 	variable, ok := target.(VariableReturn)
 	if !ok || (annotation != nil && isRecordAnnotation(*annotation)) {
 		p.fail(shared.ErrInvalidAssignment)
