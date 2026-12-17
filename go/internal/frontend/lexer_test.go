@@ -38,16 +38,29 @@ func Test_Lexer_WhileKeywordBoundaries(t *testing.T) {
 	assert.Equal(t, expected, tokenPositions(t, input))
 }
 
-func Test_Lexer_Bang(t *testing.T) {
+func Test_Lexer_WhenKeywordBoundaries(t *testing.T) {
+	input := "when whenx xwhen when_ when1 when.x"
+	expected := []string{
+		"1:1 When",
+		"1:6 Label",
+		"1:12 Label",
+		"1:18 Label",
+		"1:24 Label",
+		"1:30 When",
+		"1:34 Period",
+		"1:35 Label",
+		"1:36 EOF",
+	}
+
+	assert.Equal(t, expected, tokenPositions(t, input))
+}
+
+func Test_Lexer_NotEqual(t *testing.T) {
 	testCases := map[string]struct {
 		input    string
 		expected []string
 	}{
-		"standalone": {
-			input:    "x!",
-			expected: []string{"1:1 Label", "1:2 Bang", "1:3 EOF"},
-		},
-		"not_equal_is_longest_match": {
+		"not_equal": {
 			input:    "a!=b",
 			expected: []string{"1:1 Label", "1:2 NotEqual", "1:4 Label", "1:5 EOF"},
 		},
@@ -55,35 +68,32 @@ func Test_Lexer_Bang(t *testing.T) {
 			input:    "a != b",
 			expected: []string{"1:1 Label", "1:3 NotEqual", "1:6 Label", "1:7 EOF"},
 		},
-		"bang_then_equal": {
-			input:    "a! = b",
-			expected: []string{"1:1 Label", "1:2 Bang", "1:4 Equal", "1:6 Label", "1:7 EOF"},
-		},
-		"bang_bang_equal": {
-			input:    "a!!=b",
-			expected: []string{"1:1 Label", "1:2 Bang", "1:3 NotEqual", "1:5 Label", "1:6 EOF"},
-		},
-		"bang_chains_with_question": {
-			input:    "x?!x",
-			expected: []string{"1:1 Label", "1:2 Question", "1:3 Bang", "1:4 Label", "1:5 EOF"},
-		},
-		"bang_after_call_and_index": {
-			input:    "f(x)!.(0)!",
-			expected: []string{"1:1 Label", "1:2 OpenParan", "1:3 Label", "1:4 CloseParan", "1:5 Bang", "1:6 OpenListIndex", "1:8 Number", "1:9 CloseParan", "1:10 Bang", "1:11 EOF"},
-		},
 		"bang_in_string_and_comment": {
-			input:    "\"!\" ! # !\nx",
-			expected: []string{"1:1 String", "1:5 Bang", "1:10 Newline", "2:1 Label", "2:2 EOF"},
-		},
-		"bang_multiline": {
-			input:    "x!\n\ty!",
-			expected: []string{"1:1 Label", "1:2 Bang", "1:3 Newline", "2:2 Label", "2:3 Bang", "2:4 EOF"},
+			input:    "\"!\" # !\nx",
+			expected: []string{"1:1 String", "1:8 Newline", "2:1 Label", "2:2 EOF"},
 		},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tc.expected, tokenPositions(t, tc.input))
+		})
+	}
+}
+
+func Test_Lexer_BangIsInvalid(t *testing.T) {
+	for _, input := range []string{"!", "x!", "a! = b"} {
+		t.Run(input, func(t *testing.T) {
+			lexer := NewLexer(input)
+			var err error
+			for err == nil {
+				var token Token
+				token, err = lexer.GetToken()
+				if token.Type == TokenType_EOF {
+					break
+				}
+			}
+			assert.ErrorIs(t, err, ErrInvalidRune)
 		})
 	}
 }

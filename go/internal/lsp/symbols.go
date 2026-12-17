@@ -285,7 +285,8 @@ func (c *symbolCollector) walk(expr frontend.Expr) {
 		}
 	case frontend.ErrorPropagate:
 		c.walk(e.Value)
-	case frontend.SuccessPropagate:
+	case frontend.When:
+		c.walk(e.Condition)
 		c.walk(e.Value)
 	case frontend.Spawn:
 		c.walk(e.Call)

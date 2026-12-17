@@ -933,8 +933,8 @@ func (c *Compiler) compileExpr(b *blockBuilder, expr Expr) (register int, err er
 		return c.compileDestructureAssign(b, e)
 	case ErrorPropagate:
 		return c.compileErrorPropagate(b, e)
-	case SuccessPropagate:
-		return c.compileSuccessPropagate(b, e)
+	case When:
+		return c.compileWhen(b, e)
 	case Break:
 		return b.compileBreak()
 	case Spawn:
@@ -1928,101 +1928,88 @@ func (c *Compiler) compileErrorPropagate(b *blockBuilder, propagate ErrorPropaga
 	return b.narrowUnionWithout(unionReg, errorKind), nil
 }
 
-func (c *Compiler) compileSuccessPropagate(b *blockBuilder, propagate SuccessPropagate) (int, error) {
+func (c *Compiler) compileWhen(b *blockBuilder, when When) (int, error) {
+	conditionReg, err := c.compileExpr(b, when.Condition)
+	if err != nil {
+		return 0, err
+	}
+
+	if b.isNever(conditionReg) {
+		if _, err := c.compileDeadExpr(b, when.Value); err != nil {
+			return 0, err
+		}
+		return conditionReg, nil
+	}
+
+	if b.getRegisterKind(conditionReg).KindType != ir.Kind_Bool {
+		return 0, shared.ErrWhenConditionNotBool
+	}
+
+	if b.dead > 0 || b.deadBody > 0 {
+		if _, err := c.compileDeadExpr(b, when.Value); err != nil {
+			return 0, err
+		}
+		return b.declareRegister(ir.MakeValueNone()), nil
+	}
+
+	exitLabel := b.newLabel()
+	continueLabel := b.newLabel()
+	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, exitLabel, continueLabel))
+	b.addInstruction(ir.MakeInstructionLineLabel(exitLabel))
+
+	routinesBefore := b.snapshotRoutines()
+	inFlightBefore := b.snapshotInFlight()
+	if err := c.compileWhenExit(b, when.Value); err != nil {
+		return 0, err
+	}
+	b.restoreRoutines(routinesBefore)
+	b.restoreInFlight(inFlightBefore)
+
+	b.addInstruction(ir.MakeInstructionLineLabel(continueLabel))
+	return b.declareRegister(ir.MakeValueNone()), nil
+}
+
+func (c *Compiler) compileWhenExit(b *blockBuilder, value Expr) error {
 	if !b.block.HasParent {
-		return 0, shared.ErrSuccessPropagateOutsideFunction
+		valueReg, err := c.compileExpr(b, value)
+		if err != nil {
+			return err
+		}
+		if !b.isNever(valueReg) {
+			b.compilePanic(valueReg)
+		}
+		return nil
 	}
 
 	var valueReg int
 	var err error
 	if expected, ok := successContextKind(b.block.ResultKind); ok {
-		valueReg, err = c.compileExprFor(b, propagate.Value, expected)
+		valueReg, err = c.compileExprFor(b, value, expected)
 	} else {
-		valueReg, err = c.compileExpr(b, propagate.Value)
+		valueReg, err = c.compileExpr(b, value)
 	}
 	if err != nil {
-		return 0, err
-	}
-
-	if b.dead > 0 {
-		if !b.isNever(valueReg) && successPropagateAmbiguous(b.getRegisterKind(valueReg)) {
-			return 0, fmt.Errorf("%w: %s", shared.ErrSuccessPropagateTypeVar, kindTypeName(b.getRegisterKind(valueReg)))
-		}
-		return b.declareNever(b.getRegisterKind(valueReg)), nil
+		return err
 	}
 
 	if b.isNever(valueReg) {
-		return valueReg, nil
-	}
-
-	valueKind := b.getRegisterKind(valueReg)
-	if successPropagateAmbiguous(valueKind) {
-		return 0, fmt.Errorf("%w: %s", shared.ErrSuccessPropagateTypeVar, kindTypeName(valueKind))
-	}
-
-	// An unreachable loop body never returns, so its value need not fit the function's result.
-	if b.deadBody > 0 {
-		// An operand that is always an error continues instead of exiting, so pending routines are untouched.
-		if valueKind.KindType == ir.Kind_Error {
-			return valueReg, nil
-		}
-		if err := b.checkNoPendingRoutines(valueReg); err != nil {
-			return 0, err
-		}
-		return b.declareNever(valueKind), nil
-	}
-
-	errorKind := ir.MakeKindError()
-	if valueKind.KindType != ir.Kind_Union {
-		if valueKind.KindType == ir.Kind_Error {
-			return valueReg, nil
-		}
-
-		return c.compileSuccessReturn(b, valueReg)
-	}
-
-	if !isUnionMember(valueKind, errorKind) {
-		return c.compileSuccessReturn(b, valueReg)
+		return nil
 	}
 
 	if err := b.checkNoPendingRoutines(valueReg); err != nil {
-		return 0, err
-	}
-
-	errorLabel := b.newLabel()
-	successLabel := b.newLabel()
-	errorReg := b.declareRegister(ir.Value{Kind: errorKind})
-	conditionReg := b.declareRegister(ir.MakeValueBool(false))
-	b.addInstruction(ir.MakeInstructionUnionIs(conditionReg, valueReg, errorReg))
-	b.addInstruction(ir.MakeInstructionJumpIf(conditionReg, errorLabel, successLabel))
-	b.addInstruction(ir.MakeInstructionLineLabel(successLabel))
-
-	successReg := b.narrowUnionWithout(valueReg, errorKind)
-	exitReg, err := b.convertToKind(b.block.ResultKind, successReg)
-	if err != nil {
-		return 0, fmt.Errorf("%w: %w", shared.ErrSuccessPropagateResultKind, err)
-	}
-	b.addInstruction(ir.MakeInstructionExit(exitReg))
-	b.addInstruction(ir.MakeInstructionLineLabel(errorLabel))
-	b.addInstruction(ir.MakeInstructionUnionGet(valueReg, errorReg))
-	return errorReg, nil
-}
-
-func (c *Compiler) compileSuccessReturn(b *blockBuilder, valueReg int) (int, error) {
-	if err := b.checkNoPendingRoutines(valueReg); err != nil {
-		return 0, err
+		return err
 	}
 
 	exitReg, err := b.convertToKind(b.block.ResultKind, valueReg)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %w", shared.ErrSuccessPropagateResultKind, err)
+		return fmt.Errorf("%w: %w", shared.ErrWhenResultKind, err)
 	}
 
 	b.addInstruction(ir.MakeInstructionExit(exitReg))
-	return b.declareNever(b.getRegisterKind(valueReg)), nil
+	return nil
 }
 
-// successContextKind is the kind a successful ! operand is expected to produce.
+// successContextKind is the kind a value returned from a function is expected to produce.
 // A result union with one non-error member has an unambiguous success kind.
 func successContextKind(resultKind ir.KindInfo) (ir.KindInfo, bool) {
 	if resultKind.KindType != ir.Kind_Union {
@@ -2044,25 +2031,6 @@ func successContextKind(resultKind ir.KindInfo) (ir.KindInfo, bool) {
 	}
 
 	return ir.KindInfo{}, false
-}
-
-// successPropagateAmbiguous reports whether an operand's top-level kind might
-// be error only for some instantiations of a generic function. A union with an
-// explicit error member is not ambiguous: it always has an error branch.
-func successPropagateAmbiguous(kind ir.KindInfo) bool {
-	if isKindTypeVar(kind) {
-		return true
-	}
-
-	if kind.KindType != ir.Kind_Union {
-		return false
-	}
-
-	if isUnionMember(kind, ir.MakeKindError()) {
-		return false
-	}
-
-	return slices.ContainsFunc(kind.Params, isKindTypeVar)
 }
 
 // propagateKindInvalid reports whether a kind can never be an error union. A top-level type variable,

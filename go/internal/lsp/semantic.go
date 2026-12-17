@@ -75,7 +75,7 @@ func semanticTokensWithCompanion(content, companion string) []int {
 			frontend.TokenType_Not, frontend.TokenType_With,
 			frontend.TokenType_Use, frontend.TokenType_Embed,
 			frontend.TokenType_Extern, frontend.TokenType_Public,
-			frontend.TokenType_Break, frontend.TokenType_Spawn,
+			frontend.TokenType_Break, frontend.TokenType_When, frontend.TokenType_Spawn,
 			frontend.TokenType_Mutable:
 			typeName = "keyword"
 		case frontend.TokenType_Plus, frontend.TokenType_Hyphen,
@@ -87,7 +87,7 @@ func semanticTokensWithCompanion(content, companion string) []int {
 			frontend.TokenType_GreaterThan, frontend.TokenType_GreaterThanEqual,
 			frontend.TokenType_LessThan, frontend.TokenType_LessThanEqual,
 			frontend.TokenType_Arrow, frontend.TokenType_Question,
-			frontend.TokenType_Bang, frontend.TokenType_PlusEqual,
+			frontend.TokenType_PlusEqual,
 			frontend.TokenType_HyphenEqual, frontend.TokenType_AsteriskEqual,
 			frontend.TokenType_ForwardSlashEqual, frontend.TokenType_DoubleForwardSlashEqual,
 			frontend.TokenType_PercentEqual, frontend.TokenType_DoublePercentEqual,

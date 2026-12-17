@@ -145,15 +145,15 @@ func Test_ErrorPosition(t *testing.T) {
 			position: "1:5",
 			expected: shared.ErrUnexpectedEOF,
 		},
-		"success_propagate_top_level": {
-			source:   "1!",
-			position: "1:2",
-			expected: shared.ErrSuccessPropagateOutsideFunction,
+		"when_condition_not_bool": {
+			source:   "f function<-> number> = [\n\twhen 1 (2)\n\t3\n]\nf()",
+			position: "2:2",
+			expected: shared.ErrWhenConditionNotBool,
 		},
-		"success_propagate_generic_type_var": {
-			source:   "identity function<v *T -> *T> = [v!]\nidentity(1)",
-			position: "1:35",
-			expected: shared.ErrSuccessPropagateTypeVar,
+		"when_result_kind": {
+			source:   "f function<-> number> = [\n\twhen true (\"x\")\n\t3\n]\nf()",
+			position: "2:2",
+			expected: shared.ErrWhenResultKind,
 		},
 	}
 

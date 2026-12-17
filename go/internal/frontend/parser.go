@@ -27,7 +27,7 @@ import (
 // methodDef  = LABEL "public"? "method" "<" ( LABEL "mutable"? type ( "," LABEL "mutable"? type )* )? "->" type ( "," type )* ">" "[" statements "]"
 // expression = unary ( operator unary )*
 // unary      = "not" unary | "spawn" postfix | postfix
-// postfix    = base ( ".(" expression ")" | "." LABEL | "::" LABEL "(" NEWLINE? args? ")" | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget | "?" | "!" )*
+// postfix    = base ( ".(" expression ")" | "." LABEL | "::" LABEL "(" NEWLINE? args? ")" | "with" withFields | "(" NEWLINE? args? ")" | ":" pipeTarget | "?" )*
 // pipeTarget = "match" "[" NEWLINE? valueArm ( NEWLINE valueArm )* NEWLINE? "]"
 //            | "each" binding "," binding "[" statements "]"
 //            | base ( ".(" expression ")" | "." LABEL | "::" LABEL "(" NEWLINE? args? ")" | "(" NEWLINE? args? ")" )*
@@ -45,6 +45,7 @@ import (
 //            | each
 //            | while
 //            | "break"
+//            | when
 //            | lambda
 //            | interpolation
 // interpolation = STRING_PART NEWLINE? expression NEWLINE? ( STRING_PART NEWLINE? expression NEWLINE? )* STRING_END
@@ -55,6 +56,7 @@ import (
 // each       = "each" binding "," binding "in" expression "[" statements "]"
 //            | "each" binding "in" expression "to" expression "[" statements "]"
 // while      = "while" expression "[" statements "]"
+// when       = "when" expression NEWLINE? "(" statements ")"
 // lambda     = "function" "<" ( LABEL "mutable"? type ( "," LABEL "mutable"? type )* )? "->" type ( "," type )* ">" "[" statements "]"
 // binding    = LABEL | "_"
 // type       = simpleType ( "or" simpleType )*
@@ -71,8 +73,8 @@ import (
 // "%(" in a string splits it into STRING_PART, expression and STRING_END, and "a%(x)b" is "a" .. tostring(x) .. "b".
 // Operators have no precedence; they apply left to right.
 // "not" applies only to the unary after it, so "not a == b" is "(not a) == b".
-// "?" and "!" are postfix and chain left to right, so "x?!" is "!" applied to "x?".
-// "!=" is one token, never "!" then "=", so "a != b" compares and "a! = b" is an invalid assignment.
+// "!=" is one token; "!" alone is not a token.
+// "when" exits the enclosing function with its value when the condition is true, or panics with it outside a function; otherwise it is none.
 // "==" and "!=" deeply compare two values of the same kind. A value containing a function can't be compared.
 // "<", "<=", ">" and ">=" compare two numbers.
 // "and" and "or" take two bools and short-circuit: the right side is only evaluated if the left side doesn't decide the result.
@@ -828,11 +830,6 @@ func (p *Parser) parsePostfix() Expr {
 			continue
 		}
 
-		if p.match(TokenType_Bang) {
-			expr = SuccessPropagate{Position: position, Value: expr}
-			continue
-		}
-
 		return expr
 	}
 }
@@ -1009,6 +1006,8 @@ func (p *Parser) parseBase() Expr {
 		return p.parseWhile(tok.Position)
 	case TokenType_Break:
 		return Break{Position: tok.Position}
+	case TokenType_When:
+		return p.parseWhen(tok.Position)
 	default:
 		p.fail(shared.ErrUnexpectedToken, tok.Type)
 	}
@@ -1413,6 +1412,17 @@ func (p *Parser) parseWhile(position shared.Position) Expr {
 		Position:  position,
 		Condition: condition,
 		Body:      p.parseEachBody(),
+	}
+}
+
+func (p *Parser) parseWhen(position shared.Position) Expr {
+	condition := p.parseExpression()
+	p.skipNewlines()
+	valuePosition := p.expect(TokenType_OpenParan, shared.ErrUnexpectedToken).Position
+	return When{
+		Position:  position,
+		Condition: condition,
+		Value:     p.parseParen(valuePosition),
 	}
 }
 

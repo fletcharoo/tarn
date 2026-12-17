@@ -70,6 +70,7 @@ var (
 	ErrEachNotIterable        = errors.New("each subject is not of kind list, string, or map")
 	ErrEachRangeNotNumber     = errors.New("each range bounds are not of kind number")
 	ErrWhileConditionNotBool  = errors.New("while condition is not of kind bool")
+	ErrWhenConditionNotBool   = errors.New("when condition is not of kind bool")
 	ErrUnionTooFewKinds       = errors.New("union has too few kinds; unions must have at least 2 kinds")
 	ErrUnionDuplicateKind     = errors.New("union has duplicate kinds; every kind in a union must be unique")
 	ErrRegisterNotUnion       = errors.New("register is not of kind union")
@@ -139,6 +140,7 @@ var (
 
 	ErrPropagateNotErrorUnion   = errors.New("? operand is not a union with error; ? only works on values like number or error")
 	ErrPropagateResultKind      = errors.New("? is in a function whose result kind can't hold an error; the function must return error or a union with error")
+	ErrWhenResultKind           = errors.New("when is in a function whose result kind can't hold the returned value; the function must return a kind assignable to the value")
 	ErrBreakOutsideEach         = errors.New("break is outside an each or while; break can only exit an each or while body in the same function")
 	ErrSpawnNotCall             = errors.New("spawn is not followed by a call; spawn only takes a function call like spawn f(x)")
 	ErrRoutineResult            = errors.New("function output contains a routine; routines can't be returned from functions")
@@ -204,12 +206,6 @@ var (
 	ErrQBENotFound              = errors.New("qbe was not found on PATH; install qbe to build binaries")
 	ErrCCNotFound               = errors.New("cc was not found on PATH; install a C compiler to build binaries")
 	ErrBuildFailed              = errors.New("failed to build binary")
-)
-
-var (
-	ErrSuccessPropagateOutsideFunction = errors.New("! is outside a function; ! can only return from a function")
-	ErrSuccessPropagateResultKind      = errors.New("! is in a function whose result kind can't hold the returned value; the function must return a kind assignable to the value")
-	ErrSuccessPropagateTypeVar         = errors.New("! operand is a generic type variable that could be an error; use a concrete type or a union with error")
 )
 
 var escapeDecodings = map[rune]rune{

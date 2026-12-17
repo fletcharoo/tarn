@@ -1,0 +1,105 @@
+lexer = use "./ir_lexer.tarn"
+shared = use "./shared.tarn"
+
+#
+# Instructions
+#
+Opcode public enum = [
+    Undefined
+    Exit
+    Add
+    Sub
+    Mul
+    Div
+]
+
+Instruction public record = [
+    type Opcode
+    p1 number
+    p2 number
+    p3 number
+]
+
+makeInstructionExit function<p1 number -> Instruction> = [
+    {
+        type = Opcode.Exit,
+        p1 = p1
+    }
+]
+
+makeInstructionAdd function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Add,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionSub function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Sub,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+
+makeInstructionMul function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Mul,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+
+makeInstructionDiv function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Div,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+#
+# Values
+#
+KindType public enum = [
+    Undefined
+    String
+    Number
+    Bool
+    List
+    Tuple
+    Union
+    Record
+    Function
+    Error
+    Map
+    Enum
+    None
+    Routine
+]
+
+KindInfo public record = [
+    kindType KindType
+    kindName string
+    fieldName string
+    params list<KindInfo>
+]
+
+isSame method<k1 KindInfo, k2 KindInfo -> bool> = [
+    when k1.kindType != k2.kindType (false)
+    when k1.kindName != k2.kindName (false)
+    when length(k1.params) != length(k2.params) (false)
+
+    each i, v in k1.params [
+        when not v::isSame(k2.params.(i)) (false)
+    ]
+
+    true
+]

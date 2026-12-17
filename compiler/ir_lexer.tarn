@@ -54,10 +54,8 @@ new public function<input string -> Lexer> = [
 ]
 
 checkInBounds method<l Lexer -> none or error> = [
-    match [
-        l.index >= length(l.input) shared.errEOF
-        _ none
-    ]
+    when l.index >= length(l.input) (shared.errEOF)
+    none
 ]
 
 getChar method<l mutable Lexer -> tuple<Lexer, string> or error> = [

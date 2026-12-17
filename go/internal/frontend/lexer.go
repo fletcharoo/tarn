@@ -72,10 +72,10 @@ const (
 	TokenType_Embed
 	TokenType_Arrow
 	TokenType_Question
-	TokenType_Bang
 	TokenType_Extern
 	TokenType_Public
 	TokenType_Break
+	TokenType_When
 	TokenType_Spawn
 	TokenType_StringPart
 	TokenType_StringEnd
@@ -155,10 +155,10 @@ var (
 		TokenType_Embed:                   "Embed",
 		TokenType_Arrow:                   "Arrow",
 		TokenType_Question:                "Question",
-		TokenType_Bang:                    "Bang",
 		TokenType_Extern:                  "Extern",
 		TokenType_Public:                  "Public",
 		TokenType_Break:                   "Break",
+		TokenType_When:                    "When",
 		TokenType_Spawn:                   "Spawn",
 		TokenType_StringPart:              "StringPart",
 		TokenType_StringEnd:               "StringEnd",
@@ -215,7 +215,6 @@ var (
 		".(":  {Type: TokenType_OpenListIndex},
 		"->":  {Type: TokenType_Arrow},
 		"?":   {Type: TokenType_Question},
-		"!":   {Type: TokenType_Bang},
 	}
 
 	TokenTypeKeywords map[string]Token = map[string]Token{
@@ -237,6 +236,7 @@ var (
 		"extern":  {Type: TokenType_Extern},
 		"public":  {Type: TokenType_Public},
 		"break":   {Type: TokenType_Break},
+		"when":    {Type: TokenType_When},
 		"spawn":   {Type: TokenType_Spawn},
 	}
 

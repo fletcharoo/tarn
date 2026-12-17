@@ -37,8 +37,8 @@ const (
 	ExprType_Not
 	ExprType_DestructureAssign
 	ExprType_ErrorPropagate
-	ExprType_SuccessPropagate
 	ExprType_Break
+	ExprType_When
 	ExprType_Extern
 	ExprType_ExternError
 	ExprType_UseModule
@@ -82,8 +82,8 @@ func (MethodDefinition) Type() int  { return ExprType_MethodDefinition }
 func (Not) Type() int               { return ExprType_Not }
 func (DestructureAssign) Type() int { return ExprType_DestructureAssign }
 func (ErrorPropagate) Type() int    { return ExprType_ErrorPropagate }
-func (SuccessPropagate) Type() int  { return ExprType_SuccessPropagate }
 func (Break) Type() int             { return ExprType_Break }
+func (When) Type() int              { return ExprType_When }
 func (ExternFunction) Type() int    { return ExprType_Extern }
 func (ExternError) Type() int       { return ExprType_ExternError }
 func (UseModule) Type() int         { return ExprType_UseModule }
@@ -400,13 +400,14 @@ type ErrorPropagate struct {
 	Value Expr
 }
 
-type SuccessPropagate struct {
-	shared.Position
-	Value Expr
-}
-
 type Break struct {
 	shared.Position
+}
+
+type When struct {
+	shared.Position
+	Condition Expr
+	Value     Expr
 }
 
 type Spawn struct {
