@@ -2,13 +2,14 @@ lists = use "./lists.tarn"
 sys = use "./sys.tarn"
 
 test public record = [
+	group string
 	name list<string>
 	fails list<tuple<string, string>>
 	pass number
 ]
 
-new public function<-> test> = [
-	t test
+new public function<group string -> test> = [
+	t test = {group = group}
 	t
 ]
 
@@ -61,10 +62,11 @@ isEqual public method<t mutable test, name string, expected *T, actual *T -> tes
 ]
 
 results public method<t test -> string> = [
-	failsNum = length(t.fails)
-	response mutable = "\n"
+	when length(t.fails) == 0 (sys.println("✅ %(t.group)"))
+	
+	response mutable string
 	each _, v in t.fails [
-		response ..= "❌ %(v.(0))\n\t%(v.(1))\n\n"
+		response ..= sys.println("❌ %(t.group..":"..v.(0))\n\t%(v.(1))")
 	]
-	sys.println(response.."pass: %(t.pass)\nfail: %(failsNum)\n")
+	response
 ]

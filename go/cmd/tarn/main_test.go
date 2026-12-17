@@ -2036,3 +2036,73 @@ func Test_RunCommand_TestWithoutModule(t *testing.T) {
 	assert.Equal(t, 2, runCommand([]string{"test", filepath.Join(folder, "solo.test.tarn")}, io.Discard, &stderr))
 	assert.Empty(t, stderr.String())
 }
+
+func Test_RunCommand_TestFolder(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "app", "nested"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, ".hidden"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "root.test.tarn"), []byte("0\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "main.tarn"), []byte("3\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "app.test.tarn"), []byte("0\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "app", "nested", "nested.test.tarn"), []byte("4\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, ".hidden", "hidden.test.tarn"), []byte("5\n"), 0o644))
+	t.Chdir(filepath.Join(folder, "app"))
+
+	testCases := map[string]struct {
+		target   string
+		expected int
+		stdout   string
+	}{
+		"current_folder": {
+			target:   ".",
+			expected: 0,
+			stdout:   "",
+		},
+		"current_folder_recursive": {
+			target:   "./...",
+			expected: 1,
+			stdout:   "FAIL nested/nested.test.tarn\n",
+		},
+		"target_folder": {
+			target:   "./nested",
+			expected: 1,
+			stdout:   "FAIL nested/nested.test.tarn\n",
+		},
+		"parent_folder": {
+			target:   "..",
+			expected: 0,
+			stdout:   "",
+		},
+		"parent_folder_recursive": {
+			target:   "../...",
+			expected: 1,
+			stdout:   "FAIL ../app/nested/nested.test.tarn\n",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			actual := runCommand([]string{"test", tc.target}, &stdout, io.Discard)
+			assert.Equal(t, tc.expected, actual)
+			assert.Equal(t, tc.stdout, stdout.String())
+		})
+	}
+}
+
+func Test_RunCommand_TestFolderEmpty(t *testing.T) {
+	folder := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "main.tarn"), []byte("0\n"), 0o644))
+
+	var stdout bytes.Buffer
+	assert.Equal(t, 0, runCommand([]string{"test", folder + "/..."}, &stdout, io.Discard))
+	assert.Equal(t, "no test files\n", stdout.String())
+}
+
+func Test_RunCommand_TestFolderMissing(t *testing.T) {
+	folder := t.TempDir()
+
+	var stderr bytes.Buffer
+	assert.Equal(t, 1, runCommand([]string{"test", filepath.Join(folder, "missing") + "/..."}, io.Discard, &stderr))
+	assert.Contains(t, stderr.String(), "error:")
+}

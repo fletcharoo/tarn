@@ -2,7 +2,7 @@ sys = use "../core/sys.tarn"
 test = use "../core/test.tarn"
 shared = use "./shared.tarn"
 
-t mutable = test.new()
+t mutable = test.new("ir_lexer")
 
 t = t::run("getChar", function<t mutable test.test -> test.test or error> [
     input = "hello world"
