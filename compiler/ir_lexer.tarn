@@ -41,10 +41,10 @@ tokenKeywords map<string, Token> = {
     "mul" = {type = TokenType.Mul}
 }
 
-Lexer record = [
+Lexer public record = [
     input string
     index number
-    buffer Token or none
+    buffer Token or none = none
 ]
 
 new public function<input string -> Lexer> = [
@@ -189,55 +189,49 @@ getToken public method<l mutable Lexer -> tuple<Lexer, Token> or error> = [
     while true [
         l, r = l::peekChar():match [
             err error (
-                match [
-                    err == shared.errEOF (
-                        tok.type = TokenType.EOF
-                        break
-                    )
-                    _ err
-                ]
+                when err == shared.errEOF (
+                    tok.type = TokenType.EOF
+                    (l, tok)
+                )
+                err
             )
             t tuple<Lexer, string> (
                 t.(0), t.(1)
             )
         ]?
 
-        match [
-            unicode.isWhitespace(r) (
-                l.index++
-            )
-            unicode.isNumber(r) (
-                l, tok = l::getTokenNumber()?
-                break
-            )
-            r == "\"" (
-                l.index++
-                l, tok = l::getTokenString()?
-                break
-            )
-            r == "@" (
-                l.index++
-                l, tok = l::getTokenLabel()?
-                tok.type = TokenType.BlockLabel
-                break
-            )
-            r == "%" (
-                l.index++
-                l, tok = l::getTokenLabel()?
-                tok.type = TokenType.RegisterLabel
-                break
-            )
-            unicode.isLetter(r) (
-                l, tok = l::getTokenLabel()?
+        when unicode.isNumber(r) (
+            l::getTokenNumber()?
+        )
+        when r == "\"" (
+            l.index++
+            l::getTokenString()?
+        )
+        when r == "@" (
+            l.index++
+            l, tok = l::getTokenLabel()?
+            tok.type = TokenType.BlockLabel
+            (l, tok)
+        )
+        when r == "%" (
+            l.index++
+            l, tok = l::getTokenLabel()?
+            tok.type = TokenType.RegisterLabel
+            (l, tok)
+        )
+        when unicode.isLetter(r) (
+            l, tok = l::getTokenLabel()?
+            match tokenKeywords.(tok.value) [
+                ktok Token (l, ktok)
+                n none (l, tok)
+            ]
+        )
 
-                tok = match tokenKeywords.(tok.value) [
-                    ktok Token ktok
-                    n none tok
-                ]
-                break
-            )
-            _ shared.errUnexpectedCharacter
-        ]?
+        when not unicode.isWhitespace(r) (
+            shared.errUnexpectedCharacter..("%(r)")
+        )
+
+        l.index++
     ]
 
     (l, tok)

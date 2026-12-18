@@ -1,0 +1,156 @@
+#
+# Instructions
+#
+Opcode public enum = [
+    Undefined
+    Exit
+    Add
+    Sub
+    Mul
+    Div
+]
+
+Instruction public record = [
+    type Opcode
+    p1 number
+    p2 number
+    p3 number
+]
+
+makeInstructionExit public function<p1 number -> Instruction> = [
+    {
+        type = Opcode.Exit,
+        p1 = p1
+    }
+]
+
+makeInstructionAdd public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Add,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionSub public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Sub,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+
+makeInstructionMul public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Mul,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+
+makeInstructionDiv public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Div,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+#
+# Kinds
+#
+KindType public enum = [
+    Undefined
+    String
+    Number
+]
+
+KindInfo public record = [
+    kindType KindType
+    kindName string
+]
+
+isSame public method<k1 KindInfo, k2 KindInfo -> bool> = [
+    when k1.kindType != k2.kindType (false)
+    when k1.kindName != k2.kindName (false)
+
+    true
+]
+
+makeKindString public function<-> KindInfo> = [
+    {
+        kindType = KindType.String
+    }
+]
+
+makeKindNumber public function<-> KindInfo> = [
+    {
+        kindType = KindType.Number
+    }
+]
+
+#
+# Values
+#
+Value public record = [
+    kind KindInfo
+    value string or number
+]
+
+isSame public method<v1 Value, v2 Value -> bool> = [
+    when not v1.kind::isSame(v2.kind) (false)
+    when v1.value != v2.value (false)
+
+    true
+]
+
+makeValueString public function<value string -> Value> = [
+    {
+        kind = makeKindString(),
+        value = value
+    }
+]
+
+makeValueNumber public function<value number -> Value> = [
+    {
+        kind = makeKindNumber(),
+        value = value
+    }
+]
+
+#
+# BlockInfo
+#
+BlockInfo public record = [
+    blockID public number
+    resultKind public KindInfo
+    instructions public list<Instruction>
+    registers public list<Value>
+]
+
+# Returns the index of the instruction
+addInstruction public method<b mutable BlockInfo, instr Instruction -> BlockInfo, number> = [
+    r = length(b.instructions)
+    b.instructions ..= {instr}
+    (b, r)
+]
+
+# Returns the register the value was placed in
+addRegister public method<b mutable BlockInfo, value Value -> BlockInfo, number> = [
+    r = length(b.registers)
+    b.registers ..= {value}
+    (b, r)
+]
+
+#
+# Program
+#
+Program public record = [
+    blocks public list<BlockInfo>
+]

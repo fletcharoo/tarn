@@ -1,105 +1,227 @@
 lexer = use "./ir_lexer.tarn"
 shared = use "./shared.tarn"
+models = use "./ir_models.tarn"
 
-#
-# Instructions
-#
-Opcode public enum = [
-    Undefined
-    Exit
-    Add
-    Sub
-    Mul
-    Div
+Parser public record = [
+    lexer lexer.Lexer
+    buffer lexer.Token or none = none
 ]
 
-Instruction public record = [
-    type Opcode
-    p1 number
-    p2 number
-    p3 number
+peek method<p mutable Parser -> tuple<Parser, lexer.Token> or error> = [
+    match p.buffer [
+        n none (
+            p.lexer, tok = p.lexer::getToken()?
+            p.buffer = tok
+            (p, tok)
+        )
+        t lexer.Token (
+            (p, t)
+        )
+    ]
 ]
 
-makeInstructionExit function<p1 number -> Instruction> = [
-    {
-        type = Opcode.Exit,
-        p1 = p1
-    }
+next method<p mutable Parser -> tuple<Parser, lexer.Token> or error> = [
+    p, tok = p::peek()?
+    p.buffer = none
+    (p, tok)
 ]
 
-makeInstructionAdd function<p1 number, p2 number, p3 number -> Instruction> = [
-    {
-        type = Opcode.Add,
-        p1 = p1,
-        p2 = p2,
-        p3 = p3
-    }
+check method<p mutable Parser, t lexer.TokenType -> tuple<Parser, bool> or error> = [
+    p, tok = p::peek()?
+    (p, tok.type == t)
 ]
 
-makeInstructionSub function<p1 number, p2 number, p3 number -> Instruction> = [
-    {
-        type = Opcode.Sub,
-        p1 = p1,
-        p2 = p2,
-        p3 = p3
-    }
+maybe method<p mutable Parser, t lexer.TokenType -> tuple<Parser, bool> or error> = [
+    p, r = p::check(t)?
+    when not r ((p, false))
+    (p, true)
 ]
 
-
-makeInstructionMul function<p1 number, p2 number, p3 number -> Instruction> = [
-    {
-        type = Opcode.Mul,
-        p1 = p1,
-        p2 = p2,
-        p3 = p3
-    }
+expect method<p mutable Parser, t lexer.TokenType -> tuple<Parser, lexer.Token> or error> = [
+    p, r = p::check(t)?
+    match r [
+        true p::next()?
+        false (
+            p, tok = p::peek()?
+            shared.errUnexpectedToken.."expected: %(t), actual: %(tok)"
+        )
+    ]
 ]
 
-
-makeInstructionDiv function<p1 number, p2 number, p3 number -> Instruction> = [
-    {
-        type = Opcode.Div,
-        p1 = p1,
-        p2 = p2,
-        p3 = p3
-    }
+parseKind method<p Parser, t lexer.TokenType -> models.KindInfo or error> = [
+    when t == lexer.TokenType.StringType (models.makeKindString())
+    when t == lexer.TokenType.StringLiteral (models.makeKindString())
+    when t == lexer.TokenType.NumberType (models.makeKindNumber())
+    when t == lexer.TokenType.NumberLiteral (models.makeKindNumber())
+    shared.errUnknownKind..tostring(t)
 ]
 
-#
-# Values
-#
-KindType public enum = [
-    Undefined
-    String
-    Number
-    Bool
-    List
-    Tuple
-    Union
-    Record
-    Function
-    Error
-    Map
-    Enum
-    None
-    Routine
+parseLabel method<p mutable Parser, t lexer.TokenType -> tuple<Parser, number> or error> = [
+    p, tok = p::expect(t)?
+    (p, tonumber(tok.value)?)
 ]
 
-KindInfo public record = [
-    kindType KindType
-    kindName string
-    fieldName string
-    params list<KindInfo>
+parseBlockLabel method<p mutable Parser -> tuple<Parser, number> or error> = [
+    p::parseLabel(lexer.TokenType.BlockLabel)
 ]
 
-isSame method<k1 KindInfo, k2 KindInfo -> bool> = [
-    when k1.kindType != k2.kindType (false)
-    when k1.kindName != k2.kindName (false)
-    when length(k1.params) != length(k2.params) (false)
+parseRegisterLabel method<p mutable Parser -> tuple<Parser, number> or error> = [
+    p::parseLabel(lexer.TokenType.RegisterLabel)
+]
 
-    each i, v in k1.params [
-        when not v::isSame(k2.params.(i)) (false)
+parseValue method<p mutable Parser -> tuple<Parser, models.Value> or error> = [
+    p, tok = p::next()?
+    value = match tok.type [
+        lexer.TokenType.StringType (
+            models.makeValueString("")
+        )
+        lexer.TokenType.StringLiteral (
+            models.makeValueString(tok.value)
+        )
+        lexer.TokenType.NumberType (
+            models.makeValueNumber(0)
+        )
+        lexer.TokenType.NumberLiteral (
+            models.makeValueNumber(tonumber(tok.value)?)
+        )
+        _ shared.errUnexpectedToken..tostring(tok)
+    ]?
+    (p, value)
+]
+
+parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> = [
+    b mutable models.BlockInfo
+    p, blockID = p::parseBlockLabel()?
+    b.blockID = blockID
+    p, _ = p::expect(lexer.TokenType.Result)?
+    p, kindTok = p::next()?
+    b.resultKind = p::parseKind(kindTok.type)?
+
+    atBlockEnd mutable bool
+    while true [
+        p, tok = p::next()?
+        when tok.type == lexer.TokenType.EOF (shared.errUnexpectedEOF)
+        when tok.type == lexer.TokenType.Result (shared.errBlockHasResult)
+
+        match tok.type [
+            lexer.TokenType.Local (
+                p, value = p::parseValue()?
+                b, _ = b::addRegister(value)
+            )
+            lexer.TokenType.Exit (
+                p, p1 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionExit(p1))
+            )
+            lexer.TokenType.BlockEnd (
+                break
+            )
+            lexer.TokenType.Add (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, isRegister = p::maybe(lexer.TokenType.RegisterLabel)?
+                p3 = match isRegister [
+                    true (
+                        p, regnum = p::parseRegisterLabel()?
+                        regnum
+                    )
+                    false (
+                        p, value = p::parseValue()?
+                        b, regnum = b::addRegister(value)
+                        regnum
+                    )
+                ]
+                b, _ = b::addInstruction(models.makeInstructionAdd(p1, p2, p3))
+            )
+            lexer.TokenType.Sub (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, isRegister = p::maybe(lexer.TokenType.RegisterLabel)?
+                p3 = match isRegister [
+                    true (
+                        p, regnum = p::parseRegisterLabel()?
+                        regnum
+                    )
+                    false (
+                        p, value = p::parseValue()?
+                        b, regnum = b::addRegister(value)
+                        regnum
+                    )
+                ]
+                b, _ = b::addInstruction(models.makeInstructionSub(p1, p2, p3))
+            )
+            lexer.TokenType.Mul (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, isRegister = p::maybe(lexer.TokenType.RegisterLabel)?
+                p3 = match isRegister [
+                    true (
+                        p, regnum = p::parseRegisterLabel()?
+                        regnum
+                    )
+                    false (
+                        p, value = p::parseValue()?
+                        b, regnum = b::addRegister(value)
+                        regnum
+                    )
+                ]
+                b, _ = b::addInstruction(models.makeInstructionMul(p1, p2, p3))
+            )
+            lexer.TokenType.Div (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, isRegister = p::maybe(lexer.TokenType.RegisterLabel)?
+                p3 = match isRegister [
+                    true (
+                        p, regnum = p::parseRegisterLabel()?
+                        regnum
+                    )
+                    false (
+                        p, value = p::parseValue()?
+                        b, regnum = b::addRegister(value)
+                        regnum
+                    )
+                ]
+                b, _ = b::addInstruction(models.makeInstructionDiv(p1, p2, p3))
+            )
+            _ shared.errUnexpectedToken..("%(tok.type)")
+        ]?
+
+        p, atBlockEnd = p::maybe(lexer.TokenType.BlockEnd)?
     ]
 
-    true
+    (p, b)
+]
+
+parseProgram method<p mutable Parser -> tuple<Parser, models.Program> or error> = [
+    pr mutable models.Program
+
+    while not (p, atEOF = p::maybe(lexer.TokenType.EOF)?; atEOF) [
+        p, _ = p::expect(lexer.TokenType.BlockStart)?
+        p, b = p::parseBlock()?
+        when b.blockID < 0 (shared.errInvalidBlockID..tostring(b.blockID))
+        each i, v in pr.blocks [
+            when v.blockID == b.blockID (shared.errBlockAlreadyExists)
+        ]
+        while length(pr.blocks) <= b.blockID [
+            pr.blocks ..= {{blockID = -1}}
+        ]
+        pr.blocks.(b.blockID) = b
+
+        p, atEOF = p::maybe(lexer.TokenType.EOF)?
+    ]
+
+    each i, v in pr.blocks [
+        when v.blockID < 0 (shared.errInvalidBlockID..tostring(v.blockID))
+    ]
+
+    (p, pr)
+]
+
+parse public function<l lexer.Lexer -> models.Program or error> = [
+    p Parser = {
+        lexer = l
+    }
+
+    _, program = p::parseProgram()?
+    program
 ]
