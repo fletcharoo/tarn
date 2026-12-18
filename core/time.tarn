@@ -1,0 +1,1 @@
+unixMicro public function<-> number> = extern "time.unix_micro"

@@ -1,0 +1,5 @@
+errNotFound public error = extern "process.not_found"
+errStartFailed public error = extern "process.start_failed"
+errFailed public error = extern "process.failed"
+
+run public function<command string, args list<string> -> string or error> = extern "process.run"
