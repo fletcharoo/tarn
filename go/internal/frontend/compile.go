@@ -2143,6 +2143,14 @@ func (c *Compiler) compileExprFor(b *blockBuilder, expr Expr, kind ir.KindInfo) 
 		return reg, err
 	}
 
+	if literal, ok := expr.(ListLiteral); ok && len(literal.Values) == 0 {
+		return c.compileEmptyLiteral(b, literal, kind)
+	}
+
+	if operation, ok := expr.(Operation); ok && isListLiteralConcat(operation) {
+		return c.compileListLiteralConcat(b, operation, kind)
+	}
+
 	if literal, ok := expr.(RecordLiteral); ok {
 		return c.compileRecordLiteral(b, literal, kind)
 	}
@@ -2168,6 +2176,19 @@ func (c *Compiler) compileExprFor(b *blockBuilder, expr Expr, kind ir.KindInfo) 
 	}
 
 	return c.compileExpr(b, expr)
+}
+
+func (c *Compiler) compileEmptyLiteral(b *blockBuilder, literal ListLiteral, kind ir.KindInfo) (int, error) {
+	switch kind.KindType {
+	case ir.Kind_List:
+		return b.emitList(kind, nil), nil
+	case ir.Kind_Map:
+		return b.emitMap(kind, nil, nil), nil
+	case ir.Kind_Record:
+		return c.compileRecordLiteral(b, RecordLiteral{Position: literal.Position}, kind)
+	}
+
+	return 0, shared.ErrEmptyLiteralNoType
 }
 
 func (c *Compiler) compileRecordLiteral(b *blockBuilder, literal RecordLiteral, kind ir.KindInfo) (int, error) {
@@ -3129,10 +3150,10 @@ func (b *blockBuilder) widenUnion(kind ir.KindInfo, valueReg int) int {
 
 func (c *Compiler) compileListLiteral(b *blockBuilder, literal ListLiteral) (int, error) {
 	if len(literal.Values) == 0 {
-		return 0, shared.ErrEmptyListLiteral
+		return 0, shared.ErrEmptyLiteralNoType
 	}
 
-	regNums, err := c.compileListLiteralValues(b, literal)
+	regNums, err := c.compileListLiteralValues(b, literal, ir.KindInfo{})
 	if err != nil {
 		return 0, err
 	}
@@ -3146,10 +3167,6 @@ func (c *Compiler) compileListLiteral(b *blockBuilder, literal ListLiteral) (int
 }
 
 func (c *Compiler) compileTypedListLiteral(b *blockBuilder, literal ListLiteral, kind ir.KindInfo) (int, error) {
-	if len(literal.Values) == 0 {
-		return 0, shared.ErrEmptyListLiteral
-	}
-
 	regNums := make([]int, len(literal.Values))
 	unreachable := false
 	for i, value := range literal.Values {
@@ -4682,10 +4699,8 @@ func (c *Compiler) compileOperation(b *blockBuilder, operation Operation) (int, 
 		return c.compileLogicalOperation(b, operation)
 	}
 
-	_, isLeftListLiteral := operation.Left.(ListLiteral)
-	_, isRightListLiteral := operation.Right.(ListLiteral)
-	if operation.OperatorType == TokenType_Concat && isLeftListLiteral != isRightListLiteral {
-		return c.compileListLiteralConcat(b, operation)
+	if isListLiteralConcat(operation) {
+		return c.compileListLiteralConcat(b, operation, ir.KindInfo{})
 	}
 
 	left, err := c.compileExpr(b, operation.Left)
@@ -4843,13 +4858,28 @@ func (c *Compiler) compileErrorIs(b *blockBuilder, leftReg int, rightReg int) in
 	return resultReg
 }
 
-func (c *Compiler) compileListLiteralConcat(b *blockBuilder, operation Operation) (int, error) {
+func isListLiteralConcat(operation Operation) bool {
+	_, isLeftListLiteral := operation.Left.(ListLiteral)
+	_, isRightListLiteral := operation.Right.(ListLiteral)
+	return operation.OperatorType == TokenType_Concat && isLeftListLiteral != isRightListLiteral
+}
+
+func listElementKind(kind ir.KindInfo) ir.KindInfo {
+	if kind.KindType != ir.Kind_List {
+		return ir.KindInfo{}
+	}
+	return kind.Params[0]
+}
+
+func (c *Compiler) compileListLiteralConcat(b *blockBuilder, operation Operation, contextKind ir.KindInfo) (int, error) {
 	leftLiteral, isLeftListLiteral := operation.Left.(ListLiteral)
 	var literalRegs []int
 	var otherReg int
+	var elementKind ir.KindInfo
 	var err error
 	if isLeftListLiteral {
-		if literalRegs, err = c.compileListLiteralValues(b, leftLiteral); err != nil {
+		elementKind = listElementKind(contextKind)
+		if literalRegs, err = c.compileListLiteralValues(b, leftLiteral, elementKind); err != nil {
 			return 0, err
 		}
 		if slices.ContainsFunc(literalRegs, b.isNever) {
@@ -4864,25 +4894,32 @@ func (c *Compiler) compileListLiteralConcat(b *blockBuilder, operation Operation
 		if otherReg, err = c.compileExpr(b, operation.Left); err != nil {
 			return 0, err
 		}
+		elementKind = listElementKind(b.getRegisterKind(otherReg))
 		if b.isNever(otherReg) {
 			var deadRegs []int
 			b.dead++
-			deadRegs, err = c.compileListLiteralValues(b, operation.Right.(ListLiteral))
+			deadRegs, err = c.compileListLiteralValues(b, operation.Right.(ListLiteral), elementKind)
 			b.dead--
 			literalRegs = deadRegs
 		} else {
-			literalRegs, err = c.compileListLiteralValues(b, operation.Right.(ListLiteral))
+			literalRegs, err = c.compileListLiteralValues(b, operation.Right.(ListLiteral), elementKind)
 		}
 		if err != nil {
 			return 0, err
 		}
 	}
 
-	if b.isNever(otherReg) {
-		elementKind, err := b.unifyKinds(literalRegs, shared.ErrListMixedKinds)
+	if b.isNever(otherReg) && elementKind.KindType == ir.Kind_Undefined {
+		if len(literalRegs) == 0 {
+			return 0, shared.ErrEmptyLiteralNoType
+		}
+		elementKind, err = b.unifyKinds(literalRegs, shared.ErrListMixedKinds)
 		if err != nil {
 			return 0, err
 		}
+	}
+
+	if b.isNever(otherReg) {
 		otherReg = b.declareNever(ir.MakeKindList(elementKind))
 	}
 
@@ -4906,16 +4943,21 @@ func (c *Compiler) compileListLiteralConcat(b *blockBuilder, operation Operation
 	return c.compileListConcat(b, otherReg, literalReg)
 }
 
-func (c *Compiler) compileListLiteralValues(b *blockBuilder, literal ListLiteral) ([]int, error) {
+func (c *Compiler) compileListLiteralValues(b *blockBuilder, literal ListLiteral, elementKind ir.KindInfo) ([]int, error) {
 	regNums := make([]int, len(literal.Values))
 	unreachable := false
 	for i, value := range literal.Values {
 		var reg int
 		var err error
-		if unreachable {
+		switch {
+		case unreachable && elementKind.KindType == ir.Kind_Undefined:
 			reg, err = c.compileDeadExpr(b, value)
-		} else {
+		case unreachable:
+			reg, err = c.compileDeadExprFor(b, value, elementKind)
+		case elementKind.KindType == ir.Kind_Undefined:
 			reg, err = c.compileExpr(b, value)
+		default:
+			reg, err = c.compileExprFor(b, value, elementKind)
 		}
 		if err != nil {
 			return nil, err

@@ -27,7 +27,7 @@ var (
 	ErrInvalidAssignment      = errors.New("can't assign to this expression")
 	ErrExprNotSupported       = errors.New("expression type is not yet supported")
 	ErrEmptyBlock             = errors.New("block is empty; block must have at least 1 instruction")
-	ErrEmptyListLiteral       = errors.New("list literal is empty; lists must have at least 1 value")
+	ErrEmptyLiteralNoType     = errors.New("empty literal {} has no type; it must be assigned to something declared as a list, map or record type")
 	ErrListMixedKinds         = errors.New("list has multiple different kinds; every value in a list must be of the same kind")
 	ErrVariableNotDefined     = errors.New("variable is not defined")
 	ErrVariableNotMutable     = errors.New("attempting to assign an immutable variable")

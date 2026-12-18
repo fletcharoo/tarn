@@ -1158,6 +1158,10 @@ func (p *Parser) parseTuple(position shared.Position, first Expr) Expr {
 
 func (p *Parser) parseList(position shared.Position) Expr {
 	p.skipNewlines()
+	if p.match(TokenType_CloseBrace) {
+		return ListLiteral{Position: position}
+	}
+
 	first := p.parseExpression()
 	if variable, ok := first.(VariableReturn); ok && p.match(TokenType_Equal) {
 		return p.parseRecordLiteral(position, variable.Label)

@@ -1334,6 +1334,170 @@ func Test_Run(t *testing.T) {
 				`,
 			expected: float64(1),
 		},
+		"empty_literal_list": {
+			input: `
+				l list<number> = {}
+				length(l)
+				`,
+			expected: float64(0),
+		},
+		"empty_literal_list_multiline": {
+			input: `
+				l list<number> = {
+				}
+				length(l)
+				`,
+			expected: float64(0),
+		},
+		"empty_literal_list_arg": {
+			input: `
+				count function<l list<number> -> number> = [ length(l) ]
+				count({})
+				`,
+			expected: float64(0),
+		},
+		"empty_literal_list_return": {
+			input: `
+				names function<-> list<string>> = [ {} ]
+				length(names())
+				`,
+			expected: float64(0),
+		},
+		"empty_literal_list_reassign": {
+			input: `
+				l mutable = {1, 2}
+				l = {}
+				length(l)
+				`,
+			expected: float64(0),
+		},
+		"empty_literal_nested_list": {
+			input: `
+				l list<list<number>> = {{}}
+				length(l) * 10 + length(l.(0))
+				`,
+			expected: float64(10),
+		},
+		"empty_literal_map": {
+			input: `
+				m mutable map<string, number> = {}
+				m.("a") = 2
+				length(m)
+				`,
+			expected: float64(1),
+		},
+		"empty_literal_map_value": {
+			input: `
+				m map<string, list<number>> = {"a" = {}}
+				length(m)
+				`,
+			expected: float64(1),
+		},
+		"empty_literal_record_defaults": {
+			input: `
+				point record = [x number = 1 y number = 2]
+				p point = {}
+				p
+				`,
+			expected: []any{float64(1), float64(2)},
+		},
+		"empty_literal_record_zero_values": {
+			input: `
+				person record = [name string age number active bool]
+				p person = {}
+				p
+				`,
+			expected: []any{"", float64(0), false},
+		},
+		"empty_literal_record_mixed": {
+			input: `
+				person record = [name string = "Picard" age number]
+				p person = {}
+				p
+				`,
+			expected: []any{"Picard", float64(0)},
+		},
+		"empty_literal_record_nested_defaults": {
+			input: `
+				point record = [x number = 1 y number = 2]
+				line record = [start point end point]
+				l line = {}
+				l.end.y
+				`,
+			expected: float64(2),
+		},
+		"empty_literal_record_field": {
+			input: `
+				point record = [x number = 1]
+				box record = [p point items list<point>]
+				b box = {p = {}, items = {}}
+				b.p.x + length(b.items)
+				`,
+			expected: float64(1),
+		},
+		"empty_literal_field_default": {
+			input: `
+				box record = [items list<number> = {}]
+				b box = {}
+				length(b.items)
+				`,
+			expected: float64(0),
+		},
+		"empty_literal_concat_assign_nothing": {
+			input: `
+				l mutable = {1}
+				l ..= {}
+				length(l)
+				`,
+			expected: float64(1),
+		},
+		"empty_literal_concat_assign_record": {
+			input: `
+				point record = [x number = 1 y number]
+				l mutable list<point> = {}
+				l ..= {{}}
+				l
+				`,
+			expected: []any{[]any{float64(1), float64(0)}},
+		},
+		"record_literal_concat_assign": {
+			input: `
+				point record = [x number = 1 y number]
+				l mutable list<point> = {}
+				l ..= {{y = 5}}
+				l
+				`,
+			expected: []any{[]any{float64(1), float64(5)}},
+		},
+		"record_literal_concat_assign_field": {
+			input: `
+				point record = [x number = 1 y number]
+				program record = [blocks list<point>]
+				pr mutable program = {}
+				pr.blocks ..= {{y = -1}}
+				pr.blocks ..= {{}}
+				pr.blocks
+				`,
+			expected: []any{[]any{float64(1), float64(-1)}, []any{float64(1), float64(0)}},
+		},
+		"record_literal_concat_right_inferred": {
+			input: `
+				point record = [x number = 1 y number]
+				l list<point> = {}
+				r = l .. {{y = 3}}
+				r.(0).y
+				`,
+			expected: float64(3),
+		},
+		"record_literal_concat_left_from_target": {
+			input: `
+				point record = [x number = 1 y number]
+				l mutable list<point> = {{y = 1}}
+				l = {{y = 2}} .. l
+				l.(0).y * 10 + l.(1).y
+				`,
+			expected: float64(21),
+		},
 		"record_literal_in_typed_tuple": {
 			input: `
 				point record = [x number]
@@ -9153,7 +9317,56 @@ func Test_Run_Error(t *testing.T) {
 			input: `
 					l = {}
 				`,
-			expected: shared.ErrUnexpectedToken,
+			expected: shared.ErrEmptyLiteralNoType,
+		},
+		"empty_literal_bare": {
+			input:    `{}`,
+			expected: shared.ErrEmptyLiteralNoType,
+		},
+		"empty_literal_number": {
+			input:    `n number = {}`,
+			expected: shared.ErrEmptyLiteralNoType,
+		},
+		"empty_literal_union": {
+			input: `
+				l list<number> or none = {}
+				1
+				`,
+			expected: shared.ErrEmptyLiteralNoType,
+		},
+		"empty_literal_concat_both": {
+			input:    `{} .. {}`,
+			expected: shared.ErrEmptyLiteralNoType,
+		},
+		"empty_literal_concat_never": {
+			input:    `panic("x") .. {}`,
+			expected: shared.ErrEmptyLiteralNoType,
+		},
+		"record_literal_concat_left_no_context": {
+			input: `
+				point record = [x number]
+				l list<point> = {}
+				r = {{x = 1}} .. l
+				1
+				`,
+			expected: shared.ErrRecordLiteralNoType,
+		},
+		"record_literal_concat_unknown_field": {
+			input: `
+				point record = [x number]
+				l mutable list<point> = {}
+				l ..= {{z = 1}}
+				1
+				`,
+			expected: shared.ErrRecordNoField,
+		},
+		"record_literal_concat_not_record_list": {
+			input: `
+				l mutable = {1}
+				l ..= {{x = 1}}
+				1
+				`,
+			expected: shared.ErrRecordLiteralNoType,
 		},
 		"list_mixed_kinds": {
 			input: `
@@ -11965,10 +12178,6 @@ func Test_Run_Error(t *testing.T) {
 				m.("a").x = 5
 				`,
 			expected: shared.ErrMapNestedAssignment,
-		},
-		"map_empty_literal": {
-			input:    `m map<string, number> = {}`,
-			expected: shared.ErrUnexpectedToken,
 		},
 		"map_record_named_map": {
 			input: `

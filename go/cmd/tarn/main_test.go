@@ -192,6 +192,19 @@ func Test_Execute(t *testing.T) {
 			},
 			expected: 9,
 		},
+		"empty_literal_module_record": {
+			files: map[string]string{
+				"main.tarn": `
+					g = use "./g.tarn"
+					p g.point = {}
+					l mutable list<g.point> = {}
+					l ..= {{y = 2}}
+					p.x + l.(0).y
+					`,
+				"g.tarn": `point public record = [x public number = 7 y public number = 1]`,
+			},
+			expected: 9,
+		},
 		"record_literal_arg_default": {
 			files: map[string]string{
 				"main.tarn": `
