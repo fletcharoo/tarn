@@ -1,13 +1,19 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <poll.h>
+#include <spawn.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "tarn.h"
 
 slot tarn_entry(void);
+
+extern char **environ;
 
 static Closure *pending_closure;
 static slot pending_arg;
@@ -352,6 +358,121 @@ slot tarn_env_get(slot arg) {
 		result->value = (slot)str_from_cstring(value);
 	}
 	return (slot)result;
+}
+
+slot tarn_process_run(slot arg) TARN_SYMBOL("tarn.process.run");
+slot tarn_time_unix_micro(void) TARN_SYMBOL("tarn.time.unix_micro");
+
+static slot process_start_failed(const Str *command) {
+	return extern_error(ERROR_PROCESS_START_FAILED_ID, ERROR_PROCESS_START_FAILED_MESSAGE, command);
+}
+
+static void read_available(int *fd, Buffer *output) {
+	char chunk[4096];
+	ssize_t bytes_read = read(*fd, chunk, sizeof chunk);
+	if (bytes_read > 0) {
+		buffer_append(output, chunk, (int64_t)bytes_read);
+		return;
+	}
+	if (bytes_read < 0 && errno == EINTR) {
+		return;
+	}
+	close(*fd);
+	*fd = -1;
+}
+
+slot tarn_process_run(slot arg) {
+	slot *args = (slot *)arg;
+	const Str *command = (const Str *)args[0];
+	const List *commandArgs = (const List *)args[1];
+
+	char **argv = tarn_alloc((commandArgs->len + 2) * (int64_t)sizeof(char *));
+	argv[0] = (char *)path_to_cstring(command);
+	if (!argv[0]) {
+		return process_start_failed(command);
+	}
+	for (int64_t i = 0; i < commandArgs->len; i++) {
+		argv[i + 1] = (char *)path_to_cstring((const Str *)commandArgs->items[i]);
+		if (!argv[i + 1]) {
+			return process_start_failed(command);
+		}
+	}
+
+	int stdout_pipe[2];
+	int stderr_pipe[2];
+	if (pipe(stdout_pipe) < 0) {
+		return process_start_failed(command);
+	}
+	if (pipe(stderr_pipe) < 0) {
+		close(stdout_pipe[0]);
+		close(stdout_pipe[1]);
+		return process_start_failed(command);
+	}
+
+	posix_spawn_file_actions_t actions;
+	posix_spawn_file_actions_init(&actions);
+	posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+	posix_spawn_file_actions_adddup2(&actions, stdout_pipe[1], 1);
+	posix_spawn_file_actions_adddup2(&actions, stderr_pipe[1], 2);
+	posix_spawn_file_actions_addclose(&actions, stdout_pipe[0]);
+	posix_spawn_file_actions_addclose(&actions, stderr_pipe[0]);
+	posix_spawn_file_actions_addclose(&actions, stdout_pipe[1]);
+	posix_spawn_file_actions_addclose(&actions, stderr_pipe[1]);
+
+	pid_t pid;
+	int spawn_error = posix_spawnp(&pid, argv[0], &actions, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&actions);
+	close(stdout_pipe[1]);
+	close(stderr_pipe[1]);
+
+	if (spawn_error) {
+		close(stdout_pipe[0]);
+		close(stderr_pipe[0]);
+		if (spawn_error == ENOENT) {
+			return extern_error(ERROR_PROCESS_NOT_FOUND_ID, ERROR_PROCESS_NOT_FOUND_MESSAGE, command);
+		}
+		return process_start_failed(command);
+	}
+
+	Buffer output = {0};
+	Buffer error_output = {0};
+	struct pollfd fds[2] = {{.fd = stdout_pipe[0], .events = POLLIN}, {.fd = stderr_pipe[0], .events = POLLIN}};
+	while (fds[0].fd >= 0 || fds[1].fd >= 0) {
+		if (poll(fds, 2, -1) < 0) {
+			if (errno == EINTR) {
+				continue;
+			}
+			break;
+		}
+		if (fds[0].fd >= 0 && fds[0].revents) {
+			read_available(&fds[0].fd, &output);
+		}
+		if (fds[1].fd >= 0 && fds[1].revents) {
+			read_available(&fds[1].fd, &error_output);
+		}
+	}
+	for (int i = 0; i < 2; i++) {
+		if (fds[i].fd >= 0) {
+			close(fds[i].fd);
+		}
+	}
+
+	int status;
+	pid_t waited;
+	do {
+		waited = waitpid(pid, &status, 0);
+	} while (waited < 0 && errno == EINTR);
+
+	if (waited < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+		return extern_error(ERROR_PROCESS_FAILED_ID, ERROR_PROCESS_FAILED_MESSAGE, buffer_to_str(&error_output));
+	}
+	return file_success((slot)buffer_to_str(&output));
+}
+
+slot tarn_time_unix_micro(void) {
+	struct timeval now;
+	gettimeofday(&now, NULL);
+	return number_to_slot((double)now.tv_sec * 1000000.0 + (double)now.tv_usec);
 }
 
 slot tarn_routine_new(slot closure, slot arg) {

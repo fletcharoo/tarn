@@ -3,9 +3,11 @@ package externs
 import (
 	"bytes"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/fletcharoo/tarn/go/internal/ir"
 	"github.com/fletcharoo/tarn/go/internal/shared"
@@ -35,6 +37,9 @@ func Test_Errors(t *testing.T) {
 		"file.permission_denied": {ID: shared.FirstExternErrorID - 2, Message: "permission denied"},
 		"file.is_directory":      {ID: shared.FirstExternErrorID - 3, Message: "is a directory"},
 		"file.failed":            {ID: shared.FirstExternErrorID - 4, Message: "file operation failed"},
+		"process.not_found":      {ID: shared.FirstExternErrorID - 5, Message: "command not found"},
+		"process.start_failed":   {ID: shared.FirstExternErrorID - 6, Message: "failed to start process"},
+		"process.failed":         {ID: shared.FirstExternErrorID - 7, Message: "process failed"},
 	}
 	assert.Equal(t, expected, Errors())
 }
@@ -388,4 +393,78 @@ func Test_Functions_EnvGet(t *testing.T) {
 			assert.Equal(t, tc.expected, externs["env.get"].Call(tc.name))
 		})
 	}
+}
+
+func Test_Functions_ProcessAndTimeKinds(t *testing.T) {
+	externs, err := Functions(&bytes.Buffer{}, &bytes.Buffer{}, nil)
+	require.NoError(t, err)
+
+	testCases := map[string]ir.KindInfo{
+		"process.run": ir.MakeKindFunction([]ir.KindInfo{
+			ir.MakeKindTuple([]ir.KindInfo{ir.MakeKindString(), ir.MakeKindList(ir.MakeKindString())}),
+			ir.MakeKindUnion([]ir.KindInfo{ir.MakeKindString(), ir.MakeKindError()}),
+		}),
+		"time.unix_micro": ir.MakeKindFunction([]ir.KindInfo{ir.MakeKindNumber()}),
+	}
+
+	for name, expected := range testCases {
+		t.Run(name, func(t *testing.T) {
+			assert.True(t, ir.IsSameKind(expected, externs[name].Kind))
+		})
+	}
+}
+
+func Test_Functions_ProcessRun(t *testing.T) {
+	testCases := map[string]struct {
+		command  string
+		args     []any
+		expected any
+	}{
+		"stdout": {
+			command:  "sh",
+			args:     []any{"-c", "printf 'hello world'"},
+			expected: shared.UnionValue{Tag: 0, Value: "hello world"},
+		},
+		"no_args": {
+			command:  "true",
+			args:     []any{},
+			expected: shared.UnionValue{Tag: 0, Value: ""},
+		},
+		"ignores_stderr_on_success": {
+			command:  "sh",
+			args:     []any{"-c", "printf out; printf err >&2"},
+			expected: shared.UnionValue{Tag: 0, Value: "out"},
+		},
+		"non_zero_exit": {
+			command:  "sh",
+			args:     []any{"-c", "printf out; printf oops >&2; exit 3"},
+			expected: externErrorValue(ProcessFailedErrorName, "oops"),
+		},
+		"not_found": {
+			command:  "tarn-command-that-does-not-exist",
+			args:     []any{},
+			expected: externErrorValue(ProcessNotFoundErrorName, "tarn-command-that-does-not-exist"),
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			externs, err := Functions(&bytes.Buffer{}, &bytes.Buffer{}, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, externs["process.run"].Call([]any{tc.command, tc.args}))
+		})
+	}
+}
+
+func Test_Functions_TimeUnixMicro(t *testing.T) {
+	externs, err := Functions(&bytes.Buffer{}, &bytes.Buffer{}, nil)
+	require.NoError(t, err)
+
+	before := float64(time.Now().UnixMicro())
+	actual := externs["time.unix_micro"].Call(nil).(float64)
+	after := float64(time.Now().UnixMicro())
+
+	assert.LessOrEqual(t, before, actual)
+	assert.LessOrEqual(t, actual, after)
+	assert.Equal(t, actual, math.Trunc(actual))
 }

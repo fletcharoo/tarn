@@ -1097,6 +1097,48 @@ value
 	assert.Equal(t, interpreted, runCompiled(t, source, args))
 }
 
+func Test_Compile_processAndTimeMatchInterpreter(t *testing.T) {
+	source := `
+		sys = use "../core/sys.tarn"
+		process = use "../core/process.tarn"
+		time = use "../core/time.tarn"
+		tostring(process.run("sh", {"-c", "printf 'hello world'"})):sys.println()
+		tostring(process.run("true", {})):sys.println()
+		tostring(process.run("sh", {"-c", "printf out; printf oops >&2; exit 3"})):sys.println()
+		tostring(process.run("tarn-command-that-does-not-exist", {})):sys.println()
+		match process.run("tarn-command-that-does-not-exist", {}) [
+			s string s
+			e error match [
+				e == process.errNotFound "not found"
+				_ "other"
+			]
+		]:sys.println()
+		start = time.unixMicro()
+		tostring((start > 0) and (time.unixMicro() >= start)):sys.println()
+		0
+	`
+	expected := runResult{stdout: `hello world
+
+process failed: oops
+command not found: tarn-command-that-does-not-exist
+not found
+true
+`}
+
+	program := compileSource(t, source, nil, io.Discard, io.Discard)
+	_, err := generateIL(program)
+	require.NoError(t, err)
+
+	interpreted := interpret(t, source, nil)
+	assert.Equal(t, expected, interpreted)
+
+	if !toolsAvailable() {
+		t.Skip("qbe or cc not on PATH")
+	}
+
+	assert.Equal(t, interpreted, runCompiled(t, source, nil))
+}
+
 type runResult struct {
 	exitCode int
 	stdout   string
@@ -1119,7 +1161,7 @@ func parseIR(t *testing.T, input string) ir.Program {
 
 func coreFileSystem(t *testing.T, entrySource string) fstest.MapFS {
 	fsys := fstest.MapFS{"app/main.tarn": &fstest.MapFile{Data: []byte(entrySource)}}
-	for _, module := range []string{"sys", "math", "lists", "strings", "maps", "file", "env"} {
+	for _, module := range []string{"sys", "math", "lists", "strings", "maps", "file", "env", "process", "time"} {
 		source, err := os.ReadFile(filepath.Join("..", "..", "..", "core", module+".tarn"))
 		require.NoError(t, err)
 		fsys["core/"+module+".tarn"] = &fstest.MapFile{Data: source}

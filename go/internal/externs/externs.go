@@ -1,13 +1,17 @@
 package externs
 
 import (
+	"bytes"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/fletcharoo/tarn/go/internal/frontend"
 	"github.com/fletcharoo/tarn/go/internal/ir"
@@ -20,6 +24,9 @@ const (
 	FilePermissionDeniedErrorName = "file.permission_denied"
 	FileIsDirectoryErrorName      = "file.is_directory"
 	FileFailedErrorName           = "file.failed"
+	ProcessNotFoundErrorName      = "process.not_found"
+	ProcessStartFailedErrorName   = "process.start_failed"
+	ProcessFailedErrorName        = "process.failed"
 )
 
 type externError struct {
@@ -33,6 +40,9 @@ var externErrors = []externError{
 	{name: FilePermissionDeniedErrorName, message: "permission denied"},
 	{name: FileIsDirectoryErrorName, message: "is a directory"},
 	{name: FileFailedErrorName, message: "file operation failed"},
+	{name: ProcessNotFoundErrorName, message: "command not found"},
+	{name: ProcessStartFailedErrorName, message: "failed to start process"},
+	{name: ProcessFailedErrorName, message: "process failed"},
 }
 
 func Errors() map[string]shared.ExternError {
@@ -58,6 +68,8 @@ func Functions(stdout, stderr io.Writer, args []string) (map[string]ir.ExternFun
 		{"file.delete", "function<path string -> none or error>", fileDeleteCall},
 		{"env.args", "function<-> list<string>>", envArgsCall(args)},
 		{"env.get", "function<name string -> string or none>", envGetCall},
+		{"process.run", "function<command string, args list<string> -> string or error>", processRunCall},
+		{"time.unix_micro", "function<-> number>", timeUnixMicroCall},
 	}
 
 	for _, definition := range externDefinitions {
@@ -186,6 +198,38 @@ func envGetCall(arg any) any {
 		return shared.UnionValue{Tag: 1, Value: shared.NoneValue{}}
 	}
 	return shared.UnionValue{Tag: 0, Value: value}
+}
+
+func processRunCall(arg any) any {
+	args := arg.([]any)
+	command := args[0].(string)
+	argValues, _ := args[1].([]any)
+	commandArgs := make([]string, len(argValues))
+	for index, value := range argValues {
+		commandArgs[index] = value.(string)
+	}
+
+	var stdout, stderr bytes.Buffer
+	process := exec.Command(command, commandArgs...)
+	process.Stdout = &stdout
+	process.Stderr = &stderr
+	err := process.Run()
+
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil:
+		return shared.UnionValue{Tag: 0, Value: stdout.String()}
+	case errors.As(err, &exitErr):
+		return newError(ProcessFailedErrorName, stderr.String())
+	case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
+		return newError(ProcessNotFoundErrorName, command)
+	default:
+		return newError(ProcessStartFailedErrorName, command)
+	}
+}
+
+func timeUnixMicroCall(arg any) any {
+	return float64(time.Now().UnixMicro())
 }
 
 func newError(name string, part string) shared.UnionValue {
