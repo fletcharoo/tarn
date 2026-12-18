@@ -10,6 +10,7 @@ Opcode public enum = [
     Sub
     Mul
     Div
+    Concat
     Print
 ]
 
@@ -59,6 +60,15 @@ makeInstructionMul public function<p1 number, p2 number, p3 number -> Instructio
 makeInstructionDiv public function<p1 number, p2 number, p3 number -> Instruction> = [
     {
         type = Opcode.Div,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionConcat public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Concat,
         p1 = p1,
         p2 = p2,
         p3 = p3

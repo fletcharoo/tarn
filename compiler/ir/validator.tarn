@@ -34,7 +34,15 @@ validateInstrDiv function<b models.BlockInfo, instr models.Instruction -> none o
     none
 ]
 
+validateInstrConcat function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindString(instr.p1)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindString(instr.p2)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindString(instr.p3)? (shared.errRegNotNumber)
+    none
+]
+
 validateInstrPrint function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when instr.p1 >= length(b.registers) (shared.errRegNumOutOfBounds..tostring(instr.p1))
     none
 ]
 
@@ -63,8 +71,11 @@ validateBlock function<b models.BlockInfo -> none or error> = [
             models.Opcode.Div (
                 validateInstrAdd(b, v)
             )
+            models.Opcode.Concat (
+                validateInstrConcat(b, v)
+            )
             models.Opcode.Print (
-                validateInstrAdd(b, v)
+                validateInstrPrint(b, v)
             )
         ]?
     ]

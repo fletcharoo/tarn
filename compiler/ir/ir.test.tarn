@@ -222,6 +222,63 @@ start @0
 end
 ",
             expected = "3\n"
+        },
+        "print_string" = {
+            input = "
+start @0
+    result num
+    local 0
+    local \"hello\"
+    print %1
+    exit %0
+end
+",
+            expected = "hello\n"
+        },
+        "concat" = {
+            input = "
+start @0
+    result num
+    local 0
+    local \"\"
+    local \"hello\"
+    local \"world\"
+    concat %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "helloworld\n"
+        },
+        "concat_literal" = {
+            input = "
+start @0
+    result num
+    local 0
+    local \"\"
+    local \"hello\"
+    concat %1 %2 \"something\"
+    print %1
+    exit %0
+end
+",
+            expected = "hellosomething\n"
+        },
+        "chained_concat" = {
+            input = "
+start @0
+    result num
+    local 0
+    local \"hello\"
+    local \"world\"
+    concat %1 %1 %2
+    concat %1 %1 \"something\"
+    print %1
+    print %2
+    exit %0
+end
+",
+            expected = "helloworldsomething\nworld\n"
         }
     }
 

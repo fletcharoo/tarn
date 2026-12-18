@@ -63,9 +63,33 @@ emitDiv method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBu
     q
 ]
 
-emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder> = [
-    # TODO: this only works for numbers, need to have separate "print string" and "print number" instructions
-    q.blockOutput ..= "\n    call $printf(l $fmt_num, ..., d \%r%(instr.p1))"
+emitConcat method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder> = [
+    prefix = "\%concat_%(instr.p1)"
+    q.blockOutput ..= "\n    %(prefix)_leftLength =l call $strlen(l \%r%(instr.p2))"
+    q.blockOutput ..= "\n    %(prefix)_rightLength =l call $strlen(l \%r%(instr.p3))"
+    q.blockOutput ..= "\n    %(prefix)_totalLength =l add %(prefix)_leftLength, %(prefix)_rightLength"
+    q.blockOutput ..= "\n    %(prefix)_bufferSize =l add %(prefix)_totalLength, 1"
+    q.blockOutput ..= "\n    %(prefix)_buffer =l call $malloc(l %(prefix)_bufferSize)"
+    q.blockOutput ..= "\n    call $strcpy(l %(prefix)_buffer, l \%r%(instr.p2))"
+    q.blockOutput ..= "\n    call $strcat(l %(prefix)_buffer, l \%r%(instr.p3))"
+    q.blockOutput ..= "\n    \%r%(instr.p1) =l copy %(prefix)_buffer"
+    q
+]
+
+emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    register = q.block.registers.(instr.p1)
+    match register.kind.kindType [
+        models.KindType.Undefined (
+            shared.errCannotEmitUndefinedKind
+        )
+        models.KindType.Number (
+            q.blockOutput ..= "\n    call $printf(l $fmt_num, ..., d \%r%(instr.p1))"
+        )
+        models.KindType.String (
+            q.blockOutput ..= "\n    call $printf(l $fmt_str, ..., l \%r%(instr.p1))"
+        )
+    ]?
+    q
 ]
 
 emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
@@ -93,8 +117,11 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
             models.Opcode.Div (
                 q = q::emitDiv(v)
             )
+            models.Opcode.Concat (
+                q = q::emitConcat(v)
+            )
             models.Opcode.Print (
-                q = q::emitPrint(v)
+                q = q::emitPrint(v)?
             )
         ]?
     ]
