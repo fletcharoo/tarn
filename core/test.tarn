@@ -61,12 +61,15 @@ isEqual public method<t mutable test, name string, expected *T, actual *T -> tes
 	t::popName()
 ]
 
-results public method<t test -> string> = [
-	when length(t.fails) == 0 (sys.println("✅ %(t.group)"))
+results public method<t test -> number> = [
+	failsNum = length(t.fails)
+	when failsNum == 0 (
+		sys.println("✅ %(t.group)")
+		0
+	)
 	
-	response mutable string
 	each _, v in t.fails [
-		response ..= sys.println("❌ %(t.group..":"..v.(0))\n\t%(v.(1))")
+		sys.println("❌ %(t.group..":"..v.(0))\n\t%(v.(1))")
 	]
-	response
+	1
 ]

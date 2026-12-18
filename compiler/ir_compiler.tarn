@@ -24,7 +24,7 @@ emitRegister method<q mutable qbeBlockBuilder, regnum number, value models.Value
         )
         models.KindType.String (
             dataName = "$local_%(q.block.blockID)_%(regnum)"
-            q.dataOutput ..= "\n%(dataName) = { b \"%(value.value)\", b 0 }"
+            q.dataOutput ..= "\ndata %(dataName) = { b \"%(value.value)\", b 0 }"
             q.blockOutput ..= "\n    \%r%(regnum) =l copy %(dataName)"
             q
         )
@@ -103,7 +103,10 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
 ]
 
 emitProgram function<pr models.Program -> string or error> = [
-    dataOutput mutable = "data $fmt_num = { b \"%g\\n\", b 0 }"
+    dataOutput mutable = "
+data $fmt_num = { b \"%g\\n\", b 0 }
+data $fmt_str = { b \"\%s\\n\", b 0 }
+"
     blocksOutput mutable = ""
     each i, v in pr.blocks [
         b = emitBlock(v)?

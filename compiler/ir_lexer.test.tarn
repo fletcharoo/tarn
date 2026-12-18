@@ -321,5 +321,3 @@ t = t::run("getTokenString_error", function<t mutable test.test -> test.test or 
 ])
 
 t::results()
-
-0
