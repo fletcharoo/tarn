@@ -183,6 +183,10 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
                 ]
                 b, _ = b::addInstruction(models.makeInstructionDiv(p1, p2, p3))
             )
+            lexer.TokenType.Print (
+                p, p1 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionPrint(p1))
+            )
             _ shared.errUnexpectedToken..("%(tok.type)")
         ]?
 

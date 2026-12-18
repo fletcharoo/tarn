@@ -20,6 +20,7 @@ TokenType public enum = [
     Sub
     Div
     Mul
+    Print # this is a temporary instruction to test the compiler before I add function calls
 ]
 
 Token public record = [
@@ -38,7 +39,8 @@ tokenKeywords map<string, Token> = {
     "add" = {type = TokenType.Add},
     "sub" = {type = TokenType.Sub},
     "div" = {type = TokenType.Div},
-    "mul" = {type = TokenType.Mul}
+    "mul" = {type = TokenType.Mul},
+    "print" = {type = TokenType.Print}
 }
 
 Lexer public record = [

@@ -1,0 +1,20 @@
+sys = use "../core/sys.tarn"
+lexer = use "./ir_lexer.tarn"
+parser = use "./ir_parser.tarn"
+
+l = lexer.new("
+start @0
+    result num
+    local num
+    local 3
+    local 2
+    add %0 %1 %2
+    print %0
+    exit %0
+end
+")
+pr = parser.parse(l)?
+qbe = emitProgram(pr)?
+sys.println(qbe)
+
+0

@@ -1,0 +1,21 @@
+data $fmt_num = { b "%g\n", b 0 }
+
+
+function d $block_0() {
+@start
+
+    %r0 =d copy d_0
+    %r1 =d copy d_3
+    %r2 =d copy d_2
+    %r0 =d add %r1, %r2
+    call $printf(l $fmt_num, ..., d %r0)
+    ret %r0
+}
+
+
+export function w $main() {
+@start
+    %r =d call $block_0()
+    %code =w dtosi %r
+    ret %code
+}

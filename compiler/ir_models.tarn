@@ -8,13 +8,14 @@ Opcode public enum = [
     Sub
     Mul
     Div
+    Print
 ]
 
 Instruction public record = [
-    type Opcode
-    p1 number
-    p2 number
-    p3 number
+    type public Opcode
+    p1 public number
+    p2 public number
+    p3 public number
 ]
 
 makeInstructionExit public function<p1 number -> Instruction> = [
@@ -62,18 +63,25 @@ makeInstructionDiv public function<p1 number, p2 number, p3 number -> Instructio
     }
 ]
 
+makeInstructionPrint public function<p1 number -> Instruction> = [
+    {
+        type = Opcode.Print,
+        p1 = p1
+    }
+]
+
 #
 # Kinds
 #
 KindType public enum = [
     Undefined
-    String
     Number
+    String
 ]
 
 KindInfo public record = [
-    kindType KindType
-    kindName string
+    kindType public KindType
+    kindName public string
 ]
 
 isSame public method<k1 KindInfo, k2 KindInfo -> bool> = [
@@ -99,8 +107,8 @@ makeKindNumber public function<-> KindInfo> = [
 # Values
 #
 Value public record = [
-    kind KindInfo
-    value string or number
+    kind public KindInfo
+    value public string or number
 ]
 
 isSame public method<v1 Value, v2 Value -> bool> = [
