@@ -1,6 +1,6 @@
-lexer = use "./ir_lexer.tarn"
-shared = use "./shared.tarn"
-models = use "./ir_models.tarn"
+lexer = use "./lexer.tarn"
+shared = use "../shared.tarn"
+models = use "./models.tarn"
 
 Parser public record = [
     lexer lexer.Lexer

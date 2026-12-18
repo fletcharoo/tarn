@@ -1,6 +1,6 @@
-sys = use "../core/sys.tarn"
-test = use "../core/test.tarn"
-shared = use "./shared.tarn"
+sys = use "../../core/sys.tarn"
+test = use "../../core/test.tarn"
+shared = use "../shared.tarn"
 
 t mutable = test.new("ir_lexer")
 

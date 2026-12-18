@@ -1,5 +1,5 @@
-shared = use "./shared.tarn"
-unicode = use "../core/unicode.tarn"
+shared = use "../shared.tarn"
+unicode = use "../../core/unicode.tarn"
 
 TokenType public enum = [
     Undefined

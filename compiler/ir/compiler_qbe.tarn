@@ -1,6 +1,6 @@
-parser = use "./ir_parser.tarn"
-models = use "./ir_models.tarn"
-shared = use "./shared.tarn"
+parser = use "./parser.tarn"
+models = use "./models.tarn"
+shared = use "../shared.tarn"
 
 qbeProgramBuilder record = [
     program models.Program
