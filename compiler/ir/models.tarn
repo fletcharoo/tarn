@@ -1,3 +1,5 @@
+shared = use "../shared.tarn"
+
 #
 # Instructions
 #
@@ -154,6 +156,21 @@ addRegister public method<b mutable BlockInfo, value Value -> BlockInfo, number>
     r = length(b.registers)
     b.registers ..= {value}
     (b, r)
+]
+
+checkRegisterKind public method<b BlockInfo, regnum number, k KindInfo -> bool or error> = [
+    when regnum >= length(b.registers) (shared.errRegNumOutOfBounds..tostring(regnum))
+
+    reg = b.registers.(regnum)
+    reg.kind::isSame(k)
+]
+
+checkRegisterKindNumber public method<b BlockInfo, regnum number -> bool or error> = [
+    b::checkRegisterKind(regnum, makeKindNumber())
+]
+
+checkRegisterKindString public method<b BlockInfo, regnum number -> bool or error> = [
+    b::checkRegisterKind(regnum, makeKindString())
 ]
 
 #

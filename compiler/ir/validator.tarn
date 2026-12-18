@@ -1,0 +1,98 @@
+models = use "./models.tarn"
+shared = use "../shared.tarn"
+
+validateInstrExit function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKind(instr.p1, b.resultKind)? (shared.errExitRegNotResultKind)
+    none
+]
+
+validateInstrAdd function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindNumber(instr.p1)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
+    none
+]
+
+validateInstrSub function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindNumber(instr.p1)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
+    none
+]
+
+validateInstrMul function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindNumber(instr.p1)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
+    none
+]
+
+validateInstrDiv function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindNumber(instr.p1)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
+    none
+]
+
+validateInstrPrint function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    none
+]
+
+validateBlock function<b models.BlockInfo -> none or error> = [
+    when b.resultKind.kindType == models.KindType.Undefined (shared.errUndefinedBlockResultKind)
+    when length(b.instructions) == 0 (shared.errNoInstructions)
+    when length(b.registers) == 0 (shared.errNoRegisters)
+
+    each i, v in b.instructions [
+        match v.type [
+            models.Opcode.Undefined (
+                shared.errUndefinedInstruction
+            )
+            models.Opcode.Exit (
+                validateInstrExit(b, v)
+            )
+            models.Opcode.Add (
+                validateInstrAdd(b, v)
+            )
+            models.Opcode.Sub (
+                validateInstrAdd(b, v)
+            )
+            models.Opcode.Mul (
+                validateInstrAdd(b, v)
+            )
+            models.Opcode.Div (
+                validateInstrAdd(b, v)
+            )
+            models.Opcode.Print (
+                validateInstrAdd(b, v)
+            )
+        ]?
+    ]
+
+    none
+]
+
+validate public function<pr models.Program -> none or error> = [
+    # Make sure the program has blocks
+    when length(pr.blocks) == 0 (shared.errNoBlocks)
+    
+    # Make sure the program has a block 0
+    foundEntry mutable = false
+    each i, v in pr.blocks [
+        match [
+            v.blockID == 0 (
+                foundEntry = true
+                break
+            )
+            v.blockID < 0 (
+                # Blocks with a negative block ID means that they weren't set
+                shared.errInvalidBlockID..tostring(v.blockID)
+            )
+            _ none
+        ]?
+        validateBlock(v)?
+    ]
+    when not foundEntry (shared.errNoEntryPoint)
+
+    none
+]

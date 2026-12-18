@@ -102,7 +102,7 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
     q
 ]
 
-emitProgram function<pr models.Program -> string or error> = [
+emitProgram public function<pr models.Program -> string or error> = [
     dataOutput mutable = "
 data $fmt_num = { b \"%g\\n\", b 0 }
 data $fmt_str = { b \"\%s\\n\", b 0 }

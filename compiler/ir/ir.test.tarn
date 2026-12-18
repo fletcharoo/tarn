@@ -6,10 +6,12 @@ time = use "../../core/time.tarn"
 env = use "../../core/env.tarn"
 file = use "../../core/file.tarn"
 test = use "../../core/test.tarn"
+compiler = use "./compiler_qbe.tarn"
+validator = use "./validator.tarn"
 
 errNeedTempDir error = "Need temp directory environment variable"
 
-t mutable = test.new("ir_compiler")
+t mutable = test.new("ir")
 
 t = t::run("run", function<t mutable test.test -> test.test or error> [
     tempdir = env.get("TMPDIR"):match [
@@ -233,7 +235,8 @@ end
             # Compile IR to QBE
             l = lexer.new(case.input)
             pr = parser.parse(l)?
-            qbe = emitProgram(pr)?
+            validator.validate(pr)?
+            qbe = compiler.emitProgram(pr)?
             
             # Compile QBE to executable in temp directory
             file.write(filenameSSA, qbe)?
