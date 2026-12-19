@@ -279,6 +279,56 @@ start @0
 end
 ",
             expected = "helloworldsomething\nworld\n"
+        },
+        "copy_number" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 3
+    copy %1 %2
+    print %1
+    exit %0
+end
+",
+            expected = "3\n"
+        },
+        "copy_string" = {
+            input = "
+start @0
+    result num
+    local 0
+    local \"\"
+    local \"hello\"
+    copy %1 %2
+    print %1
+    exit %0
+end
+",
+            expected = "hello\n"
+        },
+        "copy_independent_of_source" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 3
+    local \"\"
+    local \"hello\"
+    copy %1 %2
+    copy %3 %4
+    add %2 %2 1
+    concat %4 %4 \"world\"
+    print %1
+    print %2
+    print %3
+    print %4
+    exit %0
+end
+",
+            expected = "3\n4\nhello\nhelloworld\n"
         }
     }
 

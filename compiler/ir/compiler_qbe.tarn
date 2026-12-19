@@ -76,6 +76,22 @@ emitConcat method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBloc
     q
 ]
 
+emitCopy method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    register = q.block.registers.(instr.p2)
+    match register.kind.kindType [
+        models.KindType.Undefined (
+            shared.errCannotEmitUndefinedKind
+        )
+        models.KindType.Number (
+            q.blockOutput ..= "\n    \%r%(instr.p1) =d copy \%r%(instr.p2)"
+        )
+        models.KindType.String (
+            q.blockOutput ..= "\n    \%r%(instr.p1) =l copy \%r%(instr.p2)"
+        )
+    ]?
+    q
+]
+
 emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
     register = q.block.registers.(instr.p1)
     match register.kind.kindType [
@@ -119,6 +135,9 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
             )
             models.Opcode.Concat (
                 q = q::emitConcat(v)
+            )
+            models.Opcode.Copy (
+                q = q::emitCopy(v)?
             )
             models.Opcode.Print (
                 q = q::emitPrint(v)?

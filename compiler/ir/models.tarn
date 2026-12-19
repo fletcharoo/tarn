@@ -11,7 +11,8 @@ Opcode public enum = [
     Mul
     Div
     Concat
-    Print
+    Copy
+    Print # temporary
 ]
 
 Instruction public record = [
@@ -72,6 +73,14 @@ makeInstructionConcat public function<p1 number, p2 number, p3 number -> Instruc
         p1 = p1,
         p2 = p2,
         p3 = p3
+    }
+]
+
+makeInstructionCopy public function<p1 number, p2 number -> Instruction> = [
+    {
+        type = Opcode.Copy,
+        p1 = p1,
+        p2 = p2
     }
 ]
 
@@ -168,10 +177,13 @@ addRegister public method<b mutable BlockInfo, value Value -> BlockInfo, number>
     (b, r)
 ]
 
-checkRegisterKind public method<b BlockInfo, regnum number, k KindInfo -> bool or error> = [
+getRegister public function<b BlockInfo, regnum number -> Value or error> = [
     when regnum >= length(b.registers) (shared.errRegNumOutOfBounds..tostring(regnum))
+    b.registers.(regnum)
+]
 
-    reg = b.registers.(regnum)
+checkRegisterKind public method<b BlockInfo, regnum number, k KindInfo -> bool or error> = [
+    reg = b:getRegister(regnum)?
     reg.kind::isSame(k)
 ]
 

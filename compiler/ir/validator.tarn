@@ -41,6 +41,13 @@ validateInstrConcat function<b models.BlockInfo, instr models.Instruction -> non
     none
 ]
 
+validateInstrCopy function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    r1 = b:models.getRegister(instr.p1)?
+    r2 = b:models.getRegister(instr.p2)?
+    when not r1.kind::isSame(r2.kind) (shared.errRegistersNotSameKind..("%(instr.p1), %(instr.p2)"))
+    none
+]
+
 validateInstrPrint function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when instr.p1 >= length(b.registers) (shared.errRegNumOutOfBounds..tostring(instr.p1))
     none
@@ -73,6 +80,9 @@ validateBlock function<b models.BlockInfo -> none or error> = [
             )
             models.Opcode.Concat (
                 validateInstrConcat(b, v)
+            )
+            models.Opcode.Copy (
+                validateInstrCopy(b, v)
             )
             models.Opcode.Print (
                 validateInstrPrint(b, v)
