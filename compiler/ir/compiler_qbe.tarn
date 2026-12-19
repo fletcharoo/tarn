@@ -92,6 +92,11 @@ emitCopy method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockB
     q
 ]
 
+emitUnreachable method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n    hlt"
+    q
+]
+
 emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
     register = q.block.registers.(instr.p1)
     match register.kind.kindType [
@@ -138,6 +143,9 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
             )
             models.Opcode.Copy (
                 q = q::emitCopy(v)?
+            )
+            models.Opcode.Unreachable (
+                q = q::emitUnreachable(v)?
             )
             models.Opcode.Print (
                 q = q::emitPrint(v)?

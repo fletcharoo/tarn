@@ -84,6 +84,9 @@ validateBlock function<b models.BlockInfo -> none or error> = [
             models.Opcode.Copy (
                 validateInstrCopy(b, v)
             )
+            models.Opcode.Unreachable (
+                b # this doesn't need any validation because it doesn't accept any parameters
+            )
             models.Opcode.Print (
                 validateInstrPrint(b, v)
             )

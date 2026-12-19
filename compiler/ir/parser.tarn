@@ -205,6 +205,9 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
                 p, p2 = p::parseRegisterLabel()?
                 b, _ = b::addInstruction(models.makeInstructionCopy(p1, p2))
             )
+            lexer.TokenType.Unreachable (
+                b, _ = b::addInstruction(models.makeInstructionUnreachable())
+            )
             lexer.TokenType.Print (
                 p, p1 = p::parseRegisterLabel()?
                 b, _ = b::addInstruction(models.makeInstructionPrint(p1))

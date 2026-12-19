@@ -22,6 +22,7 @@ TokenType public enum = [
     Mul
     Concat
     Copy
+    Unreachable
     Print # this is a temporary instruction to test the compiler before I add function calls
 ]
 
@@ -44,6 +45,7 @@ tokenKeywords map<string, Token> = {
     "mul" = {type = TokenType.Mul},
     "concat" = {type = TokenType.Concat},
     "copy" = {type = TokenType.Copy},
+    "unreachable" = {type = TokenType.Unreachable},
     "print" = {type = TokenType.Print}
 }
 

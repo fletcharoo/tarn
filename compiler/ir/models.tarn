@@ -12,6 +12,7 @@ Opcode public enum = [
     Div
     Concat
     Copy
+    Unreachable
     Print # temporary
 ]
 
@@ -81,6 +82,12 @@ makeInstructionCopy public function<p1 number, p2 number -> Instruction> = [
         type = Opcode.Copy,
         p1 = p1,
         p2 = p2
+    }
+]
+
+makeInstructionUnreachable public function<-> Instruction> = [
+    {
+        type = Opcode.Unreachable
     }
 ]
 
