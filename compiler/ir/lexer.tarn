@@ -200,6 +200,38 @@ getTokenLabel method<l mutable Lexer -> tuple<Lexer, Token> or error> = [
         ]?
 
         match [
+            unicode.isNumber(r) (
+                tok.value ..= r
+                l.index++
+            )
+            _ break
+        ]
+    ]
+
+    (l, tok)
+]
+
+getTokenKeyword method<l mutable Lexer -> tuple<Lexer, Token> or error> = [
+    tok mutable Token = {
+        type = TokenType.LabelLiteral
+    }
+
+    r mutable string
+
+    while true [
+        l, r = l::peekChar():match [
+            err error (
+                match [
+                    err == shared.errEOF break
+                    _ err
+                ]
+            )
+            t tuple<Lexer, string> (
+                t.(0), t.(1)
+            )
+        ]?
+
+        match [
             r == "_" or unicode.isLetter(r) or unicode.isNumber(r) (
                 tok.value ..= r
                 l.index++
@@ -248,7 +280,7 @@ getToken public method<l mutable Lexer -> tuple<Lexer, Token> or error> = [
             (l, tok)
         )
         when unicode.isLetter(r) (
-            l, tok = l::getTokenLabel()?
+            l, tok = l::getTokenKeyword()?
             match tokenKeywords.(tok.value) [
                 ktok Token (l, ktok)
                 n none (l, tok)
