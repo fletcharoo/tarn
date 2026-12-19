@@ -329,6 +329,37 @@ start @0
 end
 ",
             expected = "3\n4\nhello\nhelloworld\n"
+        },
+        "print_bool" = {
+            input = "
+start @0
+    result num
+    local 0
+    local true
+    local false
+    local bool
+    print %1
+    print %2
+    print %3
+    exit %0
+end
+",
+            expected = "1\n0\n0\n"
+        },
+        "copy_bool" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local true
+    copy %1 %2
+    print %1
+    print %2
+    exit %0
+end
+",
+            expected = "1\n1\n"
         }
     }
 

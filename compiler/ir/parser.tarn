@@ -53,6 +53,9 @@ parseKind method<p Parser, t lexer.TokenType -> models.KindInfo or error> = [
     when t == lexer.TokenType.StringLiteral (models.makeKindString())
     when t == lexer.TokenType.NumberType (models.makeKindNumber())
     when t == lexer.TokenType.NumberLiteral (models.makeKindNumber())
+    when t == lexer.TokenType.BoolTrue (models.makeKindBool())
+    when t == lexer.TokenType.BoolFalse (models.makeKindBool())
+    when t == lexer.TokenType.BoolType (models.makeKindBool())
     shared.errUnknownKind..tostring(t)
 ]
 
@@ -83,6 +86,15 @@ parseValue method<p mutable Parser -> tuple<Parser, models.Value> or error> = [
         )
         lexer.TokenType.NumberLiteral (
             models.makeValueNumber(tonumber(tok.value)?)
+        )
+        lexer.TokenType.BoolTrue (
+            models.makeValueBool(true)
+        )
+        lexer.TokenType.BoolFalse (
+            models.makeValueBool(false)
+        )
+        lexer.TokenType.BoolType (
+            models.makeValueBool(false)
         )
         _ shared.errUnexpectedToken..tostring(tok)
     ]?

@@ -105,6 +105,7 @@ KindType public enum = [
     Undefined
     Number
     String
+    Bool
 ]
 
 KindInfo public record = [
@@ -131,12 +132,18 @@ makeKindNumber public function<-> KindInfo> = [
     }
 ]
 
+makeKindBool public function<-> KindInfo> = [
+    {
+        kindType = KindType.Bool
+    }
+]
+
 #
 # Values
 #
 Value public record = [
     kind public KindInfo
-    value public string or number
+    value public string or number or bool
 ]
 
 isSame public method<v1 Value, v2 Value -> bool> = [
@@ -156,6 +163,13 @@ makeValueString public function<value string -> Value> = [
 makeValueNumber public function<value number -> Value> = [
     {
         kind = makeKindNumber(),
+        value = value
+    }
+]
+
+makeValueBool public function<value bool -> Value> = [
+    {
+        kind = makeKindBool(),
         value = value
     }
 ]
@@ -200,6 +214,10 @@ checkRegisterKindNumber public method<b BlockInfo, regnum number -> bool or erro
 
 checkRegisterKindString public method<b BlockInfo, regnum number -> bool or error> = [
     b::checkRegisterKind(regnum, makeKindString())
+]
+
+checkRegisterKindBool public method<b BlockInfo, regnum number -> bool or error> = [
+    b::checkRegisterKind(regnum, makeKindBool())
 ]
 
 #

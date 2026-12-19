@@ -15,6 +15,9 @@ TokenType public enum = [
     NumberType
     StringLiteral
     StringType
+    BoolTrue
+    BoolFalse
+    BoolType
     LabelLiteral
     Add
     Sub
@@ -39,6 +42,9 @@ tokenKeywords map<string, Token> = {
     "end" = {type = TokenType.BlockEnd},
     "num" = {type = TokenType.NumberType},
     "str" = {type = TokenType.StringType},
+    "true" = {type = TokenType.BoolTrue},
+    "false" = {type = TokenType.BoolFalse},
+    "bool" = {type = TokenType.BoolType},
     "add" = {type = TokenType.Add},
     "sub" = {type = TokenType.Sub},
     "div" = {type = TokenType.Div},

@@ -28,6 +28,19 @@ emitRegister method<q mutable qbeBlockBuilder, regnum number, value models.Value
             q.blockOutput ..= "\n    \%r%(regnum) =l copy %(dataName)"
             q
         )
+        models.KindType.Bool (
+            boolWord = match value.value [
+                b bool (
+                    match b [
+                        true 1
+                        false 0
+                    ]
+                )
+                _ 0
+            ]
+            q.blockOutput ..= "\n    \%r%(regnum) =w copy %(boolWord)"
+            q
+        )
     ]
 ]
 
@@ -88,6 +101,9 @@ emitCopy method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockB
         models.KindType.String (
             q.blockOutput ..= "\n    \%r%(instr.p1) =l copy \%r%(instr.p2)"
         )
+        models.KindType.Bool (
+            q.blockOutput ..= "\n    \%r%(instr.p1) =w copy \%r%(instr.p2)"
+        )
     ]?
     q
 ]
@@ -108,6 +124,9 @@ emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlock
         )
         models.KindType.String (
             q.blockOutput ..= "\n    call $printf(l $fmt_str, ..., l \%r%(instr.p1))"
+        )
+        models.KindType.Bool (
+            q.blockOutput ..= "\n    call $printf(l $fmt_bool, ..., w \%r%(instr.p1))"
         )
     ]?
     q
@@ -160,13 +179,27 @@ emitProgram public function<pr models.Program -> string or error> = [
     dataOutput mutable = "
 data $fmt_num = { b \"%g\\n\", b 0 }
 data $fmt_str = { b \"\%s\\n\", b 0 }
+data $fmt_bool = { b \"%d\\n\", b 0 }
 "
     blocksOutput mutable = ""
     each i, v in pr.blocks [
         b = emitBlock(v)?
         dataOutput ..= b.dataOutput
         blockName = "$block_%(v.blockID)()"
-        blockType = "d" # TODO: this should match on the block result type
+        blockType = match v.resultKind.kindType [
+            models.KindType.Undefined (
+                shared.errUndefinedBlockResultKind
+            )
+            models.KindType.Number (
+                "d"
+            )
+            models.KindType.String (
+                "l"
+            )
+            models.KindType.Bool (
+                "w"
+            )
+        ]?
         blocksOutput ..= "
 function %(blockType) %(blockName) {
 @start
