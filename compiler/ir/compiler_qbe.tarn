@@ -189,6 +189,11 @@ emitGreaterThan method<q mutable qbeBlockBuilder, instr models.Instruction -> qb
     q
 ]
 
+emitNot method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n    \%r%(instr.p1) =w xor \%r%(instr.p1), 1"
+    q
+]
+
 emitGreaterThanEqual method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
     q.blockOutput ..= "\n    \%r%(instr.p1) =w cged \%r%(instr.p2), \%r%(instr.p3)"
     q
@@ -245,6 +250,9 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
             )
             models.Opcode.GreaterThanEqual (
                 q = q::emitGreaterThanEqual(v)?
+            )
+            models.Opcode.Not (
+                q = q::emitNot(v)?
             )
             models.Opcode.Print (
                 q = q::emitPrint(v)?

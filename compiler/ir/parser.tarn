@@ -256,6 +256,10 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
                 p, p3 = p::parseRegisterLabel()?
                 b, _ = b::addInstruction(models.makeInstructionGreaterThanEqual(p1, p2, p3))
             )
+            lexer.TokenType.Not (
+                p, p1 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionNot(p1))
+            )
             lexer.TokenType.Print (
                 p, p1 = p::parseRegisterLabel()?
                 b, _ = b::addInstruction(models.makeInstructionPrint(p1))

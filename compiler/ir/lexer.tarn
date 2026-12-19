@@ -32,6 +32,7 @@ TokenType public enum = [
     LessThanEqual
     GreaterThan
     GreaterThanEqual
+    Not
     Print # this is a temporary instruction to test the compiler before I add function calls
 ]
 
@@ -64,6 +65,7 @@ tokenKeywords map<string, Token> = {
     "lte" = {type = TokenType.LessThanEqual},
     "gt" = {type = TokenType.GreaterThan},
     "gte" = {type = TokenType.GreaterThanEqual},
+    "not" = {type = TokenType.Not},
     "print" = {type = TokenType.Print}
 }
 

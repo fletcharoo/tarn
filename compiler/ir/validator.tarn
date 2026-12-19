@@ -96,6 +96,11 @@ validateInstrGreaterThanEqual function<b models.BlockInfo, instr models.Instruct
     none
 ]
 
+validateInstrNot function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
+    none
+]
+
 validateInstrPrint function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when instr.p1 >= length(b.registers) (shared.errRegNumOutOfBounds..tostring(instr.p1))
     none
@@ -152,6 +157,9 @@ validateBlock function<b models.BlockInfo -> none or error> = [
             )
             models.Opcode.GreaterThanEqual (
                 validateInstrGreaterThanEqual(b, v)
+            )
+            models.Opcode.Not (
+                validateInstrNot(b, v)
             )
             models.Opcode.Print (
                 validateInstrPrint(b, v)

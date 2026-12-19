@@ -600,6 +600,32 @@ start @0
 end
 ",
             expected = "1\n"
+        },
+        "not_true" = {
+            input = "
+start @0
+    result num
+    local 0
+    local true
+    not %1
+    print %1
+    exit %0
+end
+",
+            expected = "0\n"
+        },
+        "not_false" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    not %1
+    print %1
+    exit %0
+end
+",
+            expected = "1\n"
         }
     }
 
