@@ -360,6 +360,246 @@ start @0
 end
 ",
             expected = "1\n1\n"
+        },
+        "equal_true" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 2
+    local 2
+    eq %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "equal_false" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 2
+    local 3
+    eq %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "0\n"
+        },
+        "not_equal_true" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 2
+    local 3
+    neq %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "not_equal_false" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 2
+    local 2
+    neq %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "0\n"
+        },
+        "less_than_below" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 2
+    local 3
+    lt %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "less_than_same" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 3
+    local 3
+    lt %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "0\n"
+        },
+        "less_than_above" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 4
+    local 3
+    lt %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "0\n"
+        },
+        "less_than_equal_below" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 2
+    local 3
+    lte %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "less_than_equal_same" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 3
+    local 3
+    lte %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "less_than_equal_above" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 4
+    local 3
+    lte %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "0\n"
+        },
+        "greater_than_below" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 2
+    local 3
+    gt %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "0\n"
+        },
+        "greater_than_same" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 3
+    local 3
+    gt %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "0\n"
+        },
+        "greater_than_above" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 4
+    local 3
+    gt %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "greater_than_equal_below" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 2
+    local 3
+    gte %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "0\n"
+        },
+        "greater_than_equal_same" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 3
+    local 3
+    gte %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "greater_than_equal_above" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 4
+    local 3
+    gte %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1\n"
         }
     }
 

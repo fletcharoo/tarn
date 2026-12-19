@@ -48,6 +48,54 @@ validateInstrCopy function<b models.BlockInfo, instr models.Instruction -> none 
     none
 ]
 
+validateInstrEqual function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
+    r2 = b:models.getRegister(instr.p2)?
+    r3 = b:models.getRegister(instr.p3)?
+    when not r2.kind::isSame(r3.kind) (shared.errRegistersNotSameKind..("%(instr.p2), %(instr.p3)"))
+    none
+]
+
+validateInstrNotEqual function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
+    r2 = b:models.getRegister(instr.p2)?
+    r3 = b:models.getRegister(instr.p3)?
+    when not r2.kind::isSame(r3.kind) (shared.errRegistersNotSameKind..("%(instr.p2), %(instr.p3)"))
+    none
+]
+
+validateInstrLessThan function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
+    r2 = b:models.getRegister(instr.p2)?
+    r3 = b:models.getRegister(instr.p3)?
+    when not r2.kind::isSame(r3.kind) (shared.errRegistersNotSameKind..("%(instr.p2), %(instr.p3)"))
+    none
+]
+
+validateInstrLessThanEqual function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
+    r2 = b:models.getRegister(instr.p2)?
+    r3 = b:models.getRegister(instr.p3)?
+    when not r2.kind::isSame(r3.kind) (shared.errRegistersNotSameKind..("%(instr.p2), %(instr.p3)"))
+    none
+]
+
+validateInstrGreaterThan function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
+    r2 = b:models.getRegister(instr.p2)?
+    r3 = b:models.getRegister(instr.p3)?
+    when not r2.kind::isSame(r3.kind) (shared.errRegistersNotSameKind..("%(instr.p2), %(instr.p3)"))
+    none
+]
+
+validateInstrGreaterThanEqual function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
+    r2 = b:models.getRegister(instr.p2)?
+    r3 = b:models.getRegister(instr.p3)?
+    when not r2.kind::isSame(r3.kind) (shared.errRegistersNotSameKind..("%(instr.p2), %(instr.p3)"))
+    none
+]
+
 validateInstrPrint function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when instr.p1 >= length(b.registers) (shared.errRegNumOutOfBounds..tostring(instr.p1))
     none
@@ -86,6 +134,24 @@ validateBlock function<b models.BlockInfo -> none or error> = [
             )
             models.Opcode.Unreachable (
                 b # this doesn't need any validation because it doesn't accept any parameters
+            )
+            models.Opcode.Equal (
+                validateInstrEqual(b, v)
+            )
+            models.Opcode.NotEqual (
+                validateInstrNotEqual(b, v)
+            )
+            models.Opcode.LessThan (
+                validateInstrLessThan(b, v)
+            )
+            models.Opcode.LessThanEqual (
+                validateInstrLessThanEqual(b, v)
+            )
+            models.Opcode.GreaterThan (
+                validateInstrGreaterThan(b, v)
+            )
+            models.Opcode.GreaterThanEqual (
+                validateInstrGreaterThanEqual(b, v)
             )
             models.Opcode.Print (
                 validateInstrPrint(b, v)

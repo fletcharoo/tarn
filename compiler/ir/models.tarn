@@ -13,6 +13,12 @@ Opcode public enum = [
     Concat
     Copy
     Unreachable
+    Equal
+    NotEqual
+    LessThan
+    LessThanEqual
+    GreaterThan
+    GreaterThanEqual
     Print # temporary
 ]
 
@@ -88,6 +94,60 @@ makeInstructionCopy public function<p1 number, p2 number -> Instruction> = [
 makeInstructionUnreachable public function<-> Instruction> = [
     {
         type = Opcode.Unreachable
+    }
+]
+
+makeInstructionEqual public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Equal,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionNotEqual public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.NotEqual,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionLessThan public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.LessThan,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionLessThanEqual public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.LessThanEqual,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionGreaterThan public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.GreaterThan,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionGreaterThanEqual public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.GreaterThanEqual,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
     }
 ]
 

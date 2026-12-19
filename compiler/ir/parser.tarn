@@ -220,6 +220,42 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
             lexer.TokenType.Unreachable (
                 b, _ = b::addInstruction(models.makeInstructionUnreachable())
             )
+            lexer.TokenType.Equal (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, p3 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionEqual(p1, p2, p3))
+            )
+            lexer.TokenType.NotEqual (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, p3 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionNotEqual(p1, p2, p3))
+            )
+            lexer.TokenType.LessThan (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, p3 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionLessThan(p1, p2, p3))
+            )
+            lexer.TokenType.LessThanEqual (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, p3 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionLessThanEqual(p1, p2, p3))
+            )
+            lexer.TokenType.GreaterThan (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, p3 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionGreaterThan(p1, p2, p3))
+            )
+            lexer.TokenType.GreaterThanEqual (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, p3 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionGreaterThanEqual(p1, p2, p3))
+            )
             lexer.TokenType.Print (
                 p, p1 = p::parseRegisterLabel()?
                 b, _ = b::addInstruction(models.makeInstructionPrint(p1))

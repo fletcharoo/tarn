@@ -132,6 +132,68 @@ emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlock
     q
 ]
 
+emitEqual method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    register = q.block.registers.(instr.p2)
+    match register.kind.kindType [
+        models.KindType.Undefined (
+            shared.errCannotEmitUndefinedKind
+        )
+        models.KindType.Number (
+            q.blockOutput ..= "\n    \%r%(instr.p1) =w ceqd \%r%(instr.p2), \%r%(instr.p3)"
+        )
+        models.KindType.String (
+            compareName = "\%strcmp_%(instr.p1)"
+            q.blockOutput ..= "\n    %(compareName) =w call $strcmp(l \%r%(instr.p2), l \%r%(instr.p3))"
+            q.blockOutput ..= "\n    \%r%(instr.p1) =w ceqw %(compareName), 0"
+        )
+        models.KindType.Bool (
+            q.blockOutput ..= "\n    \%r%(instr.p1) =w ceqw \%r%(instr.p2), \%r%(instr.p3)"
+        )
+    ]?
+    q
+]
+
+emitNotEqual method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    register = q.block.registers.(instr.p2)
+    match register.kind.kindType [
+        models.KindType.Undefined (
+            shared.errCannotEmitUndefinedKind
+        )
+        models.KindType.Number (
+            q.blockOutput ..= "\n    \%r%(instr.p1) =w cned \%r%(instr.p2), \%r%(instr.p3)"
+        )
+        models.KindType.String (
+            compareName = "\%strcmp_%(instr.p1)"
+            q.blockOutput ..= "\n    %(compareName) =w call $strcmp(l \%r%(instr.p2), l \%r%(instr.p3))"
+            q.blockOutput ..= "\n    \%r%(instr.p1) =w cnew %(compareName), 0"
+        )
+        models.KindType.Bool (
+            q.blockOutput ..= "\n    \%r%(instr.p1) =w cnew \%r%(instr.p2), \%r%(instr.p3)"
+        )
+    ]?
+    q
+]
+
+emitLessThan method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n    \%r%(instr.p1) =w cltd \%r%(instr.p2), \%r%(instr.p3)"
+    q
+]
+
+emitLessThanEqual method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n    \%r%(instr.p1) =w cled \%r%(instr.p2), \%r%(instr.p3)"
+    q
+]
+
+emitGreaterThan method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n    \%r%(instr.p1) =w cgtd \%r%(instr.p2), \%r%(instr.p3)"
+    q
+]
+
+emitGreaterThanEqual method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n    \%r%(instr.p1) =w cged \%r%(instr.p2), \%r%(instr.p3)"
+    q
+]
+
 emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
     q mutable qbeBlockBuilder = {
         block = b
@@ -165,6 +227,24 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
             )
             models.Opcode.Unreachable (
                 q = q::emitUnreachable(v)?
+            )
+            models.Opcode.Equal (
+                q = q::emitEqual(v)?
+            )
+            models.Opcode.NotEqual (
+                q = q::emitNotEqual(v)?
+            )
+            models.Opcode.LessThan (
+                q = q::emitLessThan(v)?
+            )
+            models.Opcode.LessThanEqual (
+                q = q::emitLessThanEqual(v)?
+            )
+            models.Opcode.GreaterThan (
+                q = q::emitGreaterThan(v)?
+            )
+            models.Opcode.GreaterThanEqual (
+                q = q::emitGreaterThanEqual(v)?
             )
             models.Opcode.Print (
                 q = q::emitPrint(v)?
