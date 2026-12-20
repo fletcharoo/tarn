@@ -241,9 +241,9 @@ emitRemainder method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeB
     q
 ]
 
-emitModulo method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
-    prefix = "\%mod_%(instr.p1)"
-    labelPrefix = "@mod_%(instr.p1)"
+emitModulo method<q mutable qbeBlockBuilder, instr models.Instruction, instrIndex number -> qbeBlockBuilder or error> = [
+    prefix = "\%mod_%(instrIndex)"
+    labelPrefix = "@mod_%(instrIndex)"
     q.blockOutput ..= "\n    %(prefix)_remainder =d call $fmod(d \%r%(instr.p2), d \%r%(instr.p3))"
     q.blockOutput ..= "\n    %(prefix)_remainderNonZero =w cned %(prefix)_remainder, d_0"
     q.blockOutput ..= "\n    %(prefix)_remainderNegative =w cltd %(prefix)_remainder, d_0"
@@ -371,7 +371,7 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
                 q = q::emitRemainder(v)?
             )
             models.Opcode.Modulo (
-                q = q::emitModulo(v)?
+                q = q::emitModulo(v, i)?
             )
             models.Opcode.IntegerDivision (
                 q = q::emitIntegerDivision(v)?

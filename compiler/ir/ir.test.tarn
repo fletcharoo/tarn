@@ -143,6 +143,24 @@ end
 ",
             expected = "1\n"
         },
+        "mod_same_destination_twice" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 7
+    local 3
+    local 8
+    mod %1 %2 %3
+    print %1
+    mod %1 %4 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1\n2\n"
+        },
         "mod_negative_dividend" = {
             input = "
 start @0
