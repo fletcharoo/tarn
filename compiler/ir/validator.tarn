@@ -87,9 +87,18 @@ validateInstrJumpIfTrue function<b models.BlockInfo, instr models.Instruction ->
     b::checkLineLabel(instr.p3)
 ]
 
+functionKindOfBlock function<b models.BlockInfo -> models.KindInfo> = [
+    match b.hasParam [
+        true models.makeKindFunc({b.paramKind, b.resultKind})
+        false models.makeKindFunc({b.resultKind})
+    ]
+]
+
 validateInstrFuncNew function<pr models.Program, b models.BlockInfo, instr models.Instruction -> none or error> = [
     when not b::checkRegisterKindFunc(instr.p1)? (shared.errRegNotFunc..tostring(instr.p1))
     pr::checkBlockExists(instr.p2)?
+    function = b:models.getRegister(instr.p1)?
+    when not function.kind::isSame(functionKindOfBlock(pr.blocks.(instr.p2))) (shared.errFunctionKindMismatch..("%(instr.p1), %(instr.p2)"))
     none
 ]
 
