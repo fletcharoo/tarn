@@ -48,7 +48,7 @@ expect method<p mutable Parser, t lexer.TokenType -> tuple<Parser, lexer.Token> 
     ]
 ]
 
-parseKind method<p Parser, t lexer.TokenType -> models.KindInfo or error> = [
+parseKindScalar function<t lexer.TokenType -> models.KindInfo or error> = [
     when t == lexer.TokenType.StringType (models.makeKindString())
     when t == lexer.TokenType.StringLiteral (models.makeKindString())
     when t == lexer.TokenType.NumberType (models.makeKindNumber())
@@ -57,6 +57,36 @@ parseKind method<p Parser, t lexer.TokenType -> models.KindInfo or error> = [
     when t == lexer.TokenType.BoolFalse (models.makeKindBool())
     when t == lexer.TokenType.BoolType (models.makeKindBool())
     shared.errUnknownKind..tostring(t)
+]
+
+parseKindFunc method<p mutable Parser -> tuple<Parser, models.KindInfo> or error> = [
+    p, _ = p::expect(lexer.TokenType.OpenPointy)?
+
+    params mutable list<models.KindInfo>
+    while true [
+        p, ktok = p::next()?
+        kind = match ktok.type [
+            lexer.TokenType.Func (
+                p, k = p::parseKindFunc()?
+                k
+            )
+            _ parseKindScalar(ktok.type)
+        ]?
+        params ..= {kind}
+        p, tok = p::next()?
+        match tok.type [
+            lexer.TokenType.ClosePointy break
+            lexer.TokenType.Comma none
+            _ shared.errUnexpectedToken..tostring(tok.type)
+        ]?
+    ]
+    when length(params) > 2 (shared.errTooManyFuncParams..tostring(length(params)))
+    (p, models.makeKindFunc(params))
+]
+
+parseKind method<p mutable Parser, t lexer.TokenType -> tuple<Parser, models.KindInfo> or error> = [
+    when t == lexer.TokenType.Func (p::parseKindFunc())
+    (p, parseKindScalar(t)?)
 ]
 
 parseLabel method<p mutable Parser, t lexer.TokenType -> tuple<Parser, number> or error> = [
@@ -100,6 +130,10 @@ parseValue method<p mutable Parser -> tuple<Parser, models.Value> or error> = [
         lexer.TokenType.BoolType (
             models.makeValueBool(false)
         )
+        lexer.TokenType.Func (
+            p, kind = p::parseKind(tok.type)?
+            models.makeValueFunc(kind)
+        )
         _ shared.errUnexpectedToken..tostring(tok)
     ]?
     (p, value)
@@ -111,7 +145,8 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
     b.blockID = blockID
     p, _ = p::expect(lexer.TokenType.Result)?
     p, kindTok = p::next()?
-    b.resultKind = p::parseKind(kindTok.type)?
+    p, resultKind = p::parseKind(kindTok.type)?
+    b.resultKind = resultKind
 
     atBlockEnd mutable bool
     while true [
@@ -123,6 +158,14 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
             lexer.TokenType.Local (
                 p, value = p::parseValue()?
                 b, _ = b::addRegister(value)
+            )
+            lexer.TokenType.Param (
+                when length(b.registers) != 0 (shared.errParamNotFirst)
+                p, paramKindTok = p::next()?
+                p, paramKind = p::parseKind(paramKindTok.type)?
+                b.hasParam = true
+                b.paramKind = paramKind
+                b, _ = b::addRegister(models.makeValueZero(paramKind)?)
             )
             lexer.TokenType.Exit (
                 p, p1 = p::parseRegisterLabel()?
@@ -278,6 +321,24 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
                 p, p2 = p::parseLineLabel()?
                 p, p3 = p::parseLineLabel()?
                 b, _ = b::addInstruction(models.makeInstructionJumpIfTrue(p1, p2, p3))
+            )
+            lexer.TokenType.FuncNew (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseBlockLabel()?
+                b, _ = b::addInstruction(models.makeInstructionFuncNew(p1, p2))
+            )
+            lexer.TokenType.Call (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, hasArg = p::maybe(lexer.TokenType.RegisterLabel)?
+                p3 = match hasArg [
+                    true (
+                        p, regnum = p::parseRegisterLabel()?
+                        regnum
+                    )
+                    false -1
+                ]
+                b, _ = b::addInstruction(models.makeInstructionCall(p1, p2, p3))
             )
             lexer.TokenType.Print (
                 p, p1 = p::parseRegisterLabel()?

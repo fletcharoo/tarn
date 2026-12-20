@@ -13,6 +13,16 @@ qbeBlockBuilder record = [
     dataOutput string
 ]
 
+qbeType function<k models.KindInfo -> string or error> = [
+    match k.kindType [
+        models.KindType.Undefined shared.errCannotEmitUndefinedKind
+        models.KindType.Number "d"
+        models.KindType.String "l"
+        models.KindType.Bool "w"
+        models.KindType.Func "l"
+    ]
+]
+
 emitRegister method<q mutable qbeBlockBuilder, regnum number, value models.Value -> qbeBlockBuilder or error> = [
     match value.kind.kindType [
         models.KindType.Undefined (
@@ -41,12 +51,19 @@ emitRegister method<q mutable qbeBlockBuilder, regnum number, value models.Value
             q.blockOutput ..= "\n    \%r%(regnum) =w copy %(boolWord)"
             q
         )
+        models.KindType.Func (
+            q.blockOutput ..= "\n    \%r%(regnum) =l copy 0"
+            q
+        )
     ]
 ]
 
 emitRegisters method<q mutable qbeBlockBuilder -> qbeBlockBuilder or error> = [
     each i, v in q.block.registers [
-        q = q::emitRegister(i, v)?
+        match q.block.hasParam and (i == 0) [
+            true none
+            false (q = q::emitRegister(i, v)?)
+        ]
     ]
     q
 ]
@@ -104,6 +121,9 @@ emitCopy method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockB
         models.KindType.Bool (
             q.blockOutput ..= "\n    \%r%(instr.p1) =w copy \%r%(instr.p2)"
         )
+        models.KindType.Func (
+            q.blockOutput ..= "\n    \%r%(instr.p1) =l copy \%r%(instr.p2)"
+        )
     ]?
     q
 ]
@@ -130,6 +150,9 @@ emitEqual method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlock
         models.KindType.Bool (
             q.blockOutput ..= "\n    \%r%(instr.p1) =w ceqw \%r%(instr.p2), \%r%(instr.p3)"
         )
+        models.KindType.Func (
+            q.blockOutput ..= "\n    \%r%(instr.p1) =w ceql \%r%(instr.p2), \%r%(instr.p3)"
+        )
     ]?
     q
 ]
@@ -150,6 +173,9 @@ emitNotEqual method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBl
         )
         models.KindType.Bool (
             q.blockOutput ..= "\n    \%r%(instr.p1) =w cnew \%r%(instr.p2), \%r%(instr.p3)"
+        )
+        models.KindType.Func (
+            q.blockOutput ..= "\n    \%r%(instr.p1) =w cnel \%r%(instr.p2), \%r%(instr.p3)"
         )
     ]?
     q
@@ -195,6 +221,21 @@ emitJumpIfTrue method<q mutable qbeBlockBuilder, instr models.Instruction -> qbe
     q
 ]
 
+emitFuncNew method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n    \%r%(instr.p1) =l copy $block_%(instr.p2)"
+    q
+]
+
+emitCall method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    resultType = qbeType(q.block.registers.(instr.p1).kind)?
+    arg = match instr.p3 == -1 [
+        true ""
+        false "%(qbeType(q.block.registers.(instr.p3).kind)?) \%r%(instr.p3)"
+    ]
+    q.blockOutput ..= "\n    \%r%(instr.p1) =%(resultType) call \%r%(instr.p2)(%(arg))"
+    q
+]
+
 emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
     register = q.block.registers.(instr.p1)
     match register.kind.kindType [
@@ -209,6 +250,9 @@ emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlock
         )
         models.KindType.Bool (
             q.blockOutput ..= "\n    call $printf(l $fmt_bool, ..., w \%r%(instr.p1))"
+        )
+        models.KindType.Func (
+            q.blockOutput ..= "\n    call $printf(l $fmt_func, ...)"
         )
     ]?
     q
@@ -278,6 +322,12 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
             models.Opcode.JumpIfTrue (
                 q = q::emitJumpIfTrue(v)?
             )
+            models.Opcode.FuncNew (
+                q = q::emitFuncNew(v)?
+            )
+            models.Opcode.Call (
+                q = q::emitCall(v)?
+            )
             models.Opcode.Print (
                 q = q::emitPrint(v)?
             )
@@ -292,26 +342,19 @@ emitProgram public function<pr models.Program -> string or error> = [
 data $fmt_num = { b \"%g\\n\", b 0 }
 data $fmt_str = { b \"\%s\\n\", b 0 }
 data $fmt_bool = { b \"%d\\n\", b 0 }
+data $fmt_func = { b \"function\\n\", b 0 }
 "
     blocksOutput mutable = ""
     each i, v in pr.blocks [
         b = emitBlock(v)?
         dataOutput ..= b.dataOutput
-        blockName = "$block_%(v.blockID)()"
-        blockType = match v.resultKind.kindType [
-            models.KindType.Undefined (
-                shared.errUndefinedBlockResultKind
-            )
-            models.KindType.Number (
-                "d"
-            )
-            models.KindType.String (
-                "l"
-            )
-            models.KindType.Bool (
-                "w"
-            )
-        ]?
+        blockParam = match v.hasParam [
+            true "%(qbeType(v.paramKind)?) \%r0"
+            false ""
+        ]
+        blockName = "$block_%(v.blockID)(%(blockParam))"
+        when v.resultKind.kindType == models.KindType.Undefined (shared.errUndefinedBlockResultKind)
+        blockType = qbeType(v.resultKind)?
         blocksOutput ..= "
 function %(blockType) %(blockName) {
 @start

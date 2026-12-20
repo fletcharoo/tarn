@@ -23,6 +23,8 @@ Opcode public enum = [
     LineLabel
     Jump
     JumpIfTrue
+    FuncNew
+    Call
     Print # temporary
 ]
 
@@ -185,6 +187,23 @@ makeInstructionJumpIfTrue public function<p1 number, p2 number, p3 number -> Ins
     }
 ]
 
+makeInstructionFuncNew public function<p1 number, p2 number -> Instruction> = [
+    {
+        type = Opcode.FuncNew,
+        p1 = p1,
+        p2 = p2
+    }
+]
+
+makeInstructionCall public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Call,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
 makeInstructionPrint public function<p1 number -> Instruction> = [
     {
         type = Opcode.Print,
@@ -200,16 +219,23 @@ KindType public enum = [
     Number
     String
     Bool
+    Func
 ]
 
 KindInfo public record = [
     kindType public KindType
     kindName public string
+    params public list<KindInfo>
 ]
 
 isSame public method<k1 KindInfo, k2 KindInfo -> bool> = [
     when k1.kindType != k2.kindType (false)
     when k1.kindName != k2.kindName (false)
+
+    when length(k1.params) != length(k2.params) (false)
+    each i, v in k1.params [
+        when not v::isSame(k2.params.(i)) (false)
+    ]
 
     true
 ]
@@ -229,6 +255,13 @@ makeKindNumber public function<-> KindInfo> = [
 makeKindBool public function<-> KindInfo> = [
     {
         kindType = KindType.Bool
+    }
+]
+
+makeKindFunc public function<params list<KindInfo> -> KindInfo> = [
+    {
+        kindType = KindType.Func,
+        params = params
     }
 ]
 
@@ -268,12 +301,30 @@ makeValueBool public function<value bool -> Value> = [
     }
 ]
 
+makeValueFunc public function<kind KindInfo -> Value> = [
+    {
+        kind = kind
+    }
+]
+
+makeValueZero public function<kind KindInfo -> Value or error> = [
+    match kind.kindType [
+        KindType.Undefined shared.errUnknownKind..tostring(kind.kindType)
+        KindType.Number makeValueNumber(0)
+        KindType.String makeValueString("")
+        KindType.Bool makeValueBool(false)
+        KindType.Func makeValueFunc(kind)
+    ]
+]
+
 #
 # BlockInfo
 #
 BlockInfo public record = [
     blockID public number
     resultKind public KindInfo
+    hasParam public bool
+    paramKind public KindInfo
     instructions public list<Instruction>
     registers public list<Value>
     lineLabels public map<number, bool>
@@ -339,9 +390,19 @@ checkRegisterKindBool public method<b BlockInfo, regnum number -> bool or error>
     b::checkRegisterKind(regnum, makeKindBool())
 ]
 
+checkRegisterKindFunc public method<b BlockInfo, regnum number -> bool or error> = [
+    reg = b:getRegister(regnum)?
+    reg.kind.kindType == KindType.Func
+]
+
 #
 # Program
 #
 Program public record = [
     blocks public list<BlockInfo>
+]
+
+checkBlockExists public method<pr Program, blocknum number -> bool or error> = [
+    when blocknum >= length(pr.blocks) (shared.errBlockNumOutOfBounds..tostring(blocknum))
+    true
 ]

@@ -701,6 +701,267 @@ start @0
 end
 ",
             expected = "3\n2\n1\n"
+        },
+        "call_no_param" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<num>
+    local num
+    func_new %1 @1
+    call %2 %1
+    print %2
+    exit %0
+end
+
+start @1
+    result num
+    local 10
+    exit %0
+end
+",
+            expected = "10\n"
+        },
+        "call_with_param" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<num, num>
+    local 2
+    local num
+    func_new %1 @1
+    call %3 %1 %2
+    print %3
+    exit %0
+end
+
+start @1
+    result num
+    param num
+    local 1
+    add %1 %0 %1
+    exit %1
+end
+",
+            expected = "3\n"
+        },
+        "call_string_param" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<str, str>
+    local \"hello\"
+    local str
+    func_new %1 @1
+    call %3 %1 %2
+    print %3
+    exit %0
+end
+
+start @1
+    result str
+    param str
+    local \"world\"
+    concat %1 %0 %1
+    exit %1
+end
+",
+            expected = "helloworld\n"
+        },
+        "call_bool_result" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<num, bool>
+    local 7
+    local bool
+    func_new %1 @1
+    call %3 %1 %2
+    print %3
+    exit %0
+end
+
+start @1
+    result bool
+    param num
+    local 5
+    local false
+    gt %2 %0 %1
+    exit %2
+end
+",
+            expected = "1\n"
+        },
+        "call_func_param" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<num>
+    local func<func<num>, num>
+    local num
+    func_new %1 @1
+    func_new %2 @2
+    call %3 %2 %1
+    print %3
+    exit %0
+end
+
+start @1
+    result num
+    local 10
+    exit %0
+end
+
+start @2
+    result num
+    param func<num>
+    local num
+    call %1 %0
+    exit %1
+end
+",
+            expected = "10\n"
+        },
+        "call_returns_func" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<func<num>>
+    local func<num>
+    local num
+    func_new %1 @1
+    call %2 %1
+    call %3 %2
+    print %3
+    exit %0
+end
+
+start @1
+    result func<num>
+    local func<num>
+    func_new %0 @2
+    exit %0
+end
+
+start @2
+    result num
+    local 7
+    exit %0
+end
+",
+            expected = "7\n"
+        },
+        "call_recursive" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<num, num>
+    local 3
+    local num
+    func_new %1 @1
+    call %3 %1 %2
+    exit %0
+end
+
+start @1
+    result num
+    param num
+    local 0
+    local false
+    local func<num, num>
+    local num
+    local 1
+    gt %2 %0 %1
+    jif %2 :0 :1
+:0
+    print %0
+    sub %4 %0 %5
+    func_new %3 @1
+    call %4 %3 %4
+    exit %4
+:1
+    exit %1
+end
+",
+            expected = "3\n2\n1\n"
+        },
+        "func_copy_equal" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<num>
+    local func<num>
+    local false
+    func_new %1 @1
+    copy %2 %1
+    eq %3 %1 %2
+    print %3
+    exit %0
+end
+
+start @1
+    result num
+    local 1
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "func_not_equal" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<num>
+    local func<num>
+    local false
+    func_new %1 @1
+    func_new %2 @2
+    neq %3 %1 %2
+    print %3
+    exit %0
+end
+
+start @1
+    result num
+    local 1
+    exit %0
+end
+
+start @2
+    result num
+    local 2
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "print_func" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<num>
+    func_new %1 @1
+    print %1
+    exit %0
+end
+
+start @1
+    result num
+    local 1
+    exit %0
+end
+",
+            expected = "function\n"
         }
     }
 

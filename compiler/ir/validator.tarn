@@ -107,12 +107,35 @@ validateInstrJumpIfTrue function<b models.BlockInfo, instr models.Instruction ->
     b::checkLineLabel(instr.p3)
 ]
 
+validateInstrFuncNew function<pr models.Program, b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindFunc(instr.p1)? (shared.errRegNotFunc..tostring(instr.p1))
+    pr::checkBlockExists(instr.p2)?
+    none
+]
+
+validateInstrCall function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindFunc(instr.p2)? (shared.errRegNotFunc..tostring(instr.p2))
+    function = b:models.getRegister(instr.p2)?
+    params = function.kind.params
+    destination = b:models.getRegister(instr.p1)?
+    when not destination.kind::isSame(params.(length(params) - 1)) (shared.errRegNotResultKind..("%(instr.p2), %(instr.p1)"))
+
+    hasParam = length(params) == 2
+    hasArg = instr.p3 != -1
+    when hasParam != hasArg (shared.errCallArgMismatch..tostring(instr.p2))
+    when not hasArg (none)
+
+    arg = b:models.getRegister(instr.p3)?
+    when not arg.kind::isSame(params.(0)) (shared.errRegNotParamKind..("%(instr.p2), %(instr.p3)"))
+    none
+]
+
 validateInstrPrint function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when instr.p1 >= length(b.registers) (shared.errRegNumOutOfBounds..tostring(instr.p1))
     none
 ]
 
-validateBlock function<b models.BlockInfo -> none or error> = [
+validateBlock function<pr models.Program, b models.BlockInfo -> none or error> = [
     when b.resultKind.kindType == models.KindType.Undefined (shared.errUndefinedBlockResultKind)
     when length(b.instructions) == 0 (shared.errNoInstructions)
     when length(b.registers) == 0 (shared.errNoRegisters)
@@ -177,6 +200,12 @@ validateBlock function<b models.BlockInfo -> none or error> = [
             models.Opcode.JumpIfTrue (
                 validateInstrJumpIfTrue(b, v)
             )
+            models.Opcode.FuncNew (
+                validateInstrFuncNew(pr, b, v)
+            )
+            models.Opcode.Call (
+                validateInstrCall(b, v)
+            )
             models.Opcode.Print (
                 validateInstrPrint(b, v)
             )
@@ -204,7 +233,7 @@ validate public function<pr models.Program -> none or error> = [
             )
             _ none
         ]?
-        validateBlock(v)?
+        validateBlock(pr, v)?
     ]
     when not foundEntry (shared.errNoEntryPoint)
     when pr.blocks.(0).resultKind.kindType != models.KindType.Number (shared.errEntryBlockNotNumber)

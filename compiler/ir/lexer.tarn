@@ -36,6 +36,13 @@ TokenType public enum = [
     LineLabel
     Jump
     JumpIfTrue
+    Func
+    FuncNew
+    Param
+    Call
+    OpenPointy
+    ClosePointy
+    Comma
     Print # this is a temporary instruction to test the compiler before I add function calls
 ]
 
@@ -71,6 +78,10 @@ tokenKeywords map<string, Token> = {
     "not" = {type = TokenType.Not},
     "jmp" = {type = TokenType.Jump},
     "jif" = {type = TokenType.JumpIfTrue},
+    "func" = {type = TokenType.Func},
+    "func_new" = {type = TokenType.FuncNew},
+    "param" = {type = TokenType.Param},
+    "call" = {type = TokenType.Call},
     "print" = {type = TokenType.Print}
 }
 
@@ -289,6 +300,18 @@ getToken public method<l mutable Lexer -> tuple<Lexer, Token> or error> = [
             l, tok = l::getTokenLabel()?
             tok.type = TokenType.LineLabel
             (l, tok)
+        )
+        when r == "<" (
+            l.index++
+            (l, {type = TokenType.OpenPointy})
+        )
+        when r == ">" (
+            l.index++
+            (l, {type = TokenType.ClosePointy})
+        )
+        when r == "," (
+            l.index++
+            (l, {type = TokenType.Comma})
         )
         when unicode.isLetter(r) (
             l, tok = l::getTokenKeyword()?
