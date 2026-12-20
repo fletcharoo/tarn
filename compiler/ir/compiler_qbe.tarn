@@ -197,7 +197,7 @@ emitGreaterThan method<q mutable qbeBlockBuilder, instr models.Instruction -> qb
 ]
 
 emitNot method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
-    q.blockOutput ..= "\n    \%r%(instr.p1) =w xor \%r%(instr.p1), 1"
+    q.blockOutput ..= "\n    \%r%(instr.p1) =w xor \%r%(instr.p2), 1"
     q
 ]
 

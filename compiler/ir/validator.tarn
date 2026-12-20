@@ -74,6 +74,7 @@ validateInstrGreaterThanEqual function<b models.BlockInfo, instr models.Instruct
 
 validateInstrNot function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
+    when not b::checkRegisterKindBool(instr.p2)? (shared.errRegNotBool)
     none
 ]
 

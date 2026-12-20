@@ -305,7 +305,8 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
             )
             lexer.TokenType.Not (
                 p, p1 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionNot(p1))
+                p, p2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionNot(p1, p2))
             )
             lexer.TokenType.LineLabel (
                 p1 = tonumber(tok.value)? # this is the number of the label, since all labels must be numbers
