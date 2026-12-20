@@ -225,7 +225,7 @@ validate public function<pr models.Program -> none or error> = [
         match [
             v.blockID == 0 (
                 foundEntry = true
-                break
+                none
             )
             v.blockID < 0 (
                 # Blocks with a negative block ID means that they weren't set
