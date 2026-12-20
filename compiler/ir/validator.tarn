@@ -35,9 +35,9 @@ validateInstrDiv function<b models.BlockInfo, instr models.Instruction -> none o
 ]
 
 validateInstrConcat function<b models.BlockInfo, instr models.Instruction -> none or error> = [
-    when not b::checkRegisterKindString(instr.p1)? (shared.errRegNotNumber)
-    when not b::checkRegisterKindString(instr.p2)? (shared.errRegNotNumber)
-    when not b::checkRegisterKindString(instr.p3)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindString(instr.p1)? (shared.errRegNotString)
+    when not b::checkRegisterKindString(instr.p2)? (shared.errRegNotString)
+    when not b::checkRegisterKindString(instr.p3)? (shared.errRegNotString)
     none
 ]
 
