@@ -108,7 +108,6 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
     p, _ = p::expect(lexer.TokenType.Result)?
     p, kindTok = p::next()?
     b.resultKind = p::parseKind(kindTok.type)?
-    lineLabels mutable map<number, bool>
 
     atBlockEnd mutable bool
     while true [
@@ -263,14 +262,7 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
             )
             lexer.TokenType.LineLabel (
                 p1 = tonumber(tok.value)? # this is the number of the label, since all labels must be numbers
-                match lineLabels.(p1) [
-                    n none (
-                        lineLabels.(p1) = true
-                    )
-                    b bool (
-                        shared.errLineLabelExists..tok.value
-                    )
-                ]?
+                b = b::addLineLabel(p1)?
                 b, _ = b::addInstruction(models.makeInstructionLineLabel(p1))
             )
             lexer.TokenType.Print (

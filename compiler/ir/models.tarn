@@ -258,6 +258,7 @@ BlockInfo public record = [
     resultKind public KindInfo
     instructions public list<Instruction>
     registers public list<Value>
+    lineLabels public map<number, bool>
 ]
 
 # Returns the index of the instruction
@@ -267,13 +268,37 @@ addInstruction public method<b mutable BlockInfo, instr Instruction -> BlockInfo
     (b, r)
 ]
 
+addLineLabel public method<b mutable BlockInfo, label number -> BlockInfo or error> = [
+    match b.lineLabels.(label) [
+        n none (
+            b.lineLabels.(label) = true
+            b
+        )
+        bl bool (
+            shared.errLineLabelExists..tostring(label)
+        )
+    ]
+]
+
+checkLineLabel public method<b BlockInfo, label number -> none or error> = [
+    match b.lineLabels.(label) [
+        n none (
+            shared.errLineLabelNotExists..tostring(label)
+        )
+        bl bool (
+            none
+        )
+    ]
+]
+
+# Registers
+
 # Returns the register the value was placed in
 addRegister public method<b mutable BlockInfo, value Value -> BlockInfo, number> = [
     r = length(b.registers)
     b.registers ..= {value}
     (b, r)
 ]
-
 getRegister public function<b BlockInfo, regnum number -> Value or error> = [
     when regnum >= length(b.registers) (shared.errRegNumOutOfBounds..tostring(regnum))
     b.registers.(regnum)

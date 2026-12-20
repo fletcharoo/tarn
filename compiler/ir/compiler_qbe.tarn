@@ -195,7 +195,7 @@ emitNot method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBu
 ]
 
 emitLineLabel method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
-    q.blockOutput ..= "\n@l_%(instr.p1)" # TODO
+    q.blockOutput ..= "\n@l_%(instr.p1)"
     q
 ]
 
