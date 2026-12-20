@@ -66,33 +66,29 @@ validateInstrNotEqual function<b models.BlockInfo, instr models.Instruction -> n
 
 validateInstrLessThan function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
-    r2 = b:models.getRegister(instr.p2)?
-    r3 = b:models.getRegister(instr.p3)?
-    when not r2.kind::isSame(r3.kind) (shared.errRegistersNotSameKind..("%(instr.p2), %(instr.p3)"))
+    when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
     none
 ]
 
 validateInstrLessThanEqual function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
-    r2 = b:models.getRegister(instr.p2)?
-    r3 = b:models.getRegister(instr.p3)?
-    when not r2.kind::isSame(r3.kind) (shared.errRegistersNotSameKind..("%(instr.p2), %(instr.p3)"))
+    when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
     none
 ]
 
 validateInstrGreaterThan function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
-    r2 = b:models.getRegister(instr.p2)?
-    r3 = b:models.getRegister(instr.p3)?
-    when not r2.kind::isSame(r3.kind) (shared.errRegistersNotSameKind..("%(instr.p2), %(instr.p3)"))
+    when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
     none
 ]
 
 validateInstrGreaterThanEqual function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool)
-    r2 = b:models.getRegister(instr.p2)?
-    r3 = b:models.getRegister(instr.p3)?
-    when not r2.kind::isSame(r3.kind) (shared.errRegistersNotSameKind..("%(instr.p2), %(instr.p3)"))
+    when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
+    when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
     none
 ]
 
