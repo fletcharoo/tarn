@@ -134,13 +134,13 @@ validateBlock function<b models.BlockInfo -> none or error> = [
                 validateInstrAdd(b, v)
             )
             models.Opcode.Sub (
-                validateInstrAdd(b, v)
+                validateInstrSub(b, v)
             )
             models.Opcode.Mul (
-                validateInstrAdd(b, v)
+                validateInstrSub(b, v)
             )
             models.Opcode.Div (
-                validateInstrAdd(b, v)
+                validateInstrSub(b, v)
             )
             models.Opcode.Concat (
                 validateInstrConcat(b, v)
