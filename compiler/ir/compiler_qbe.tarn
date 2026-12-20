@@ -113,25 +113,6 @@ emitUnreachable method<q mutable qbeBlockBuilder, instr models.Instruction -> qb
     q
 ]
 
-emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
-    register = q.block.registers.(instr.p1)
-    match register.kind.kindType [
-        models.KindType.Undefined (
-            shared.errCannotEmitUndefinedKind
-        )
-        models.KindType.Number (
-            q.blockOutput ..= "\n    call $printf(l $fmt_num, ..., d \%r%(instr.p1))"
-        )
-        models.KindType.String (
-            q.blockOutput ..= "\n    call $printf(l $fmt_str, ..., l \%r%(instr.p1))"
-        )
-        models.KindType.Bool (
-            q.blockOutput ..= "\n    call $printf(l $fmt_bool, ..., w \%r%(instr.p1))"
-        )
-    ]?
-    q
-]
-
 emitEqual method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
     register = q.block.registers.(instr.p2)
     match register.kind.kindType [
@@ -204,6 +185,35 @@ emitGreaterThanEqual method<q mutable qbeBlockBuilder, instr models.Instruction 
     q
 ]
 
+emitJump method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n    jmp @l_%(instr.p1)"
+    q
+]
+
+emitJumpIfTrue method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n    jnz \%r%(instr.p1), @l_%(instr.p2), @l_%(instr.p3)"
+    q
+]
+
+emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    register = q.block.registers.(instr.p1)
+    match register.kind.kindType [
+        models.KindType.Undefined (
+            shared.errCannotEmitUndefinedKind
+        )
+        models.KindType.Number (
+            q.blockOutput ..= "\n    call $printf(l $fmt_num, ..., d \%r%(instr.p1))"
+        )
+        models.KindType.String (
+            q.blockOutput ..= "\n    call $printf(l $fmt_str, ..., l \%r%(instr.p1))"
+        )
+        models.KindType.Bool (
+            q.blockOutput ..= "\n    call $printf(l $fmt_bool, ..., w \%r%(instr.p1))"
+        )
+    ]?
+    q
+]
+
 emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
     q mutable qbeBlockBuilder = {
         block = b
@@ -261,6 +271,12 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
             )
             models.Opcode.LineLabel (
                 q = q::emitLineLabel(v)?
+            )
+            models.Opcode.Jump (
+                q = q::emitJump(v)?
+            )
+            models.Opcode.JumpIfTrue (
+                q = q::emitJumpIfTrue(v)?
             )
             models.Opcode.Print (
                 q = q::emitPrint(v)?

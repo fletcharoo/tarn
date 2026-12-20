@@ -626,6 +626,81 @@ start @0
 end
 ",
             expected = "1\n"
+        },
+        "jump" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 1
+    local 2
+    jmp :1
+:0
+    print %1
+:1
+    print %2
+    exit %0
+end
+",
+            expected = "2\n"
+        },
+        "jump_if_true_true" = {
+            input = "
+start @0
+    result num
+    local 0
+    local true
+    local 1
+    local 2
+    jif %1 :0 :1
+:0
+    print %2
+    exit %0
+:1
+    print %3
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "jump_if_true_false" = {
+            input = "
+start @0
+    result num
+    local 0
+    local false
+    local 1
+    local 2
+    jif %1 :0 :1
+:0
+    print %2
+    exit %0
+:1
+    print %3
+    exit %0
+end
+",
+            expected = "2\n"
+        },
+        "jump_if_true_loop" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 3
+    local 1
+    local 0
+    local false
+:0
+    print %1
+    sub %1 %1 %2
+    gt %4 %1 %3
+    jif %4 :0 :1
+:1
+    exit %0
+end
+",
+            expected = "3\n2\n1\n"
         }
     }
 

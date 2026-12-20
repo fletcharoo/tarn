@@ -72,6 +72,10 @@ parseRegisterLabel method<p mutable Parser -> tuple<Parser, number> or error> = 
     p::parseLabel(lexer.TokenType.RegisterLabel)
 ]
 
+parseLineLabel method<p mutable Parser -> tuple<Parser, number> or error> = [
+    p::parseLabel(lexer.TokenType.LineLabel)
+]
+
 parseValue method<p mutable Parser -> tuple<Parser, models.Value> or error> = [
     p, tok = p::next()?
     value = match tok.type [
@@ -264,6 +268,16 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
                 p1 = tonumber(tok.value)? # this is the number of the label, since all labels must be numbers
                 b = b::addLineLabel(p1)?
                 b, _ = b::addInstruction(models.makeInstructionLineLabel(p1))
+            )
+            lexer.TokenType.Jump (
+                p, p1 = p::parseLineLabel()?
+                b, _ = b::addInstruction(models.makeInstructionJump(p1))
+            )
+            lexer.TokenType.JumpIfTrue (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseLineLabel()?
+                p, p3 = p::parseLineLabel()?
+                b, _ = b::addInstruction(models.makeInstructionJumpIfTrue(p1, p2, p3))
             )
             lexer.TokenType.Print (
                 p, p1 = p::parseRegisterLabel()?

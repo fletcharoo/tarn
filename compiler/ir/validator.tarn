@@ -101,6 +101,16 @@ validateInstrNot function<b models.BlockInfo, instr models.Instruction -> none o
     none
 ]
 
+validateInstrJump function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    b::checkLineLabel(instr.p1)
+]
+
+validateInstrJumpIfTrue function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindBool(instr.p1)? (shared.errRegNotBool..tostring(instr.p1))
+    b::checkLineLabel(instr.p2)?
+    b::checkLineLabel(instr.p3)
+]
+
 validateInstrPrint function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when instr.p1 >= length(b.registers) (shared.errRegNumOutOfBounds..tostring(instr.p1))
     none
@@ -164,6 +174,12 @@ validateBlock function<b models.BlockInfo -> none or error> = [
             )
             models.Opcode.LineLabel (
                 b # this doesn't need validation because its only parameter is the line label
+            )
+            models.Opcode.Jump (
+                validateInstrJump(b, v)
+            )
+            models.Opcode.JumpIfTrue (
+                validateInstrJumpIfTrue(b, v)
             )
             models.Opcode.Print (
                 validateInstrPrint(b, v)

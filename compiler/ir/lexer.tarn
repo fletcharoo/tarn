@@ -34,6 +34,8 @@ TokenType public enum = [
     GreaterThanEqual
     Not
     LineLabel
+    Jump
+    JumpIfTrue
     Print # this is a temporary instruction to test the compiler before I add function calls
 ]
 
@@ -67,6 +69,8 @@ tokenKeywords map<string, Token> = {
     "gt" = {type = TokenType.GreaterThan},
     "gte" = {type = TokenType.GreaterThanEqual},
     "not" = {type = TokenType.Not},
+    "jmp" = {type = TokenType.Jump},
+    "jif" = {type = TokenType.JumpIfTrue},
     "print" = {type = TokenType.Print}
 }
 

@@ -21,6 +21,8 @@ Opcode public enum = [
     GreaterThanEqual
     Not
     LineLabel
+    Jump
+    JumpIfTrue
     Print # temporary
 ]
 
@@ -164,6 +166,22 @@ makeInstructionLineLabel public function<p1 number -> Instruction> = [
     {
         type = Opcode.LineLabel,
         p1 = p1
+    }
+]
+
+makeInstructionJump public function<p1 number -> Instruction> = [
+    {
+        type = Opcode.Jump,
+        p1 = p1
+    }
+]
+
+makeInstructionJumpIfTrue public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.JumpIfTrue,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
     }
 ]
 
