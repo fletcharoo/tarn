@@ -207,6 +207,7 @@ validate public function<pr models.Program -> none or error> = [
         validateBlock(v)?
     ]
     when not foundEntry (shared.errNoEntryPoint)
+    when pr.blocks.(0).resultKind.kindType != models.KindType.Number (shared.errEntryBlockNotNumber)
 
     none
 ]
