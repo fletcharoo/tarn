@@ -25,6 +25,10 @@ Opcode public enum = [
     JumpIfTrue
     FuncNew
     Call
+    Remainder
+    Modulo
+    IntegerDivision
+    Power
     Print # temporary
 ]
 
@@ -198,6 +202,42 @@ makeInstructionFuncNew public function<p1 number, p2 number -> Instruction> = [
 makeInstructionCall public function<p1 number, p2 number, p3 number -> Instruction> = [
     {
         type = Opcode.Call,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionRemainder public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Remainder,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionModulo public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Modulo,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionIntegerDivision public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.IntegerDivision,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionPower public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.Power,
         p1 = p1,
         p2 = p2,
         p3 = p3

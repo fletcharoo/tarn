@@ -43,6 +43,10 @@ TokenType public enum = [
     OpenPointy
     ClosePointy
     Comma
+    Remainder
+    Modulo
+    IntegerDivision
+    Power
     Print # this is a temporary instruction to test the compiler before I add function calls
 ]
 
@@ -82,6 +86,10 @@ tokenKeywords map<string, Token> = {
     "func_new" = {type = TokenType.FuncNew},
     "param" = {type = TokenType.Param},
     "call" = {type = TokenType.Call},
+    "rem" = {type = TokenType.Remainder},
+    "mod" = {type = TokenType.Modulo},
+    "idiv" = {type = TokenType.IntegerDivision},
+    "pow" = {type = TokenType.Power},
     "print" = {type = TokenType.Print}
 }
 

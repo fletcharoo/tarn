@@ -96,6 +96,166 @@ end
 ",
             expected = "7\n"
         },
+        "rem" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 7
+    local 3
+    rem %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "rem_negative_dividend" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 0
+    local 7
+    local 3
+    sub %3 %2 %3
+    rem %1 %3 %4
+    print %1
+    exit %0
+end
+",
+            expected = "-1\n"
+        },
+        "mod" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 7
+    local 3
+    mod %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1\n"
+        },
+        "mod_negative_dividend" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 0
+    local 7
+    local 3
+    sub %3 %2 %3
+    mod %1 %3 %4
+    print %1
+    exit %0
+end
+",
+            expected = "2\n"
+        },
+        "mod_negative_divisor" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 0
+    local 7
+    local 3
+    sub %4 %2 %4
+    mod %1 %3 %4
+    print %1
+    exit %0
+end
+",
+            expected = "-2\n"
+        },
+        "mod_zero_negative_divisor" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 0
+    local 6
+    local 3
+    sub %4 %2 %4
+    mod %1 %3 %4
+    print %1
+    exit %0
+end
+",
+            expected = "-0\n"
+        },
+        "idiv" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 7
+    local 2
+    idiv %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "3\n"
+        },
+        "idiv_negative" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 0
+    local 7
+    local 2
+    sub %3 %2 %3
+    idiv %1 %3 %4
+    print %1
+    exit %0
+end
+",
+            expected = "-4\n"
+        },
+        "pow" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 2
+    local 10
+    pow %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "1024\n"
+        },
+        "pow_fractional" = {
+            input = "
+start @0
+    result num
+    local 0
+    local 0
+    local 9
+    local 0.5
+    pow %1 %2 %3
+    print %1
+    exit %0
+end
+",
+            expected = "3\n"
+        },
         "return_decimal" = {
             input = "
 start @0

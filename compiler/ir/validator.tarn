@@ -6,28 +6,8 @@ validateInstrExit function<b models.BlockInfo, instr models.Instruction -> none 
     none
 ]
 
-validateInstrAdd function<b models.BlockInfo, instr models.Instruction -> none or error> = [
-    when not b::checkRegisterKindNumber(instr.p1)? (shared.errRegNotNumber)
-    when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
-    when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
-    none
-]
-
-validateInstrSub function<b models.BlockInfo, instr models.Instruction -> none or error> = [
-    when not b::checkRegisterKindNumber(instr.p1)? (shared.errRegNotNumber)
-    when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
-    when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
-    none
-]
-
-validateInstrMul function<b models.BlockInfo, instr models.Instruction -> none or error> = [
-    when not b::checkRegisterKindNumber(instr.p1)? (shared.errRegNotNumber)
-    when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
-    when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
-    none
-]
-
-validateInstrDiv function<b models.BlockInfo, instr models.Instruction -> none or error> = [
+# Used for a bunch of math instructions where all three registers need to be of kind number
+validateInstrThreeNumbers function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when not b::checkRegisterKindNumber(instr.p1)? (shared.errRegNotNumber)
     when not b::checkRegisterKindNumber(instr.p2)? (shared.errRegNotNumber)
     when not b::checkRegisterKindNumber(instr.p3)? (shared.errRegNotNumber)
@@ -150,16 +130,16 @@ validateBlock function<pr models.Program, b models.BlockInfo -> none or error> =
                 validateInstrExit(b, v)
             )
             models.Opcode.Add (
-                validateInstrAdd(b, v)
+                validateInstrThreeNumbers(b, v)
             )
             models.Opcode.Sub (
-                validateInstrSub(b, v)
+                validateInstrThreeNumbers(b, v)
             )
             models.Opcode.Mul (
-                validateInstrSub(b, v)
+                validateInstrThreeNumbers(b, v)
             )
             models.Opcode.Div (
-                validateInstrSub(b, v)
+                validateInstrThreeNumbers(b, v)
             )
             models.Opcode.Concat (
                 validateInstrConcat(b, v)
@@ -205,6 +185,18 @@ validateBlock function<pr models.Program, b models.BlockInfo -> none or error> =
             )
             models.Opcode.Call (
                 validateInstrCall(b, v)
+            )
+            models.Opcode.Remainder (
+                validateInstrThreeNumbers(b, v)
+            )
+            models.Opcode.Modulo (
+                validateInstrThreeNumbers(b, v)
+            )
+            models.Opcode.IntegerDivision (
+                validateInstrThreeNumbers(b, v)
+            )
+            models.Opcode.Power (
+                validateInstrThreeNumbers(b, v)
             )
             models.Opcode.Print (
                 validateInstrPrint(b, v)

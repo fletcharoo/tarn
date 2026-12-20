@@ -236,6 +236,45 @@ emitCall method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockB
     q
 ]
 
+emitRemainder method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n    \%r%(instr.p1) =d call $fmod(d \%r%(instr.p2), d \%r%(instr.p3))"
+    q
+]
+
+emitModulo method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    prefix = "\%mod_%(instr.p1)"
+    labelPrefix = "@mod_%(instr.p1)"
+    q.blockOutput ..= "\n    %(prefix)_remainder =d call $fmod(d \%r%(instr.p2), d \%r%(instr.p3))"
+    q.blockOutput ..= "\n    %(prefix)_remainderNonZero =w cned %(prefix)_remainder, d_0"
+    q.blockOutput ..= "\n    %(prefix)_remainderNegative =w cltd %(prefix)_remainder, d_0"
+    q.blockOutput ..= "\n    %(prefix)_divisorNegative =w cltd \%r%(instr.p3), d_0"
+    q.blockOutput ..= "\n    %(prefix)_signsDiffer =w xor %(prefix)_remainderNegative, %(prefix)_divisorNegative"
+    q.blockOutput ..= "\n    %(prefix)_needsAdjust =w and %(prefix)_remainderNonZero, %(prefix)_signsDiffer"
+    q.blockOutput ..= "\n    jnz %(prefix)_needsAdjust, %(labelPrefix)_adjust, %(labelPrefix)_checkZero"
+    q.blockOutput ..= "\n%(labelPrefix)_adjust"
+    q.blockOutput ..= "\n    %(prefix)_remainder =d add %(prefix)_remainder, \%r%(instr.p3)"
+    q.blockOutput ..= "\n%(labelPrefix)_checkZero"
+    q.blockOutput ..= "\n    %(prefix)_remainderZero =w ceqd %(prefix)_remainder, d_0"
+    q.blockOutput ..= "\n    jnz %(prefix)_remainderZero, %(labelPrefix)_signedZero, %(labelPrefix)_done"
+    q.blockOutput ..= "\n%(labelPrefix)_signedZero"
+    q.blockOutput ..= "\n    %(prefix)_remainder =d call $copysign(d d_0, d \%r%(instr.p3))"
+    q.blockOutput ..= "\n%(labelPrefix)_done"
+    q.blockOutput ..= "\n    \%r%(instr.p1) =d copy %(prefix)_remainder"
+    q
+]
+
+emitIntegerDivision method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    quotientName = "\%idiv_%(instr.p1)_quotient"
+    q.blockOutput ..= "\n    %(quotientName) =d div \%r%(instr.p2), \%r%(instr.p3)"
+    q.blockOutput ..= "\n    \%r%(instr.p1) =d call $floor(d %(quotientName))"
+    q
+]
+
+emitPower method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n    \%r%(instr.p1) =d call $pow(d \%r%(instr.p2), d \%r%(instr.p3))"
+    q
+]
+
 emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
     register = q.block.registers.(instr.p1)
     match register.kind.kindType [
@@ -327,6 +366,18 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
             )
             models.Opcode.Call (
                 q = q::emitCall(v)?
+            )
+            models.Opcode.Remainder (
+                q = q::emitRemainder(v)?
+            )
+            models.Opcode.Modulo (
+                q = q::emitModulo(v)?
+            )
+            models.Opcode.IntegerDivision (
+                q = q::emitIntegerDivision(v)?
+            )
+            models.Opcode.Power (
+                q = q::emitPower(v)?
             )
             models.Opcode.Print (
                 q = q::emitPrint(v)?
