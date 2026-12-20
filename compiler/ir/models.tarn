@@ -20,6 +20,7 @@ Opcode public enum = [
     GreaterThan
     GreaterThanEqual
     Not
+    LineLabel
     Print # temporary
 ]
 
@@ -155,6 +156,13 @@ makeInstructionGreaterThanEqual public function<p1 number, p2 number, p3 number 
 makeInstructionNot public function<p1 number -> Instruction> = [
     {
         type = Opcode.Not,
+        p1 = p1
+    }
+]
+
+makeInstructionLineLabel public function<p1 number -> Instruction> = [
+    {
+        type = Opcode.LineLabel,
         p1 = p1
     }
 ]

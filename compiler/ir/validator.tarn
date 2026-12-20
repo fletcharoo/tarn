@@ -112,6 +112,7 @@ validateBlock function<b models.BlockInfo -> none or error> = [
     when length(b.registers) == 0 (shared.errNoRegisters)
 
     each i, v in b.instructions [
+        # The reason I'm doing this in a large match statement and not just a map of Opcode to function is bceause the match statement enforces exhaustiveness
         match v.type [
             models.Opcode.Undefined (
                 shared.errUndefinedInstruction
@@ -160,6 +161,9 @@ validateBlock function<b models.BlockInfo -> none or error> = [
             )
             models.Opcode.Not (
                 validateInstrNot(b, v)
+            )
+            models.Opcode.LineLabel (
+                b # this doesn't need validation because its only parameter is the line label
             )
             models.Opcode.Print (
                 validateInstrPrint(b, v)

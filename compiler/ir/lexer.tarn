@@ -33,6 +33,7 @@ TokenType public enum = [
     GreaterThan
     GreaterThanEqual
     Not
+    LineLabel
     Print # this is a temporary instruction to test the compiler before I add function calls
 ]
 
@@ -277,6 +278,12 @@ getToken public method<l mutable Lexer -> tuple<Lexer, Token> or error> = [
             l.index++
             l, tok = l::getTokenLabel()?
             tok.type = TokenType.RegisterLabel
+            (l, tok)
+        )
+        when r == ":" (
+            l.index++
+            l, tok = l::getTokenLabel()?
+            tok.type = TokenType.LineLabel
             (l, tok)
         )
         when unicode.isLetter(r) (

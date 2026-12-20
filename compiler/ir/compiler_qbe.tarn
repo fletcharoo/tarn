@@ -194,6 +194,11 @@ emitNot method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBu
     q
 ]
 
+emitLineLabel method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+    q.blockOutput ..= "\n@l_%(instr.p1)" # TODO
+    q
+]
+
 emitGreaterThanEqual method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
     q.blockOutput ..= "\n    \%r%(instr.p1) =w cged \%r%(instr.p2), \%r%(instr.p3)"
     q
@@ -253,6 +258,9 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
             )
             models.Opcode.Not (
                 q = q::emitNot(v)?
+            )
+            models.Opcode.LineLabel (
+                q = q::emitLineLabel(v)?
             )
             models.Opcode.Print (
                 q = q::emitPrint(v)?
