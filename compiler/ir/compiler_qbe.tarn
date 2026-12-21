@@ -8,7 +8,9 @@ qbeProgramBuilder record = [
 ]
 
 qbeBlockBuilder record = [
+    program models.Program
     block models.BlockInfo
+    isParent bool
     blockOutput string
     dataOutput string
 ]
@@ -68,7 +70,43 @@ emitRegisters method<q mutable qbeBlockBuilder -> qbeBlockBuilder or error> = [
     q
 ]
 
-emitExit method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder> = [
+emitFrameStore method<q mutable qbeBlockBuilder, prefix string -> qbeBlockBuilder or error> = [
+    when not q.isParent (q)
+    each i, v in q.block.registers [
+        q.blockOutput ..= "\n    %(prefix)_store_%(i) =l add \%frame, %((i + 1) * 8)"
+        q.blockOutput ..= "\n    store%(qbeType(v.kind)?) \%r%(i), %(prefix)_store_%(i)"
+    ]
+    q
+]
+
+emitFrameLoad method<q mutable qbeBlockBuilder, prefix string, skipRegnum number -> qbeBlockBuilder or error> = [
+    when not q.isParent (q)
+    each i, v in q.block.registers [
+        match i == skipRegnum [
+            true none
+            false (
+                registerType = qbeType(v.kind)?
+                q.blockOutput ..= "\n    %(prefix)_load_%(i) =l add \%frame, %((i + 1) * 8)"
+                q.blockOutput ..= "\n    \%r%(i) =%(registerType) load%(registerType) %(prefix)_load_%(i)"
+            )
+        ]
+    ]
+    q
+]
+
+emitOuterAddress method<q mutable qbeBlockBuilder, prefix string, regnum number, depth number -> qbeBlockBuilder> = [
+    q.blockOutput ..= "\n    %(prefix)_frame =l copy \%env"
+    remainingDepth mutable = depth - 1
+    while remainingDepth > 0 [
+        q.blockOutput ..= "\n    %(prefix)_frame =l loadl %(prefix)_frame"
+        remainingDepth = remainingDepth - 1
+    ]
+    q.blockOutput ..= "\n    %(prefix)_address =l add %(prefix)_frame, %((regnum + 1) * 8)"
+    q
+]
+
+emitExit method<q mutable qbeBlockBuilder, instr models.Instruction, instrIndex number -> qbeBlockBuilder or error> = [
+    q = q::emitFrameStore("\%exit_%(instrIndex)")?
     q.blockOutput ..= "\n    ret \%r%(instr.p1)"
     q
 ]
@@ -221,18 +259,37 @@ emitJumpIfTrue method<q mutable qbeBlockBuilder, instr models.Instruction -> qbe
     q
 ]
 
-emitFuncNew method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
-    q.blockOutput ..= "\n    \%r%(instr.p1) =l copy $block_%(instr.p2)"
+emitFuncNew method<q mutable qbeBlockBuilder, instr models.Instruction, instrIndex number -> qbeBlockBuilder or error> = [
+    target = q.program::getBlock(instr.p2)?
+    match target.parent == -1 [
+        true (
+            q.blockOutput ..= "\n    \%r%(instr.p1) =l copy $func_%(instr.p2)"
+        )
+        false (
+            prefix = "\%func_%(instrIndex)"
+            q.blockOutput ..= "\n    %(prefix) =l call $malloc(l 16)"
+            q.blockOutput ..= "\n    storel $block_%(instr.p2), %(prefix)"
+            q.blockOutput ..= "\n    %(prefix)_env =l add %(prefix), 8"
+            q.blockOutput ..= "\n    storel \%frame, %(prefix)_env"
+            q.blockOutput ..= "\n    \%r%(instr.p1) =l copy %(prefix)"
+        )
+    ]
     q
 ]
 
-emitCall method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
+emitCall method<q mutable qbeBlockBuilder, instr models.Instruction, instrIndex number -> qbeBlockBuilder or error> = [
+    prefix = "\%call_%(instrIndex)"
     resultType = qbeType(q.block.registers.(instr.p1).kind)?
     arg = match instr.p3 == -1 [
         true ""
-        false "%(qbeType(q.block.registers.(instr.p3).kind)?) \%r%(instr.p3)"
+        false ", %(qbeType(q.block.registers.(instr.p3).kind)?) \%r%(instr.p3)"
     ]
-    q.blockOutput ..= "\n    \%r%(instr.p1) =%(resultType) call \%r%(instr.p2)(%(arg))"
+    q = q::emitFrameStore(prefix)?
+    q.blockOutput ..= "\n    %(prefix)_code =l loadl \%r%(instr.p2)"
+    q.blockOutput ..= "\n    %(prefix)_envAddress =l add \%r%(instr.p2), 8"
+    q.blockOutput ..= "\n    %(prefix)_env =l loadl %(prefix)_envAddress"
+    q.blockOutput ..= "\n    \%r%(instr.p1) =%(resultType) call %(prefix)_code(env %(prefix)_env%(arg))"
+    q = q::emitFrameLoad(prefix, instr.p1)?
     q
 ]
 
@@ -275,6 +332,22 @@ emitPower method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlock
     q
 ]
 
+emitOuterGet method<q mutable qbeBlockBuilder, instr models.Instruction, instrIndex number -> qbeBlockBuilder or error> = [
+    prefix = "\%outer_%(instrIndex)"
+    registerType = qbeType(q.block.registers.(instr.p1).kind)?
+    q = q::emitOuterAddress(prefix, instr.p2, instr.p3)
+    q.blockOutput ..= "\n    \%r%(instr.p1) =%(registerType) load%(registerType) %(prefix)_address"
+    q
+]
+
+emitOuterSet method<q mutable qbeBlockBuilder, instr models.Instruction, instrIndex number -> qbeBlockBuilder or error> = [
+    prefix = "\%outer_%(instrIndex)"
+    registerType = qbeType(q.block.registers.(instr.p1).kind)?
+    q = q::emitOuterAddress(prefix, instr.p2, instr.p3)
+    q.blockOutput ..= "\n    store%(registerType) \%r%(instr.p1), %(prefix)_address"
+    q
+]
+
 emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
     register = q.block.registers.(instr.p1)
     match register.kind.kindType [
@@ -297,18 +370,27 @@ emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlock
     q
 ]
 
-emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
+emitBlock function<pr models.Program, b models.BlockInfo, isParent bool -> qbeBlockBuilder or error> = [
     q mutable qbeBlockBuilder = {
-        block = b
+        program = pr,
+        block = b,
+        isParent = isParent
     }
     q = q::emitRegisters()?
+    match isParent [
+        true (
+            q.blockOutput ..= "\n    \%frame =l call $malloc(l %((length(b.registers) + 1) * 8))"
+            q.blockOutput ..= "\n    storel \%env, \%frame"
+        )
+        false none
+    ]
     each i, v in b.instructions [
         match v.type [
             models.Opcode.Undefined (
                 shared.errCannotEmitUndefinedOpcode.."instruction %(i)"
             )
             models.Opcode.Exit (
-                q = q::emitExit(v)
+                q = q::emitExit(v, i)?
             )
             models.Opcode.Add (
                 q = q::emitAdd(v)
@@ -362,10 +444,10 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
                 q = q::emitJumpIfTrue(v)?
             )
             models.Opcode.FuncNew (
-                q = q::emitFuncNew(v)?
+                q = q::emitFuncNew(v, i)?
             )
             models.Opcode.Call (
-                q = q::emitCall(v)?
+                q = q::emitCall(v, i)?
             )
             models.Opcode.Remainder (
                 q = q::emitRemainder(v)?
@@ -378,6 +460,12 @@ emitBlock function<b models.BlockInfo -> qbeBlockBuilder or error> = [
             )
             models.Opcode.Power (
                 q = q::emitPower(v)?
+            )
+            models.Opcode.OuterGet (
+                q = q::emitOuterGet(v, i)?
+            )
+            models.Opcode.OuterSet (
+                q = q::emitOuterSet(v, i)?
             )
             models.Opcode.Print (
                 q = q::emitPrint(v)?
@@ -396,12 +484,27 @@ data $fmt_bool = { b \"%d\\n\", b 0 }
 data $fmt_func = { b \"function\\n\", b 0 }
 "
     blocksOutput mutable = ""
+    parentBlocks mutable map<number, bool>
     each i, v in pr.blocks [
-        b = emitBlock(v)?
+        match v.parent == -1 [
+            true (
+                dataOutput ..= "\ndata $func_%(v.blockID) = { l $block_%(v.blockID), l 0 }"
+            )
+            false (
+                parentBlocks.(v.parent) = true
+            )
+        ]
+    ]
+    each i, v in pr.blocks [
+        isParent = match parentBlocks.(v.blockID) [
+            n none false
+            bl bool bl
+        ]
+        b = emitBlock(pr, v, isParent)?
         dataOutput ..= b.dataOutput
         blockParam = match v.hasParam [
-            true "%(qbeType(v.paramKind)?) \%r0"
-            false ""
+            true "env \%env, %(qbeType(v.paramKind)?) \%r0"
+            false "env \%env"
         ]
         blockName = "$block_%(v.blockID)(%(blockParam))"
         when v.resultKind.kindType == models.KindType.Undefined (shared.errUndefinedBlockResultKind)

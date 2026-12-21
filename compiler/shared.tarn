@@ -32,3 +32,7 @@ errCallArgMismatch public error = "Call arg doesn't match whether function has a
 errFunctionKindMismatch public error = "Function kind doesn't match the block's param and result kinds"
 errLineLabelExists public error = "Line label already exists"
 errLineLabelNotExists public error = "Line label doesn't exist"
+errBlockAlreadyHasParent public error = "Block already has parent"
+errParentNotExists public error = "Parent block does not exist"
+errParentDepthTooShallow public error = "Parent depth too shallow"
+errFuncNewOutsideParent public error = "Closure can only be created in its parent block"

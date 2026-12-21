@@ -140,13 +140,16 @@ parseValue method<p mutable Parser -> tuple<Parser, models.Value> or error> = [
 ]
 
 parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> = [
-    b mutable models.BlockInfo
     p, blockID = p::parseBlockLabel()?
-    b.blockID = blockID
     p, _ = p::expect(lexer.TokenType.Result)?
     p, kindTok = p::next()?
     p, resultKind = p::parseKind(kindTok.type)?
-    b.resultKind = resultKind
+
+    b mutable models.BlockInfo = {
+        blockID = blockID,
+        resultKind = resultKind,
+        parent = -1
+    }
 
     atBlockEnd mutable bool
     while true [
@@ -364,6 +367,39 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
                 p, p2 = p::parseRegisterLabel()?
                 p, p3 = p::parseRegisterLabel()?
                 b, _ = b::addInstruction(models.makeInstructionPower(p1, p2, p3))
+            )
+            lexer.TokenType.Env (
+                when b.parent != -1 (shared.errBlockAlreadyHasParent..tostring(b.blockID))
+                p, p1 = p::parseBlockLabel()?
+                b.parent = p1
+            )
+            lexer.TokenType.OuterGet (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, hasDepth = p::maybe(lexer.TokenType.RegisterLabel)?
+                match hasDepth [
+                    true (
+                        p, p3 = p::parseRegisterLabel()?
+                        b, _ = b::addInstruction(models.makeInstructionOuterGet(p1, p2, p3))
+                    )
+                    false (
+                        b, _ = b::addInstruction(models.makeInstructionOuterGet(p1, p2, 1))
+                    )
+                ]
+            )
+            lexer.TokenType.OuterSet (
+                p, p1 = p::parseRegisterLabel()?
+                p, p2 = p::parseRegisterLabel()?
+                p, hasDepth = p::maybe(lexer.TokenType.RegisterLabel)?
+                match hasDepth [
+                    true (
+                        p, p3 = p::parseRegisterLabel()?
+                        b, _ = b::addInstruction(models.makeInstructionOuterSet(p1, p2, p3))
+                    )
+                    false (
+                        b, _ = b::addInstruction(models.makeInstructionOuterSet(p1, p2, 1))
+                    )
+                ]
             )
             lexer.TokenType.Print (
                 p, p1 = p::parseRegisterLabel()?

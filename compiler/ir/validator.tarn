@@ -100,6 +100,8 @@ validateInstrFuncNew function<pr models.Program, b models.BlockInfo, instr model
     pr::checkBlockExists(instr.p2)?
     function = b:models.getRegister(instr.p1)?
     when not function.kind::isSame(functionKindOfBlock(pr.blocks.(instr.p2))) (shared.errFunctionKindMismatch..("%(instr.p1), %(instr.p2)"))
+    targetParent = pr.blocks.(instr.p2).parent
+    when (targetParent != -1) and (targetParent != b.blockID) (shared.errFuncNewOutsideParent..("%(instr.p2), %(b.blockID)"))
     none
 ]
 
@@ -120,6 +122,28 @@ validateInstrCall function<b models.BlockInfo, instr models.Instruction -> none 
     none
 ]
 
+getParentWithDepth function<pr models.Program, b models.BlockInfo, depth number -> models.BlockInfo or error> = [
+    when depth == 0 (b)
+    when b.parent == -1 (shared.errParentDepthTooShallow)
+    getParentWithDepth(pr, pr::getBlock(b.parent)?, depth-1)
+]
+
+validateInstrOuterGet function<pr models.Program, b models.BlockInfo, instr models.Instruction -> none or error> = [
+    parentBlock = getParentWithDepth(pr, b, instr.p3)?
+    r1 = b:models.getRegister(instr.p1)?
+    r2 = parentBlock:models.getRegister(instr.p2)?
+    when not r1.kind::isSame(r2.kind) (shared.errRegistersNotSameKind..("%(instr.p1), %(instr.p2)"))
+    none
+]
+
+validateInstrOuterSet function<pr models.Program, b models.BlockInfo, instr models.Instruction -> none or error> = [
+    parentBlock = getParentWithDepth(pr, b, instr.p3)?
+    r1 = b:models.getRegister(instr.p1)?
+    r2 = parentBlock:models.getRegister(instr.p2)?
+    when not r1.kind::isSame(r2.kind) (shared.errRegistersNotSameKind..("%(instr.p1), %(instr.p2)"))
+    none
+]
+
 validateInstrPrint function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when instr.p1 >= length(b.registers) (shared.errRegNumOutOfBounds..tostring(instr.p1))
     none
@@ -129,6 +153,13 @@ validateBlock function<pr models.Program, b models.BlockInfo -> none or error> =
     when b.resultKind.kindType == models.KindType.Undefined (shared.errUndefinedBlockResultKind)
     when length(b.instructions) == 0 (shared.errNoInstructions)
     when length(b.registers) == 0 (shared.errNoRegisters)
+    
+    match b.parent == -1 [
+        true none
+        false (
+            when b.parent >= length(pr.blocks) (shared.errParentNotExists..tostring(b.parent))
+        )
+    ]
 
     each i, v in b.instructions [
         # The reason I'm doing this in a large match statement and not just a map of Opcode to function is bceause the match statement enforces exhaustiveness
@@ -207,6 +238,12 @@ validateBlock function<pr models.Program, b models.BlockInfo -> none or error> =
             )
             models.Opcode.Power (
                 validateInstrThreeNumbers(b, v)
+            )
+            models.Opcode.OuterGet (
+                validateInstrOuterGet(pr, b, v)
+            )
+            models.Opcode.OuterSet (
+                validateInstrOuterSet(pr, b, v)
             )
             models.Opcode.Print (
                 validateInstrPrint(b, v)

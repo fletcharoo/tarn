@@ -29,6 +29,8 @@ Opcode public enum = [
     Modulo
     IntegerDivision
     Power
+    OuterGet
+    OuterSet
     Print # temporary
 ]
 
@@ -245,6 +247,24 @@ makeInstructionPower public function<p1 number, p2 number, p3 number -> Instruct
     }
 ]
 
+makeInstructionOuterGet public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.OuterGet,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
+makeInstructionOuterSet public function<p1 number, p2 number, p3 number -> Instruction> = [
+    {
+        type = Opcode.OuterSet,
+        p1 = p1,
+        p2 = p2,
+        p3 = p3
+    }
+]
+
 makeInstructionPrint public function<p1 number -> Instruction> = [
     {
         type = Opcode.Print,
@@ -369,6 +389,7 @@ BlockInfo public record = [
     instructions public list<Instruction>
     registers public list<Value>
     lineLabels public map<number, bool>
+    parent public number
 ]
 
 # Returns the index of the instruction
@@ -446,4 +467,9 @@ Program public record = [
 checkBlockExists public method<pr Program, blocknum number -> bool or error> = [
     when blocknum >= length(pr.blocks) (shared.errBlockNumOutOfBounds..tostring(blocknum))
     true
+]
+
+getBlock public method<pr Program, blocknum number -> BlockInfo or error> = [
+    pr::checkBlockExists(blocknum)?
+    pr.blocks.(blocknum)
 ]
