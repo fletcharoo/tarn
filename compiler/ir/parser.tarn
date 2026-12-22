@@ -171,239 +171,184 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
                 b, _ = b::addRegister(models.makeValueZero(paramKind)?)
             )
             lexer.TokenType.Exit (
-                p, p1 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionExit(p1))
+                p, val = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionExit(val))
             )
             lexer.TokenType.BlockEnd (
                 break
             )
             lexer.TokenType.Add (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, isRegister = p::maybe(lexer.TokenType.RegisterLabel)?
-                p3 = match isRegister [
-                    true (
-                        p, regnum = p::parseRegisterLabel()?
-                        regnum
-                    )
-                    false (
-                        p, value = p::parseValue()?
-                        b, regnum = b::addRegister(value)
-                        regnum
-                    )
-                ]
-                b, _ = b::addInstruction(models.makeInstructionAdd(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, num1 = p::parseRegisterLabel()?
+                p, num2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionAdd(dst, num1, num2))
             )
             lexer.TokenType.Sub (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, isRegister = p::maybe(lexer.TokenType.RegisterLabel)?
-                p3 = match isRegister [
-                    true (
-                        p, regnum = p::parseRegisterLabel()?
-                        regnum
-                    )
-                    false (
-                        p, value = p::parseValue()?
-                        b, regnum = b::addRegister(value)
-                        regnum
-                    )
-                ]
-                b, _ = b::addInstruction(models.makeInstructionSub(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, num1 = p::parseRegisterLabel()?
+                p, num2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionSub(dst, num1, num2))
             )
             lexer.TokenType.Mul (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, isRegister = p::maybe(lexer.TokenType.RegisterLabel)?
-                p3 = match isRegister [
-                    true (
-                        p, regnum = p::parseRegisterLabel()?
-                        regnum
-                    )
-                    false (
-                        p, value = p::parseValue()?
-                        b, regnum = b::addRegister(value)
-                        regnum
-                    )
-                ]
-                b, _ = b::addInstruction(models.makeInstructionMul(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, num1 = p::parseRegisterLabel()?
+                p, num2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionMul(dst, num1, num2))
             )
             lexer.TokenType.Div (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, isRegister = p::maybe(lexer.TokenType.RegisterLabel)?
-                p3 = match isRegister [
-                    true (
-                        p, regnum = p::parseRegisterLabel()?
-                        regnum
-                    )
-                    false (
-                        p, value = p::parseValue()?
-                        b, regnum = b::addRegister(value)
-                        regnum
-                    )
-                ]
-                b, _ = b::addInstruction(models.makeInstructionDiv(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, num1 = p::parseRegisterLabel()?
+                p, num2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionDiv(dst, num1, num2))
             )
             lexer.TokenType.Concat (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, isRegister = p::maybe(lexer.TokenType.RegisterLabel)?
-                p3 = match isRegister [
-                    true (
-                        p, regnum = p::parseRegisterLabel()?
-                        regnum
-                    )
-                    false (
-                        p, value = p::parseValue()?
-                        b, regnum = b::addRegister(value)
-                        regnum
-                    )
-                ]
-                b, _ = b::addInstruction(models.makeInstructionConcat(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, str1 = p::parseRegisterLabel()?
+                p, str2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionConcat(dst, str1, str2))
             )
             lexer.TokenType.Copy (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionCopy(p1, p2))
+                p, dst = p::parseRegisterLabel()?
+                p, src = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionCopy(dst, src))
             )
             lexer.TokenType.Unreachable (
                 b, _ = b::addInstruction(models.makeInstructionUnreachable())
             )
             lexer.TokenType.Equal (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, p3 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionEqual(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, val1 = p::parseRegisterLabel()?
+                p, val2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionEqual(dst, val1, val2))
             )
             lexer.TokenType.NotEqual (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, p3 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionNotEqual(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, val1 = p::parseRegisterLabel()?
+                p, val2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionNotEqual(dst, val1, val2))
             )
             lexer.TokenType.LessThan (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, p3 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionLessThan(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, val1 = p::parseRegisterLabel()?
+                p, val2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionLessThan(dst, val1, val2))
             )
             lexer.TokenType.LessThanEqual (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, p3 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionLessThanEqual(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, val1 = p::parseRegisterLabel()?
+                p, val2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionLessThanEqual(dst, val1, val2))
             )
             lexer.TokenType.GreaterThan (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, p3 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionGreaterThan(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, val1 = p::parseRegisterLabel()?
+                p, val2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionGreaterThan(dst, val1, val2))
             )
             lexer.TokenType.GreaterThanEqual (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, p3 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionGreaterThanEqual(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, val1 = p::parseRegisterLabel()?
+                p, val2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionGreaterThanEqual(dst, val1, val2))
             )
             lexer.TokenType.Not (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionNot(p1, p2))
+                p, dst = p::parseRegisterLabel()?
+                p, val = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionNot(dst, val))
             )
             lexer.TokenType.LineLabel (
-                p1 = tonumber(tok.value)? # this is the number of the label, since all labels must be numbers
-                b = b::addLineLabel(p1)?
-                b, _ = b::addInstruction(models.makeInstructionLineLabel(p1))
+                label = tonumber(tok.value)? # this is the number of the label, since all labels must be numbers
+                b = b::addLineLabel(label)?
+                b, _ = b::addInstruction(models.makeInstructionLineLabel(label))
             )
             lexer.TokenType.Jump (
-                p, p1 = p::parseLineLabel()?
-                b, _ = b::addInstruction(models.makeInstructionJump(p1))
+                p, label = p::parseLineLabel()?
+                b, _ = b::addInstruction(models.makeInstructionJump(label))
             )
             lexer.TokenType.JumpIfTrue (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseLineLabel()?
-                p, p3 = p::parseLineLabel()?
-                b, _ = b::addInstruction(models.makeInstructionJumpIfTrue(p1, p2, p3))
+                p, val = p::parseRegisterLabel()?
+                p, labelTrue = p::parseLineLabel()?
+                p, labelFalse = p::parseLineLabel()?
+                b, _ = b::addInstruction(models.makeInstructionJumpIfTrue(val, labelTrue, labelFalse))
             )
             lexer.TokenType.FuncNew (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseBlockLabel()?
-                b, _ = b::addInstruction(models.makeInstructionFuncNew(p1, p2))
+                p, dst = p::parseRegisterLabel()?
+                p, label = p::parseBlockLabel()?
+                b, _ = b::addInstruction(models.makeInstructionFuncNew(dst, label))
             )
             lexer.TokenType.Call (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
+                p, dst = p::parseRegisterLabel()?
+                p, func = p::parseRegisterLabel()?
                 p, hasArg = p::maybe(lexer.TokenType.RegisterLabel)?
-                p3 = match hasArg [
+                arg = match hasArg [
                     true (
                         p, regnum = p::parseRegisterLabel()?
                         regnum
                     )
                     false -1
                 ]
-                b, _ = b::addInstruction(models.makeInstructionCall(p1, p2, p3))
+                b, _ = b::addInstruction(models.makeInstructionCall(dst, func, arg))
             )
             lexer.TokenType.Remainder (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, p3 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionRemainder(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, num1 = p::parseRegisterLabel()?
+                p, num2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionRemainder(dst, num1, num2))
             )
             lexer.TokenType.Modulo (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, p3 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionModulo(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, num1 = p::parseRegisterLabel()?
+                p, num2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionModulo(dst, num1, num2))
             )
             lexer.TokenType.IntegerDivision (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, p3 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionIntegerDivision(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, num1 = p::parseRegisterLabel()?
+                p, num2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionIntegerDivision(dst, num1, num2))
             )
             lexer.TokenType.Power (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
-                p, p3 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionPower(p1, p2, p3))
+                p, dst = p::parseRegisterLabel()?
+                p, num1 = p::parseRegisterLabel()?
+                p, num2 = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionPower(dst, num1, num2))
             )
             lexer.TokenType.Env (
                 when b.parent != -1 (shared.errBlockAlreadyHasParent..tostring(b.blockID))
-                p, p1 = p::parseBlockLabel()?
-                b.parent = p1
+                p, label = p::parseBlockLabel()?
+                b.parent = label
             )
             lexer.TokenType.OuterGet (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
+                p, dst = p::parseRegisterLabel()?
+                p, src = p::parseRegisterLabel()?
                 p, hasDepth = p::maybe(lexer.TokenType.RegisterLabel)?
                 match hasDepth [
                     true (
-                        p, p3 = p::parseRegisterLabel()?
-                        b, _ = b::addInstruction(models.makeInstructionOuterGet(p1, p2, p3))
+                        p, depth = p::parseRegisterLabel()?
+                        b, _ = b::addInstruction(models.makeInstructionOuterGet(dst, src, depth))
                     )
                     false (
-                        b, _ = b::addInstruction(models.makeInstructionOuterGet(p1, p2, 1))
+                        b, _ = b::addInstruction(models.makeInstructionOuterGet(dst, src, 1))
                     )
                 ]
             )
             lexer.TokenType.OuterSet (
-                p, p1 = p::parseRegisterLabel()?
-                p, p2 = p::parseRegisterLabel()?
+                p, src = p::parseRegisterLabel()?
+                p, dst = p::parseRegisterLabel()?
                 p, hasDepth = p::maybe(lexer.TokenType.RegisterLabel)?
                 match hasDepth [
                     true (
-                        p, p3 = p::parseRegisterLabel()?
-                        b, _ = b::addInstruction(models.makeInstructionOuterSet(p1, p2, p3))
+                        p, depth = p::parseRegisterLabel()?
+                        b, _ = b::addInstruction(models.makeInstructionOuterSet(src, dst, depth))
                     )
                     false (
-                        b, _ = b::addInstruction(models.makeInstructionOuterSet(p1, p2, 1))
+                        b, _ = b::addInstruction(models.makeInstructionOuterSet(src, dst, 1))
                     )
                 ]
             )
             lexer.TokenType.Print (
-                p, p1 = p::parseRegisterLabel()?
-                b, _ = b::addInstruction(models.makeInstructionPrint(p1))
+                p, val = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionPrint(val))
             )
             _ shared.errUnexpectedToken..("%(tok.type)")
         ]?
