@@ -346,6 +346,11 @@ parseBlock method<p mutable Parser -> tuple<Parser, models.BlockInfo> or error> 
                     )
                 ]
             )
+            lexer.TokenType.TailCall (
+                p, func = p::parseRegisterLabel()?
+                p, val = p::parseRegisterLabel()?
+                b, _ = b::addInstruction(models.makeInstructionTailCall(func, val))
+            )
             lexer.TokenType.Print (
                 p, val = p::parseRegisterLabel()?
                 b, _ = b::addInstruction(models.makeInstructionPrint(val))

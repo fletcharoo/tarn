@@ -50,6 +50,7 @@ TokenType public enum = [
     Env
     OuterGet
     OuterSet
+    TailCall
     Print # this is a temporary instruction to test the compiler before I add function calls
 ]
 
@@ -96,6 +97,7 @@ tokenKeywords map<string, Token> = {
     "env" = {type = TokenType.Env},
     "outer_get" = {type = TokenType.OuterGet},
     "outer_set" = {type = TokenType.OuterSet},
+    "tail_call" = {type = TokenType.TailCall},
     "print" = {type = TokenType.Print}
 }
 

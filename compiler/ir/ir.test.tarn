@@ -286,62 +286,6 @@ end
 ",
             expected = "3.5\n"
         },
-        "add_immediate" = {
-            input = "
-start @0
-    result num
-    local 0
-    local 0
-    local 2
-    add %1 %2 3
-    print %1
-    exit %0
-end
-",
-            expected = "5\n"
-        },
-        "sub_literal" = {
-            input = "
-start @0
-    result num
-    local 0
-    local 0
-    local 10
-    sub %1 %2 8
-    print %1
-    exit %0
-end
-",
-            expected = "2\n"
-        },
-        "mul_literal" = {
-            input = "
-start @0
-    result num
-    local 0
-    local 0
-    local 4
-    mul %1 %2 3
-    print %1
-    exit %0
-end
-",
-            expected = "12\n"
-        },
-        "div_literal" = {
-            input = "
-start @0
-    result num
-    local 0
-    local 0
-    local 21
-    div %1 %2 3
-    print %1
-    exit %0
-end
-",
-            expected = "7\n"
-        },
         "div_decimal_result" = {
             input = "
 start @0
@@ -428,20 +372,6 @@ end
 ",
             expected = "helloworld\n"
         },
-        "concat_literal" = {
-            input = "
-start @0
-    result num
-    local 0
-    local \"\"
-    local \"hello\"
-    concat %1 %2 \"something\"
-    print %1
-    exit %0
-end
-",
-            expected = "hellosomething\n"
-        },
         "chained_concat" = {
             input = "
 start @0
@@ -449,8 +379,9 @@ start @0
     local 0
     local \"hello\"
     local \"world\"
+    local \"something\"
     concat %1 %1 %2
-    concat %1 %1 \"something\"
+    concat %1 %1 %3
     print %1
     print %2
     exit %0
@@ -495,10 +426,12 @@ start @0
     local 3
     local \"\"
     local \"hello\"
+    local 1
+    local \"world\"
     copy %1 %2
     copy %3 %4
-    add %2 %2 1
-    concat %4 %4 \"world\"
+    add %2 %2 %5
+    concat %4 %4 %6
     print %1
     print %2
     print %3
@@ -1283,6 +1216,91 @@ start @2
 end
 ",
             expected = "2\n"
+        },
+        "tail_call_deep" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<num, num>
+    local 1000000
+    local num
+    func_new %1 @1
+    call %3 %1 %2
+    print %3
+    exit %0
+end
+
+start @1
+    result num
+    param num
+    local 0
+    local bool
+    local func<num, num>
+    local 1
+    lte %2 %0 %1
+    jif %2 :0 :1
+:0
+    exit %0
+:1
+    sub %0 %0 %4
+    func_new %3 @1
+    tail_call %3 %0
+end
+",
+            expected = "0\n"
+        },
+        "tail_call_mutual" = {
+            input = "
+start @0
+    result num
+    local 0
+    local func<num, bool>
+    local 100001
+    local bool
+    func_new %1 @1
+    call %3 %1 %2
+    print %3
+    exit %0
+end
+
+start @1
+    result bool
+    param num
+    local 0
+    local bool
+    local func<num, bool>
+    local 1
+    local true
+    eq %2 %0 %1
+    jif %2 :0 :1
+:0
+    exit %5
+:1
+    sub %0 %0 %4
+    func_new %3 @2
+    tail_call %3 %0
+end
+
+start @2
+    result bool
+    param num
+    local 0
+    local bool
+    local func<num, bool>
+    local 1
+    local false
+    eq %2 %0 %1
+    jif %2 :0 :1
+:0
+    exit %5
+:1
+    sub %0 %0 %4
+    func_new %3 @1
+    tail_call %3 %0
+end
+",
+            expected = "0\n"
         }
     }
 

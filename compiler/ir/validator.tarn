@@ -105,21 +105,26 @@ validateInstrFuncNew function<pr models.Program, b models.BlockInfo, instr model
     none
 ]
 
+validateCallArg function<b models.BlockInfo, functionRegnum number, argRegnum number -> none or error> = [
+    function = b:models.getRegister(functionRegnum)?
+    params = function.kind.params
+    hasParam = length(params) == 2
+    hasArg = argRegnum != -1
+    when hasParam != hasArg (shared.errCallArgMismatch..tostring(functionRegnum))
+    when not hasArg (none)
+
+    arg = b:models.getRegister(argRegnum)?
+    when not arg.kind::isSame(params.(0)) (shared.errRegNotParamKind..("%(functionRegnum), %(argRegnum)"))
+    none
+]
+
 validateInstrCall function<b models.BlockInfo, instr models.Instruction -> none or error> = [
     when not b::checkRegisterKindFunc(instr.p2)? (shared.errRegNotFunc..tostring(instr.p2))
     function = b:models.getRegister(instr.p2)?
     params = function.kind.params
     destination = b:models.getRegister(instr.p1)?
     when not destination.kind::isSame(params.(length(params) - 1)) (shared.errRegNotResultKind..("%(instr.p2), %(instr.p1)"))
-
-    hasParam = length(params) == 2
-    hasArg = instr.p3 != -1
-    when hasParam != hasArg (shared.errCallArgMismatch..tostring(instr.p2))
-    when not hasArg (none)
-
-    arg = b:models.getRegister(instr.p3)?
-    when not arg.kind::isSame(params.(0)) (shared.errRegNotParamKind..("%(instr.p2), %(instr.p3)"))
-    none
+    validateCallArg(b, instr.p2, instr.p3)
 ]
 
 getParentWithDepth function<pr models.Program, b models.BlockInfo, depth number -> models.BlockInfo or error> = [
@@ -142,6 +147,14 @@ validateInstrOuterSet function<pr models.Program, b models.BlockInfo, instr mode
     r2 = parentBlock:models.getRegister(instr.p2)?
     when not r1.kind::isSame(r2.kind) (shared.errRegistersNotSameKind..("%(instr.p1), %(instr.p2)"))
     none
+]
+
+validateInstrTailCall function<pr models.Program, b models.BlockInfo, instr models.Instruction -> none or error> = [
+    when not b::checkRegisterKindFunc(instr.p1)? (shared.errRegNotFunc..tostring(instr.p1))
+    function = b:models.getRegister(instr.p1)?
+    params = function.kind.params
+    when not b.resultKind::isSame(params.(length(params) - 1)) (shared.errTailCallResultKind..tostring(instr.p1))
+    validateCallArg(b, instr.p1, instr.p2)
 ]
 
 validateInstrPrint function<b models.BlockInfo, instr models.Instruction -> none or error> = [
@@ -244,6 +257,9 @@ validateBlock function<pr models.Program, b models.BlockInfo -> none or error> =
             )
             models.Opcode.OuterSet (
                 validateInstrOuterSet(pr, b, v)
+            )
+            models.Opcode.TailCall (
+                validateInstrTailCall(pr, b, v)
             )
             models.Opcode.Print (
                 validateInstrPrint(b, v)

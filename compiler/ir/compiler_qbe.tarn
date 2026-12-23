@@ -105,9 +105,60 @@ emitOuterAddress method<q mutable qbeBlockBuilder, prefix string, regnum number,
     q
 ]
 
+emitToSlot method<q mutable qbeBlockBuilder, regnum number, slotName string -> qbeBlockBuilder or error> = [
+    match q.block.registers.(regnum).kind.kindType [
+        models.KindType.Undefined (
+            shared.errCannotEmitUndefinedKind
+        )
+        models.KindType.Number (
+            q.blockOutput ..= "\n    %(slotName) =l cast \%r%(regnum)"
+        )
+        models.KindType.String (
+            q.blockOutput ..= "\n    %(slotName) =l copy \%r%(regnum)"
+        )
+        models.KindType.Bool (
+            q.blockOutput ..= "\n    %(slotName) =l extuw \%r%(regnum)"
+        )
+        models.KindType.Func (
+            q.blockOutput ..= "\n    %(slotName) =l copy \%r%(regnum)"
+        )
+    ]?
+    q
+]
+
+emitFromSlot method<q mutable qbeBlockBuilder, regnum number, slotName string -> qbeBlockBuilder or error> = [
+    match q.block.registers.(regnum).kind.kindType [
+        models.KindType.Undefined (
+            shared.errCannotEmitUndefinedKind
+        )
+        models.KindType.Number (
+            q.blockOutput ..= "\n    \%r%(regnum) =d cast %(slotName)"
+        )
+        models.KindType.String (
+            q.blockOutput ..= "\n    \%r%(regnum) =l copy %(slotName)"
+        )
+        models.KindType.Bool (
+            q.blockOutput ..= "\n    \%r%(regnum) =w copy %(slotName)"
+        )
+        models.KindType.Func (
+            q.blockOutput ..= "\n    \%r%(regnum) =l copy %(slotName)"
+        )
+    ]?
+    q
+]
+
+emitArgSlot method<q mutable qbeBlockBuilder, prefix string, regnum number -> tuple<qbeBlockBuilder, string> or error> = [
+    when regnum == -1 ((q, "0"))
+    argName = "%(prefix)_arg"
+    q = q::emitToSlot(regnum, argName)?
+    (q, argName)
+]
+
 emitExit method<q mutable qbeBlockBuilder, instr models.Instruction, instrIndex number -> qbeBlockBuilder or error> = [
-    q = q::emitFrameStore("\%exit_%(instrIndex)")?
-    q.blockOutput ..= "\n    ret \%r%(instr.p1)"
+    prefix = "\%exit_%(instrIndex)"
+    q = q::emitFrameStore(prefix)?
+    q = q::emitToSlot(instr.p1, "%(prefix)_result")?
+    q.blockOutput ..= "\n    ret %(prefix)_result"
     q
 ]
 
@@ -279,16 +330,10 @@ emitFuncNew method<q mutable qbeBlockBuilder, instr models.Instruction, instrInd
 
 emitCall method<q mutable qbeBlockBuilder, instr models.Instruction, instrIndex number -> qbeBlockBuilder or error> = [
     prefix = "\%call_%(instrIndex)"
-    resultType = qbeType(q.block.registers.(instr.p1).kind)?
-    arg = match instr.p3 == -1 [
-        true ""
-        false ", %(qbeType(q.block.registers.(instr.p3).kind)?) \%r%(instr.p3)"
-    ]
     q = q::emitFrameStore(prefix)?
-    q.blockOutput ..= "\n    %(prefix)_code =l loadl \%r%(instr.p2)"
-    q.blockOutput ..= "\n    %(prefix)_envAddress =l add \%r%(instr.p2), 8"
-    q.blockOutput ..= "\n    %(prefix)_env =l loadl %(prefix)_envAddress"
-    q.blockOutput ..= "\n    \%r%(instr.p1) =%(resultType) call %(prefix)_code(env %(prefix)_env%(arg))"
+    q, arg = q::emitArgSlot(prefix, instr.p3)?
+    q.blockOutput ..= "\n    %(prefix)_result =l call $tarn_call(l \%r%(instr.p2), l %(arg))"
+    q = q::emitFromSlot(instr.p1, "%(prefix)_result")?
     q = q::emitFrameLoad(prefix, instr.p1)?
     q
 ]
@@ -348,6 +393,16 @@ emitOuterSet method<q mutable qbeBlockBuilder, instr models.Instruction, instrIn
     q
 ]
 
+emitTailCall method<q mutable qbeBlockBuilder, instr models.Instruction, instrIndex number -> qbeBlockBuilder or error> = [
+    prefix = "\%tail_%(instrIndex)"
+    q = q::emitFrameStore(prefix)?
+    q, arg = q::emitArgSlot(prefix, instr.p2)?
+    q.blockOutput ..= "\n    storel \%r%(instr.p1), $pending_closure"
+    q.blockOutput ..= "\n    storel %(arg), $pending_arg"
+    q.blockOutput ..= "\n    ret 0"
+    q
+]
+
 emitPrint method<q mutable qbeBlockBuilder, instr models.Instruction -> qbeBlockBuilder or error> = [
     register = q.block.registers.(instr.p1)
     match register.kind.kindType [
@@ -377,6 +432,10 @@ emitBlock function<pr models.Program, b models.BlockInfo, isParent bool -> qbeBl
         isParent = isParent
     }
     q = q::emitRegisters()?
+    match b.hasParam [
+        true (q = q::emitFromSlot(0, "\%arg")?)
+        false none
+    ]
     match isParent [
         true (
             q.blockOutput ..= "\n    \%frame =l call $malloc(l %((length(b.registers) + 1) * 8))"
@@ -467,6 +526,9 @@ emitBlock function<pr models.Program, b models.BlockInfo, isParent bool -> qbeBl
             models.Opcode.OuterSet (
                 q = q::emitOuterSet(v, i)?
             )
+            models.Opcode.TailCall (
+                q = q::emitTailCall(v, i)?
+            )
             models.Opcode.Print (
                 q = q::emitPrint(v)?
             )
@@ -502,15 +564,9 @@ data $fmt_func = { b \"function\\n\", b 0 }
         ]
         b = emitBlock(pr, v, isParent)?
         dataOutput ..= b.dataOutput
-        blockParam = match v.hasParam [
-            true "env \%env, %(qbeType(v.paramKind)?) \%r0"
-            false "env \%env"
-        ]
-        blockName = "$block_%(v.blockID)(%(blockParam))"
         when v.resultKind.kindType == models.KindType.Undefined (shared.errUndefinedBlockResultKind)
-        blockType = qbeType(v.resultKind)?
         blocksOutput ..= "
-function %(blockType) %(blockName) {
+function l $block_%(v.blockID)(env \%env, l \%arg) {
 @start
 %(b.blockOutput)
 }
@@ -522,9 +578,34 @@ function %(blockType) %(blockName) {
 
 %(blocksOutput)
 
+data $pending_closure = { l 0 }
+data $pending_arg = { l 0 }
+
+function l $tarn_call(l %closure, l %arg) {
+@start
+    %current =l copy %closure
+    %currentArg =l copy %arg
+@loop
+    %code =l loadl %current
+    %envAddress =l add %current, 8
+    %env =l loadl %envAddress
+    %result =l call %code(env %env, l %currentArg)
+    %next =l loadl $pending_closure
+    %hasNext =w cnel %next, 0
+    jnz %hasNext, @bounce, @done
+@bounce
+    storel 0, $pending_closure
+    %current =l copy %next
+    %currentArg =l loadl $pending_arg
+    jmp @loop
+@done
+    ret %result
+}
+
 export function w $main() {
 @start
-    %r =d call $block_0()
+    %slot =l call $tarn_call(l $func_0, l 0)
+    %r =d cast %slot
     %code =w dtosi %r
     ret %code
 }
